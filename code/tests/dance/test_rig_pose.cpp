@@ -1,0 +1,211 @@
+// test_rig_pose.cpp
+//
+// Phase 17 M1: canonical rig, Mat4 helper and character-space pose maths (spec 5.1, 6.4, 6.5, 6.7).
+
+#include "../mini_test.h"
+#include "dance/quat.h"
+#include "dance/mat4.h"
+#include "dance/rig.h"
+#include "dance/pose.h"
+#include <cmath>
+#include <cstring>
+
+using namespace dance;
+
+static const float kPi = 3.14159265358979f;
+static float Rad(float d) { return d * kPi / 180.0f; }
+static bool Near(float a, float b, float tol = 1e-4f) { return std::fabs(a - b) <= tol; }
+static bool NearV(const Vec3& v, float x, float y, float z, float tol = 1e-4f)
+{
+    return Near(v.x, x, tol) && Near(v.y, y, tol) && Near(v.z, z, tol);
+}
+static Quat QX(float deg) { Vec3 a = { 1, 0, 0 }; return FromAxisAngle(a, Rad(deg)); }
+static Quat QY(float deg) { Vec3 a = { 0, 1, 0 }; return FromAxisAngle(a, Rad(deg)); }
+
+static RigJoint MakeJoint(const char* name, int parent, Vec3 t, Quat r)
+{
+    RigJoint j;
+    j.name = name;
+    j.parent = parent;
+    j.restT = t;
+    j.restR = r;
+    Vec3 one = { 1, 1, 1 };
+    j.restS = one;
+    return j;
+}
+
+static RigModel MakeRig()
+{
+    RigModel rig;
+    rig.rootAncestors = Mat4Identity();
+    rig.height = 1.0f;
+    return rig;
+}
+
+TEST(TestRig_JointNamesAndRegions)
+{
+    int counts[6] = { 0, 0, 0, 0, 0, 0 };
+    for (int i = 0; i < (int)Joint::Count; ++i) {
+        const char* n = JointName((Joint)i);
+        CHECK(n != nullptr);
+        Joint back = Joint::Count;
+        CHECK(JointFromName(n, &back));
+        CHECK((int)back == i);
+        counts[(int)RegionOf((Joint)i)]++;
+    }
+    CHECK(JointName(Joint::Count) == nullptr);
+    Joint dummy;
+    CHECK(!JointFromName("hips", &dummy));
+    CHECK(counts[(int)Region::Core] == 3);
+    CHECK(counts[(int)Region::Head] == 2);
+    CHECK(counts[(int)Region::LeftArm] == 4);
+    CHECK(counts[(int)Region::RightArm] == 4);
+    CHECK(counts[(int)Region::LeftLeg] == 3);
+    CHECK(counts[(int)Region::RightLeg] == 3);
+    for (int i = 0; i < (int)Region::Count; ++i) {
+        Region back = Region::Count;
+        CHECK(RegionFromName(RegionName((Region)i), &back));
+        CHECK((int)back == i);
+    }
+    CHECK(std::strcmp(RegionName(Region::LeftArm), "leftArm") == 0);
+    Region rdummy;
+    CHECK(!RegionFromName("Core", &rdummy));
+}
+
+TEST(TestRig_ParentFirstOrder)
+{
+    RigModel rig = MakeRig();
+    Vec3 z = { 0, 0, 0 };
+    rig.joints.push_back(MakeJoint("child", 1, z, QuatIdentity()));
+    rig.joints.push_back(MakeJoint("parent", 2, z, QuatIdentity()));
+    rig.joints.push_back(MakeJoint("root", -1, z, QuatIdentity()));
+    std::vector<int> o = ParentFirstOrder(rig);
+    CHECK(o.size() == 3);
+    int pos[3] = { -1, -1, -1 };
+    for (size_t k = 0; k < o.size(); ++k) pos[o[k]] = (int)k;
+    CHECK(pos[2] < pos[1]);
+    CHECK(pos[1] < pos[0]);
+}
+
+TEST(TestPose_SpecP1)
+{
+    RigModel rig = MakeRig();
+    Vec3 z = { 0, 0, 0 }, down = { 0, -1, 0 };
+    rig.joints.push_back(MakeJoint("root", -1, z, QuatIdentity()));
+    rig.joints.push_back(MakeJoint("child", 0, down, QuatIdentity()));
+    std::vector<int> order = ParentFirstOrder(rig);
+    Pose pose = RestPose(rig);
+    Quat delta[2] = { FromEulerDeg(90, 0, 0), QuatIdentity() };
+    std::vector<Mat4> g;
+    ApplyCharacterDeltas(rig, order, delta, nullptr, nullptr, &pose, &g);
+    Vec3 p = Mat4TransformPoint(g[1], z);
+    CHECK(NearV(p, 0, 0, -1));
+}
+
+TEST(TestPose_SpecP2)
+{
+    RigModel rig = MakeRig();
+    Vec3 z = { 0, 0, 0 }, down = { 0, -1, 0 };
+    rig.joints.push_back(MakeJoint("root", -1, z, QY(90)));
+    rig.joints.push_back(MakeJoint("joint", 0, z, QuatIdentity()));
+    rig.joints.push_back(MakeJoint("child", 1, down, QuatIdentity()));
+    std::vector<int> order = ParentFirstOrder(rig);
+    Pose pose = RestPose(rig);
+    Quat delta[3] = { QuatIdentity(), FromEulerDeg(90, 0, 0), QuatIdentity() };
+    std::vector<Mat4> g;
+    ApplyCharacterDeltas(rig, order, delta, nullptr, nullptr, &pose, &g);
+    CHECK(NearV(Mat4TransformPoint(g[2], z), 0, 0, -1));
+}
+
+TEST(TestPose_SpecP3)
+{
+    RigModel rig = MakeRig();
+    Vec3 s = { 0.01f, 0.01f, 0.01f };
+    rig.rootAncestors = Mat4FromTRS(Vec3{ 0, 0, 0 }, QuatIdentity(), s);
+    rig.height = 1.8f;
+    rig.joints.push_back(MakeJoint("Hips", -1, Vec3{ 0, 100, 0 }, QuatIdentity()));
+    std::vector<int> order = ParentFirstOrder(rig);
+    Pose pose = RestPose(rig);
+    Vec3 th[1] = { { 0, -0.03f, 0 } };
+    std::vector<Mat4> g;
+    ApplyCharacterDeltas(rig, order, nullptr, th, nullptr, &pose, &g);
+    Vec3 p = Mat4TransformPoint(g[0], Vec3{ 0, 0, 0 });
+    CHECK(Near(p.y, 0.946f));
+}
+
+TEST(TestPose_SpecP7)
+{
+    Vec3 a = ClampAccentDeg(Vec3{ 40, 0, 0 }, 0.5f, 15.0f);
+    CHECK(NearV(a, 15, 0, 0));
+    Vec3 b = ClampAccentDeg(Vec3{ -10, 20, 0 }, 0.5f, 15.0f);
+    CHECK(NearV(b, -5, 10, 0));
+}
+
+TEST(TestPose_SpecP8)
+{
+    LimitsDeg lim = { { -10, -180, -180 }, { 10, 180, 180 } };
+    Quat l = LimitRelativeRotation(QX(25), lim);
+    CHECK(AngleBetweenDeg(l, QX(10)) < 0.01f);
+    Quat u = LimitRelativeRotation(QX(5), lim);
+    CHECK(AngleBetweenDeg(u, QX(5)) < 0.01f);
+}
+
+TEST(TestPose_SpecP9)
+{
+    Vec3 z = { 0, 0, 0 };
+    RigModel a = MakeRig();   // parent first
+    a.joints.push_back(MakeJoint("p", -1, Vec3{ 0, 1, 0 }, QY(30)));
+    a.joints.push_back(MakeJoint("c", 0, Vec3{ 0, -1, 0.5f }, QX(20)));
+    RigModel b = MakeRig();   // child first
+    b.joints.push_back(MakeJoint("c", 1, Vec3{ 0, -1, 0.5f }, QX(20)));
+    b.joints.push_back(MakeJoint("p", -1, Vec3{ 0, 1, 0 }, QY(30)));
+    std::vector<Mat4> ga, gb;
+    ComputeGlobals(a, ParentFirstOrder(a), RestPose(a), &ga);
+    ComputeGlobals(b, ParentFirstOrder(b), RestPose(b), &gb);
+    (void)z;
+    bool same = true;
+    for (int i = 0; i < 16; ++i) {
+        if (!Near(ga[0].m[i], gb[1].m[i], 1e-5f)) same = false;   // parent
+        if (!Near(ga[1].m[i], gb[0].m[i], 1e-5f)) same = false;   // child
+    }
+    CHECK(same);
+}
+
+TEST(TestPose_CorrectionApplied)
+{
+    RigModel rig = MakeRig();
+    Quat r = QX(30);
+    rig.joints.push_back(MakeJoint("root", -1, Vec3{ 0, 0, 0 }, r));
+    Pose pose = RestPose(rig);
+    Quat corr[1] = { QY(90) };
+    ApplyCharacterDeltas(rig, ParentFirstOrder(rig), nullptr, nullptr, corr, &pose, nullptr);
+    Quat expect = Normalize(Mul(Mul(corr[0], r), Conjugate(corr[0])));
+    CHECK(AngleBetweenDeg(pose.local[0].r, expect) < 0.001f);
+}
+
+TEST(TestPose_NoDeltaIsRest)
+{
+    RigModel rig = MakeRig();
+    rig.joints.push_back(MakeJoint("p", -1, Vec3{ 0, 1, 0 }, QY(33)));
+    rig.joints.push_back(MakeJoint("c", 0, Vec3{ 0, -1, 0.5f }, QX(21)));
+    Pose rest = RestPose(rig);
+    Pose pose = RestPose(rig);
+    ApplyCharacterDeltas(rig, ParentFirstOrder(rig), nullptr, nullptr, nullptr, &pose, nullptr);
+    CHECK(std::memcmp(pose.local.data(), rest.local.data(), sizeof(JointPose) * 2) == 0);
+    Quat id[2] = { QuatIdentity(), QuatIdentity() };
+    Vec3 zero[2] = { { 0, 0, 0 }, { 0, 0, 0 } };
+    ApplyCharacterDeltas(rig, ParentFirstOrder(rig), id, zero, id, &pose, nullptr);
+    CHECK(std::memcmp(pose.local.data(), rest.local.data(), sizeof(JointPose) * 2) == 0);
+}
+
+TEST(TestMat4_RotationAndUniform)
+{
+    Mat4 m = Mat4FromTRS(Vec3{ 0, 0, 0 }, QX(30), Vec3{ 2, 2, 2 });
+    CHECK(AngleBetweenDeg(Mat4Rotation(m), QX(30)) < 0.001f);
+    CHECK(Mat4ScaleIsUniform(m, 0.01f));
+    Mat4 n = Mat4FromTRS(Vec3{ 0, 0, 0 }, QX(30), Vec3{ 1, 1, 1.05f });
+    CHECK(!Mat4ScaleIsUniform(n, 0.01f));
+    float inv[9];
+    CHECK(Mat3Inverse(m, inv));
+    CHECK(Near(inv[0], 0.5f));
+}

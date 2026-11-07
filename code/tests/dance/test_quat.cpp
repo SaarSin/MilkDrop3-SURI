@@ -6,8 +6,9 @@
 #include "dance/quat.h"
 #include "dance/seeded_random.h"
 
-using namespace dance;
 #include <cmath>
+
+using namespace dance;
 
 static const float kPi = 3.14159265358979f;
 static float Rad(float d) { return d * kPi / 180.0f; }
