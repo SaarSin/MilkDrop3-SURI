@@ -12,7 +12,7 @@ namespace dance {
 struct MusicSnapshot {
     float bpm;          // 0 = no estimate
     float confidence;   // 0..1, normalised autocorrelation peak height
-    float beatPhase;    // 0..1, 0 = last detected onset (raw; the clock smooths it). Describes "now":
+    float beatPhase;    // 0..1, 0 = on the beat (period folding of the onsets; the clock smooths it). Describes "now":
                         // the end of the last Add() interval, including the part of it that is not yet a
                         // whole 100 Hz grid tick (so it is exact to well under one tick)
     float energy;       // 0..1, loudness relative to its sliding 30 s peak

@@ -16,9 +16,11 @@ public:
     // Raw band levels (imm, not *_rel) of any scale: the tracker is scale-invariant.
     // dtSec is the frame time; it may vary per call. NaN / Inf / negative inputs are ignored or clamped.
     void Add(float bass, float mid, float treb, float dtSec);
-    // The snapshot describes "now": beatPhase counts the whole grid ticks since the last onset peak
-    // plus the sub-tick residual of the time added so far (m_acc), so it is exact to < 1 tick.
+    // The snapshot describes "now": beatPhase = frac((t_now - t_phase0) / period), where t_now is the
+    // whole grid ticks plus the sub-tick residual of the time added so far (m_acc), so it is exact to
+    // < 1 tick, and t_phase0 is the beat anchor found by period folding (see UpdatePhase).
     // beatPhase is shifted by latencyMs * bpm / 60000 and wrapped to [0,1).
+    // (Deferred m-3: the shift uses the raw tracker bpm, not the clock's smoothed bpmS of spec 11.)
     MusicSnapshot Snapshot(float latencyMs) const;
     void Reset();
 
@@ -26,11 +28,13 @@ public:
     static const int kRingLen = 800;   // 8 s
     static const int kMinLag  = 20;    // 300 BPM
     static const int kMaxLag  = 172;   // ~35 BPM
+    static const int kPhaseBins = 32;  // period folding resolution (1/32 beat)
 
 private:
     void Tick();
     void UpdateTempo();
     void AcceptTempo(float bpm);
+    void UpdatePhase();
 
     // inputs held between frames (zero-order hold onto the 100 Hz grid)
     float m_in[3] = {0, 0, 0};
@@ -45,10 +49,10 @@ private:
     long  m_tick = 0;                 // absolute grid tick
     float m_work[kRingLen] = {};      // linearised, mean-removed copy used by UpdateTempo
 
-    // peaks for beat phase
-    float m_o1 = 0.f, m_o2 = 0.f;     // last two onset samples (o1 newest)
-    float m_peakRef = 0.f;
-    long  m_lastPeakTick = -1;
+    // beat phase by period folding (refreshed with the tempo)
+    double m_phase0 = 0.0;            // tick time of a beat (the anchor), kept within the last period
+    bool   m_phaseValid = false;
+    float  m_phaseBpm = 0.f;          // the tempo the anchor was last updated at
 
     // tempo result (refreshed every 25 ticks)
     float m_bpm = 0.f, m_conf = 0.f;

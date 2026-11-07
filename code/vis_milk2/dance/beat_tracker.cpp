@@ -6,7 +6,12 @@
 //   tempo   = normalised autocorrelation of the last 8 s of onsets, every 0.25 s; the score of a
 //             lag also counts its double (so the beat beats the half-beat), weighted by a broad
 //             prior around 120 BPM; the winner is folded by octaves into 70..180 BPM
-//   phase   = time since the last onset peak, in beat periods
+//   phase   = period folding: at every tempo refresh the 8 s onset ring is folded at the current
+//             beat period into 32 phase bins (recent samples weigh more); the strongest bin, refined
+//             by the onset-weighted circular mean of the samples within +-3.5 bins of it, gives the
+//             beat anchor, which is smoothed over refreshes (tau ~0.7 s) and re-taken at once when
+//             the tempo moves by more than 5 %. Off-beat onsets fold into their own bin half a beat
+//             away and cannot pull the anchor while the kick bin is the strongest.
 //   silence = fast energy (tau 50 ms) under max(1.5x noise floor, 3% of the long-term reference
 //             level) for >= 1.5 s. The reference is a slow peak tracker (decay tau 60 s); the
 //             floor is a fast-falling, slow-rising minimum limited to 5% of the reference, so
@@ -79,13 +84,6 @@ void BeatTracker::Tick() {
     m_head = (m_head + 1) % kRingLen;
     if (m_count < kRingLen) m_count++;
 
-    // --- onset peak for the beat phase (o1 is the candidate, one tick behind) ---
-    m_peakRef = m_peakRef * (1.0f - Alpha(4.0f));
-    if (onset > m_peakRef) m_peakRef = onset;
-    if (m_o1 > m_o2 && m_o1 >= onset && m_o1 > 0.35f * m_peakRef && m_o1 > 0.05f)
-        m_lastPeakTick = m_tick - 1;
-    m_o2 = m_o1;
-    m_o1 = onset;
     m_tick++;
 
     // --- loudness, silence ---
@@ -142,7 +140,7 @@ void BeatTracker::UpdateTempo() {
     float mean = (float)(sum / n);
     double energy = 0.0;
     for (int i = 0; i < n; i++) { m_work[i] -= mean; energy += (double)m_work[i] * m_work[i]; }
-    if (energy < 1e-6) { m_bpm = 0.f; m_conf = 0.f; m_candBpm = m_candSec = 0.f; return; }
+    if (energy < 1e-6) { m_bpm = 0.f; m_conf = 0.f; m_candBpm = m_candSec = 0.f; m_phaseValid = false; return; }
 
     // normalised autocorrelation
     float r[kCorrLen + 1];
@@ -170,7 +168,7 @@ void BeatTracker::UpdateTempo() {
         s *= expf(-0.5f * oct * oct);
         if (s > bestScore) { bestScore = s; bestL = L; }
     }
-    if (bestL == 0) { m_bpm = 0.f; m_conf = 0.f; m_candBpm = m_candSec = 0.f; return; }
+    if (bestL == 0) { m_bpm = 0.f; m_conf = 0.f; m_candBpm = m_candSec = 0.f; m_phaseValid = false; return; }
 
     // refine: local maximum of r near bestL, parabolic interpolation
     int pk = bestL;
@@ -192,6 +190,67 @@ void BeatTracker::UpdateTempo() {
     while (bpm > 180.f) bpm *= 0.5f;
     m_conf = b < 0.f ? 0.f : (b > 1.f ? 1.f : b);
     AcceptTempo(bpm);
+    UpdatePhase();
+}
+
+// Beat phase by period folding: two O(ring) passes per tempo refresh, fixed-size buffers only.
+// A ring sample written at tick j stands for the time j (in ticks); relative to now it sits at beat
+// phase frac((j - now) / period). The anchor m_phase0 is a tick time where a beat (the kick) falls.
+void BeatTracker::UpdatePhase() {
+    if (!(m_bpm > 0.f) || m_count <= 0) return;
+    const double period = 6000.0 / m_bpm;                   // ticks per beat
+    const int n = m_count;
+    const long ago = n;                                     // the oldest sample is n ticks before now
+    const int start = (m_head - n + kRingLen) % kRingLen;
+    // pass 1: fold into bins (recent samples weigh more, so an older tempo fades out)
+    float bins[kPhaseBins];
+    for (int k = 0; k < kPhaseBins; k++) bins[k] = 0.f;
+    for (int i = 0, idx = start; i < n; i++, idx = (idx + 1 == kRingLen) ? 0 : idx + 1) {
+        const float v = m_ring[idx];
+        if (!(v > 0.f)) continue;
+        double ph = (double)(i - ago) / period;
+        ph -= floor(ph);
+        int b = (int)(ph * kPhaseBins + 0.5);               // nearest bin centre
+        if (b >= kPhaseBins) b -= kPhaseBins;
+        bins[b] += v * (0.25f + 0.75f * (float)(i + 1) / (float)n);
+    }
+    // the strongest bin (a [1 2 1] circular smoothing keeps a beat split over two bins in one piece)
+    int best = -1; float bestV = 0.f;
+    for (int k = 0; k < kPhaseBins; k++) {
+        const float v = bins[(k + kPhaseBins - 1) % kPhaseBins] + 2.f * bins[k] + bins[(k + 1) % kPhaseBins];
+        if (v > bestV) { bestV = v; best = k; }
+    }
+    if (best < 0) return;
+    // pass 2: onset-weighted circular mean of the samples within +-3.5 bins of the strongest bin
+    // (exact, not limited to the bin grid); the off-beat, half a beat away, is outside the window
+    const double centre = (double)best / kPhaseBins, half = 3.5 / kPhaseBins;
+    double sw = 0.0, sd = 0.0;
+    for (int i = 0, idx = start; i < n; i++, idx = (idx + 1 == kRingLen) ? 0 : idx + 1) {
+        const float v = m_ring[idx];
+        if (!(v > 0.f)) continue;
+        double d = (double)(i - ago) / period - centre;
+        d -= floor(d + 0.5);                                // wrap into [-0.5, 0.5)
+        if (d < -half || d > half) continue;
+        const double w = v * (0.25 + 0.75 * (double)(i + 1) / (double)n);
+        sw += w; sd += w * d;
+    }
+    double est = centre + (sw > 0.0 ? sd / sw : 0.0);       // phase of the beats, relative to now
+    est -= floor(est);
+    // the latest beat at or before now: now + (est - 1) * period
+    const double now = (double)m_tick;
+    const double cand = now + (est - 1.0) * period;
+    // a new tempo (more than 5 % away from the one the anchor was found at) makes the old anchor
+    // meaningless: take the new one at once
+    const bool newTempo = !(fabsf(m_bpm / m_phaseBpm - 1.f) <= 0.05f);
+    m_phaseBpm = m_bpm;
+    if (!m_phaseValid || newTempo) { m_phase0 = cand; m_phaseValid = true; return; }
+    // pull the old anchor towards the candidate (modulo whole periods), then keep it within the
+    // last period so it never grows far from now
+    double e = (cand - m_phase0) / period;
+    e -= floor(e + 0.5);                                    // wrap into [-0.5, 0.5) beats
+    const double kPull = 0.3;                               // per refresh (0.25 s): tau ~0.75 s
+    m_phase0 += kPull * e * period;
+    m_phase0 += floor((now - m_phase0) / period) * period;
 }
 
 // Octave guard (spec 11): a tempo about 2x or 0.5x the reported one (+-5 %) is accepted only after
@@ -216,14 +275,15 @@ MusicSnapshot BeatTracker::Snapshot(float latencyMs) const {
     if (!m_silent && m_peak30 > kZero) en = m_loud / m_peak30;
     s.energy = en > 1.f ? 1.f : (en > 0.f ? en : 0.f);     // also maps NaN to 0
     s.beatPhase = 0.f;
-    if (m_bpm > 0.f && m_lastPeakTick >= 0) {
-        float period = 6000.0f / m_bpm;                 // ticks per beat
-        // whole ticks since the peak plus the time added since the last tick: the phase is "now"
-        float ph = ((float)(m_tick - m_lastPeakTick) + (float)(m_acc * kRate)) / period;
-        if (latencyMs == latencyMs && fabsf(latencyMs) < 1e6f) ph += latencyMs * m_bpm / 60000.0f;
-        ph -= floorf(ph);
-        if (!(ph >= 0.f && ph < 1.f)) ph = 0.f;
-        s.beatPhase = ph;
+    if (m_bpm > 0.f && m_phaseValid) {
+        const double period = 6000.0 / m_bpm;           // ticks per beat
+        // whole ticks plus the time added since the last tick: the phase is "now"
+        double ph = ((double)m_tick + m_acc * kRate - m_phase0) / period;
+        if (latencyMs == latencyMs && fabsf(latencyMs) < 1e6f) ph += latencyMs * m_bpm / 60000.0;
+        ph -= floor(ph);
+        float f = (float)ph;
+        if (!(f >= 0.f && f < 1.f)) f = 0.f;              // NaN, or a value that rounds up to 1
+        s.beatPhase = f;
     }
     return s;
 }
