@@ -1,0 +1,285 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dance Preview</title>
+<style>
+  :root {
+    --bg: #eef2f6;
+    --panel: #ffffff;
+    --text: #17202a;
+    --muted: #5d6b7a;
+    --line: #cdd6df;
+    --accent: #007c91;
+    --accent-ink: #ffffff;
+    --stage: #dfe6ed;
+    --body: #1b2430;
+    --rim: #0a9fb8;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #07090d;
+      --panel: #10151c;
+      --text: #e6edf3;
+      --muted: #8b98a6;
+      --line: #223040;
+      --accent: #2ee6ff;
+      --accent-ink: #04141a;
+      --stage: #0b0f15;
+      --body: #0b0e13;
+      --rim: #19e3ff;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #07090d;
+    --panel: #10151c;
+    --text: #e6edf3;
+    --muted: #8b98a6;
+    --line: #223040;
+    --accent: #2ee6ff;
+    --accent-ink: #04141a;
+    --stage: #0b0f15;
+    --body: #0b0e13;
+    --rim: #19e3ff;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font: 15px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    display: flex; flex-direction: column; min-height: 100dvh;
+    overflow-x: hidden;
+  }
+  header { padding: 12px 16px 8px; }
+  h1 { margin: 0 0 8px; font-size: 18px; font-weight: 600; letter-spacing: .02em; }
+  .controls { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+  label { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; }
+  select, button {
+    background: var(--panel); color: var(--text); border: 1px solid var(--line);
+    border-radius: 8px; padding: 8px 10px; font: inherit; min-height: 38px;
+  }
+  button { cursor: pointer; }
+  button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; min-width: 84px; }
+  input[type=range] { accent-color: var(--accent); width: 130px; }
+  input[type=checkbox] { accent-color: var(--accent); width: 18px; height: 18px; }
+  .readout { margin-left: auto; font-variant-numeric: tabular-nums; color: var(--muted); font-size: 13px; }
+  .readout b { color: var(--text); font-weight: 600; }
+  #stage { flex: 1; min-height: 320px; position: relative; margin: 0 16px 16px; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--stage); }
+  #stage canvas { display: block; width: 100%; height: 100%; }
+  #msg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 16px; text-align: center; color: var(--muted); pointer-events: none; }
+</style>
+<script type="importmap">
+{ "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<header>
+  <h1>Dance Preview</h1>
+  <div class="controls">
+    <label>Style <select id="style"></select></label>
+    <label>Phrase <select id="phrase"></select></label>
+    <button id="play" class="primary" type="button">Pause</button>
+    <label>Speed <input id="speed" type="range" min="0.5" max="1.5" step="0.05" value="1"><span id="speedv">1.00x</span></label>
+    <label><input id="tick" type="checkbox"> Beat tick</label>
+    <button id="turn" type="button" title="Turn the figure around">Turn</button>
+    <div class="readout">BPM <b id="bpm">-</b> &middot; count <b id="count">-</b></div>
+  </div>
+</header>
+<div id="stage"><div id="msg">Loading...</div></div>
+
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+const $ = id => document.getElementById(id);
+const stageEl = $('stage'), msg = $('msg');
+const cssVar = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+
+// ---- three.js scene ----
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+stageEl.prepend(renderer.domElement);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(32, 1, 0.01, 1000);
+const floor = new THREE.Mesh(new THREE.CircleGeometry(1, 64), new THREE.MeshBasicMaterial({ color: 0x000000 }));
+floor.rotation.x = -Math.PI / 2;
+scene.add(floor);
+const key = new THREE.DirectionalLight(0xffffff, 0.35); key.position.set(1, 2, 3); scene.add(key);
+scene.add(new THREE.AmbientLight(0xffffff, 0.15));
+
+let bodyMat = null;
+function applyTheme() {
+  const bg = new THREE.Color(cssVar('--stage'));
+  scene.background = bg;
+  floor.material.color.copy(bg).multiplyScalar(0.7);
+  if (bodyMat) { bodyMat.color.set(cssVar('--body')); bodyMat.userData.rim.value.set(cssVar('--rim')); }
+}
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => setTimeout(applyTheme, 0));
+new MutationObserver(applyTheme).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+
+// Dark body with a neon rim: MeshStandardMaterial plus a fresnel term added to the emissive radiance.
+function makeBodyMaterial() {
+  const rim = { value: new THREE.Color(cssVar('--rim')) };
+  const m = new THREE.MeshStandardMaterial({ color: cssVar('--body'), roughness: 0.55, metalness: 0.2 });
+  m.userData.rim = rim;
+  m.onBeforeCompile = sh => {
+    sh.uniforms.rimColor = rim;
+    sh.fragmentShader = 'uniform vec3 rimColor;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>',
+      `#include <emissivemap_fragment>
+       float rimF = pow(1.0 - saturate(dot(normalize(normal), normalize(vViewPosition))), 2.4);
+       totalEmissiveRadiance += rimColor * rimF * 1.7;`);
+  };
+  return m;
+}
+
+function resize() {
+  const w = stageEl.clientWidth, h = stageEl.clientHeight;
+  if (!w || !h) return;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h; camera.updateProjectionMatrix();
+  frameCamera();
+}
+new ResizeObserver(resize).observe(stageEl);
+
+// ---- model and bones ----
+// GLTFLoader sanitizes node names (PropertyBinding.sanitizeNodeName strips ':' '.' '/' '[' ']' and turns spaces into
+// '_'), so "mixamorig:Hips" in preview.json is "mixamorigHips" on the loaded bone. Bones are looked up by the
+// sanitized form of the name in the JSON.
+const bones = new Map();
+let figure = null, turned = false;
+const box = new THREE.Box3();
+function frameCamera() {
+  if (!figure) return;
+  const size = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3());
+  const h = Math.max(size.y, 0.001);
+  const vfov = THREE.MathUtils.degToRad(camera.fov);
+  const hfov = 2 * Math.atan(Math.tan(vfov / 2) * camera.aspect);
+  const dist = Math.max(h * 0.62 / Math.tan(vfov / 2), size.x * 0.9 / Math.tan(hfov / 2)) * 1.25;
+  camera.position.set(c.x, c.y + h * 0.05, c.z + dist);
+  camera.near = dist / 100; camera.far = dist * 20; camera.updateProjectionMatrix();
+  camera.lookAt(c.x, c.y, c.z);
+  floor.scale.setScalar(h * 0.7);
+  floor.position.set(c.x, box.min.y - h * 0.002, c.z);
+}
+
+// ---- playback state ----
+let data = null, clip = null, t = 0, playing = true, speed = 1, lastIdx = -1, last = 0;
+const boneOf = name => bones.get(THREE.PropertyBinding.sanitizeNodeName(name)) || null;
+
+function selectClip(c) {
+  clip = c; t = 0; lastIdx = -1;
+  clip.bones = clip.joints.map(boneOf);
+  clip.hipsBone = clip.hipsJoint ? boneOf(clip.hipsJoint) : null;
+  $('bpm').textContent = c.bpm.toFixed(1);
+  pose(0);
+}
+const qa = new THREE.Quaternion(), qb = new THREE.Quaternion();
+function pose(time) {
+  const n = clip.frames, f = time * clip.fps, i0 = Math.floor(f) % n, i1 = (i0 + 1) % n, k = f - Math.floor(f);
+  const J = clip.bones.length, r = clip.rot;
+  for (let j = 0; j < J; j++) {
+    const b = clip.bones[j]; if (!b) continue;
+    const a = (i0 * J + j) * 4, c = (i1 * J + j) * 4;
+    qa.set(r[a], r[a + 1], r[a + 2], r[a + 3]);
+    qb.set(r[c], r[c + 1], r[c + 2], r[c + 3]);
+    b.quaternion.slerpQuaternions(qa, qb, k);
+  }
+  if (clip.hipsBone) {
+    const h = clip.hips, a = i0 * 3, c = i1 * 3;
+    clip.hipsBone.position.set(h[a] + (h[c] - h[a]) * k, h[a + 1] + (h[c + 1] - h[a + 1]) * k, h[a + 2] + (h[c + 2] - h[a + 2]) * k);
+  }
+}
+
+// ---- beat tick ----
+let audio = null;
+function audioCtx() {
+  audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+  if (audio.state === 'suspended') audio.resume();
+  return audio;
+}
+function click(accent) {
+  if (!$('tick').checked) return;
+  try {
+    const ac = audioCtx(), now = ac.currentTime;
+    const o = ac.createOscillator(), g = ac.createGain();
+    o.frequency.value = accent ? 1500 : 1000;
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.exponentialRampToValueAtTime(0.35, now + 0.002);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.06);
+    o.connect(g).connect(ac.destination); o.start(now); o.stop(now + 0.07);
+  } catch (e) { /* audio unavailable */ }
+}
+
+// ---- UI ----
+const pretty = id => id.split('.').pop().replace(/-/g, ' ');
+function fillStyles() {
+  const styles = [...new Map(data.clips.map(c => [c.style, c.styleName])).entries()];
+  $('style').innerHTML = styles.map(([id, name]) => `<option value="${id}">${name}</option>`).join('');
+  fillPhrases();
+}
+function fillPhrases() {
+  const list = data.clips.filter(c => c.style === $('style').value);
+  $('phrase').innerHTML = list.map(c => `<option value="${c.phrase}">${pretty(c.phrase)}</option>`).join('');
+  pickClip();
+}
+function pickClip() {
+  selectClip(data.clips.find(c => c.style === $('style').value && c.phrase === $('phrase').value));
+}
+$('style').onchange = fillPhrases;
+$('phrase').onchange = pickClip;
+function setPlaying(p) { playing = p; $('play').textContent = p ? 'Pause' : 'Play'; }
+$('play').onclick = () => setPlaying(!playing);
+$('speed').oninput = e => { speed = +e.target.value; $('speedv').textContent = speed.toFixed(2) + 'x'; };
+$('tick').onchange = e => { if (e.target.checked) { try { audioCtx(); } catch (err) { /* ignore */ } click(true); } };
+$('turn').onclick = () => { turned = !turned; if (figure) figure.rotation.y = turned ? Math.PI : 0; };
+
+function loop(now) {
+  requestAnimationFrame(loop);
+  const dt = Math.min((now - last) / 1000, 0.1); last = now;
+  if (clip && playing) {
+    const dur = clip.frames / clip.fps;
+    t = (t + dt * speed) % dur;
+    pose(t);
+    const period = 60 / clip.bpm, idx = Math.floor(t / period);
+    if (idx !== lastIdx) { click(idx % 8 === 0); lastIdx = idx; $('count').textContent = (idx % 16) + 1; }
+  }
+  renderer.render(scene, camera);
+}
+
+// ---- load ----
+async function main() {
+  try {
+    const [gltf, res] = await Promise.all([
+      new GLTFLoader().loadAsync('model.glb'),
+      fetch('preview.json').then(r => { if (!r.ok) throw new Error('preview.json: HTTP ' + r.status); return r.json(); })
+    ]);
+    data = res;
+    figure = gltf.scene;
+    bodyMat = makeBodyMaterial();
+    figure.traverse(o => {
+      if (o.isBone) bones.set(o.name, o);
+      if (o.isMesh || o.isSkinnedMesh) { o.material = bodyMat; o.frustumCulled = false; }
+    });
+    scene.add(figure);
+    applyTheme();
+    figure.updateMatrixWorld(true);
+    box.setFromObject(figure);
+    resize();
+    fillStyles();
+    msg.remove();
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) setPlaying(false);
+    requestAnimationFrame(loop);
+  } catch (e) {
+    msg.textContent = 'Could not load the preview: ' + e.message + ' (serve this folder over http, not file://).';
+  }
+}
+applyTheme();
+main();
+</script>
+</body>
+</html>

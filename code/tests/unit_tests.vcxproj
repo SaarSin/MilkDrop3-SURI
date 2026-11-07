@@ -129,6 +129,7 @@
     <ClCompile Include="dance\test_compose.cpp" />
     <ClCompile Include="..\vis_milk2\dance\compose.cpp" />
     <ClCompile Include="dance\test_library.cpp" />
+    <ClCompile Include="dance\dance_preview.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="mini_test.h" />

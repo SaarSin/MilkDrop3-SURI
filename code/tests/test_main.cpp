@@ -2,10 +2,19 @@
 
 #include "mini_test.h"
 
+#include <string.h>
+#include <string>
+
 TEST(Sanity) {
     CHECK(1 + 1 == 2);
 }
 
-int main() {
+// dance/dance_preview.cpp: `unit_tests.exe --dance-preview <out.json> [phrase id]` exports the pose preview
+// instead of running the tests
+int ExportDancePreview(const std::string& outPath, const std::string& onlyPhrase);
+
+int main(int argc, char** argv) {
+    if (argc >= 3 && strcmp(argv[1], "--dance-preview") == 0)
+        return ExportDancePreview(argv[2], argc >= 4 ? argv[3] : std::string());
     return RunAllTests();
 }
