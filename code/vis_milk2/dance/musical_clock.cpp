@@ -93,11 +93,14 @@ void MusicalClock::Update(const MusicSnapshot& m, float dtSec) {
 
     // Advance: feed-forward plus phase lock, never slower than a quarter of the feed-forward.
     if (m_bpmS > 0.0) {
+        // The snapshot's phase describes "now" (the end of this frame), so it is compared with the
+        // feed-forward position at the end of the frame, not with the position at its start.
         double rate = m_bpmS / 60.0;
         double inc = rate * dt;
         double gain = (double)PllGain();
         if (gain > 0.0 && phaseOk) {
-            double err = (double)m.beatPhase - (m_beat - std::floor(m_beat));
+            double ahead = m_beat + inc;
+            double err = (double)m.beatPhase - (ahead - std::floor(ahead));
             err -= std::floor(err + 0.5);                 // wrap into [-0.5, 0.5)
             inc += gain * err * dt;
         }

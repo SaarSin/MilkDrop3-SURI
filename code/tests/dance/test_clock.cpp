@@ -22,17 +22,23 @@ static MusicSnapshot Snap(float bpm, float phase, float conf) {
 static double Frac(double x) { return x - floor(x); }
 
 // Runs the clock against a true beat grid and records the worst crossing error (seconds) at times >= settleFrom.
-// The position after Update(t, dt) stands for time t + dt.
+// Frame convention (musical_clock.h): the snapshot fed with Update(snap, dt) describes "now", the end of the
+// frame interval, so the true beat is advanced by dt BEFORE its phase is sampled; the position after the
+// update also stands for "now" (t + dt). 'scored' counts the crossings that were measured.
 struct GridRun {
     MusicalClock clk;
-    double t = 0, trueBeats = 0, worst = 0;
+    double t = 0, trueBeats = 0, worst = 0, fps;
+    int scored = 0;
     bool decreased = false, incOk = true;
     double bpmNow;
-    GridRun(double bpm, double ph0) : bpmNow(bpm) { trueBeats = ph0; }
+    GridRun(double bpm, double ph0, double f = 60.0) : fps(f), bpmNow(bpm) { trueBeats = ph0; }
     void Run(double sec, double settleFrom) {
-        const double dt = 1.0 / 60.0;
-        long n = (long)(sec * 60.0 + 0.5);
+        const double dt = 1.0 / fps;
+        long n = (long)(sec * fps + 0.5);
         for (long i = 0; i < n; i++) {
+            const double rate = bpmNow / 60.0;
+            const double tb0 = trueBeats;                 // true beat count at t
+            trueBeats += rate * dt;                       // ... and at t + dt ("now")
             float ph = (float)Frac(trueBeats);
             double p0 = clk.BeatPosition();
             clk.Update(Snap((float)bpmNow, ph, 0.9f), (float)dt);
@@ -42,24 +48,36 @@ struct GridRun {
             if (p1 - p0 > (clk.SmoothedBpm() / 60.0) * dt + 0.5 * gain * dt + 1e-9) incOk = false;
             if (floor(p1) > floor(p0) && t >= settleFrom) {
                 double tc = t + dt * (floor(p1) - p0) / (p1 - p0);       // crossing time of the clock
-                double rate = bpmNow / 60.0;
-                double k = floor(trueBeats + rate * (tc - t) + 0.5);       // nearest true beat index
-                double tTrue = t + (k - trueBeats) / rate;
+                double k = floor(tb0 + rate * (tc - t) + 0.5);             // nearest true beat index
+                double tTrue = t + (k - tb0) / rate;
                 double e = fabs(tc - tTrue);
                 if (e > worst) worst = e;
+                scored++;
             }
             t += dt;
-            trueBeats += bpmNow / 60.0 * dt;
         }
     }
 };
 
 TEST(TestClock_SpecT1Crossings) {
     GridRun g(120.0, 0.3);
-    g.Run(20.0, 5.0);
-    printf("  T1 worst crossing error: %.2f ms\n", g.worst * 1000.0);
+    g.Run(25.0, 5.0);
+    printf("  T1 worst crossing error: %.2f ms (%d crossings)\n", g.worst * 1000.0, g.scored);
     CHECK(!g.decreased);
-    CHECK(g.worst <= 0.020);
+    CHECK(g.scored >= 30);
+    CHECK(g.worst <= 0.002);
+}
+
+TEST(TestClock_SpecT1Crossings30And144Fps) {
+    const double fps[2] = { 30.0, 144.0 };
+    for (int k = 0; k < 2; k++) {
+        GridRun g(120.0, 0.3, fps[k]);
+        g.Run(25.0, 5.0);
+        printf("  T1 @%.0f fps worst crossing error: %.2f ms (%d crossings)\n", fps[k], g.worst * 1000.0, g.scored);
+        CHECK(!g.decreased);
+        CHECK(g.scored >= 30);
+        CHECK(g.worst <= 0.003);
+    }
 }
 
 TEST(TestClock_SpecT2TempoStep) {
@@ -67,11 +85,12 @@ TEST(TestClock_SpecT2TempoStep) {
     g.Run(10.0, 1e9);
     g.bpmNow = 128.0;     // phase stays continuous: trueBeats keeps accumulating
     g.Run(8.0, 1e9);
-    g.Run(4.0, 0.0);      // from 8 s after the step, score the crossings
-    printf("  T2 worst crossing error after 8 s: %.2f ms\n", g.worst * 1000.0);
+    g.Run(15.0, 0.0);     // from 8 s after the step, score the crossings (15 s: >= 30 of them)
+    printf("  T2 worst crossing error after 8 s: %.2f ms (%d crossings)\n", g.worst * 1000.0, g.scored);
     CHECK(!g.decreased);
     CHECK(g.incOk);
-    CHECK(g.worst <= 0.020);
+    CHECK(g.scored >= 30);
+    CHECK(g.worst <= 0.005);
 }
 
 TEST(TestClock_SpecT3OnsetJitter) {

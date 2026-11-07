@@ -16,6 +16,8 @@ public:
     // Raw band levels (imm, not *_rel) of any scale: the tracker is scale-invariant.
     // dtSec is the frame time; it may vary per call. NaN / Inf / negative inputs are ignored or clamped.
     void Add(float bass, float mid, float treb, float dtSec);
+    // The snapshot describes "now": beatPhase counts the whole grid ticks since the last onset peak
+    // plus the sub-tick residual of the time added so far (m_acc), so it is exact to < 1 tick.
     // beatPhase is shifted by latencyMs * bpm / 60000 and wrapped to [0,1).
     MusicSnapshot Snapshot(float latencyMs) const;
     void Reset();

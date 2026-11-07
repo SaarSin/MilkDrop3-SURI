@@ -3,6 +3,12 @@
 // Phase 17 M2: the dance engine's musical clock (spec 8.1) and timing modes (spec 8.2).
 // beatPosition is a monotonic beat counter driven by the smoothed tempo and a phase-locked loop on the tracker's
 // beatPhase. Pure maths: no D3D, no Win32, no allocation, no exceptions.
+//
+// Time convention: Update(snap, dt) is called once per frame after tracker.Add(levels, dt), with a
+// snapshot that describes "now", the end of the dt interval. After the update, BeatPosition() also
+// describes "now": the phase lock compares snap.beatPhase with frac(beat + bpmS/60 * dt), the
+// feed-forward position at the end of the frame, so in steady state the clock neither leads nor
+// lags by a frame at any frame rate.
 
 #pragma once
 #include "dance/content.h"

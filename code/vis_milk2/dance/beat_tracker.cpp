@@ -218,7 +218,8 @@ MusicSnapshot BeatTracker::Snapshot(float latencyMs) const {
     s.beatPhase = 0.f;
     if (m_bpm > 0.f && m_lastPeakTick >= 0) {
         float period = 6000.0f / m_bpm;                 // ticks per beat
-        float ph = (float)(m_tick - m_lastPeakTick) / period;
+        // whole ticks since the peak plus the time added since the last tick: the phase is "now"
+        float ph = ((float)(m_tick - m_lastPeakTick) + (float)(m_acc * kRate)) / period;
         if (latencyMs == latencyMs && fabsf(latencyMs) < 1e6f) ph += latencyMs * m_bpm / 60000.0f;
         ph -= floorf(ph);
         if (!(ph >= 0.f && ph < 1.f)) ph = 0.f;

@@ -105,6 +105,27 @@ TEST(TestBeat_BeatPhaseTracksClicks) {
     CHECK(p0 < 0.15f || p0 > 0.85f);
 }
 
+// The snapshot describes "now": the phase includes the time added since the last 100 Hz grid tick, so a
+// frame shorter than one tick still moves it (music.h, beat_tracker.h).
+TEST(TestBeat_BeatPhaseIncludesSubTick) {
+    BeatTracker bt;
+    Clicks c(120, 100.0);
+    for (int i = 0; i < 700; i++) c.Step(bt);
+    long before = c.lastBeat;
+    while (c.lastBeat == before) c.Step(bt);
+    for (int i = 0; i < 20; i++) c.Step(bt);    // mid-beat, between clicks
+    MusicSnapshot s0 = bt.Snapshot(0.f);
+    CHECK(Near(s0.bpm, 120.f, 3.f));
+    bt.Add(0.1f, 0.1f, 0.05f, 0.005f);          // half a tick: no grid tick yet
+    MusicSnapshot s1 = bt.Snapshot(0.f);
+    float d = s1.beatPhase - s0.beatPhase; if (d < 0) d += 1.f;
+    CHECK(Near(d, 0.005f * s0.bpm / 60.f, 0.002f));
+    bt.Add(0.1f, 0.1f, 0.05f, 0.004f);          // still inside the same tick
+    MusicSnapshot s2 = bt.Snapshot(0.f);
+    d = s2.beatPhase - s0.beatPhase; if (d < 0) d += 1.f;
+    CHECK(Near(d, 0.009f * s0.bpm / 60.f, 0.002f));
+}
+
 TEST(TestBeat_SilenceNeedsDuration) {
     // 0.5 s gap: never silent
     {
