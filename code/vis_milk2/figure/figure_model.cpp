@@ -7,6 +7,7 @@
 #include <math.h>
 #include <string.h>
 #include <new>
+#include <exception>
 #include <stdio.h>
 #include <algorithm>
 
@@ -186,6 +187,8 @@ static bool LoadInto(const cgltf_data* d, FigureModel* m, std::string* error) {
         }
     }
 
+    if (m->vertices.empty()) return Fail(error, "mesh has no vertices");
+
     // Bounds from bind-pose positions.
     for (int k = 0; k < 3; k++) { m->boundsMin[k] = m->vertices[0].pos[k]; m->boundsMax[k] = m->vertices[0].pos[k]; }
     for (size_t v = 1; v < m->vertices.size(); v++)
@@ -216,6 +219,19 @@ static bool LoadInto(const cgltf_data* d, FigureModel* m, std::string* error) {
             if (n->has_translation) memcpy(j.restT, n->translation, sizeof(j.restT));
             if (n->has_rotation) memcpy(j.restR, n->rotation, sizeof(j.restR));
             if (n->has_scale) memcpy(j.restS, n->scale, sizeof(j.restS));
+        }
+    }
+
+    // RigModel has one rootAncestors: every root joint must sit under the same non-joint ancestors.
+    {
+        const FigureJoint* first = nullptr;
+        for (size_t i = 0; i < m->joints.size(); i++) {
+            const FigureJoint& j = m->joints[i];
+            if (j.parent >= 0) continue;
+            if (!first) { first = &j; continue; }
+            for (int k = 0; k < 16; k++)
+                if (fabsf(j.rootParent[k] - first->rootParent[k]) > 1e-6f)
+                    return Fail(error, "model has joints under more than one armature");
         }
     }
 
@@ -296,6 +312,12 @@ bool LoadFigureGlb(const void* data, size_t size, FigureModel* out, std::string*
     } catch (const std::bad_alloc&) {
         ok = false;
         Fail(error, "model is too large");
+    } catch (const std::exception&) {
+        ok = false;
+        Fail(error, "internal error while loading the model");
+    } catch (...) {
+        ok = false;
+        Fail(error, "internal error while loading the model");
     }
     cgltf_free(d);
     if (!ok) {

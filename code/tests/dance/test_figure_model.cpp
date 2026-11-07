@@ -425,3 +425,55 @@ TEST(TestFigure_FileErrors)
     CHECK(!LoadFigureFile(L"Z:/no/such/model.glb", &m, &err));
     CHECK(!err.empty());
 }
+
+// Crafted file: every triangle primitive has zero vertices. Must fail cleanly, not read vertices[0].
+TEST(TestFigure_RejectsEmptyMesh)
+{
+    std::string j = MakeGltf(Opts(), nullptr);
+    const char* from[] = {
+        "{\"bufferView\":0,\"componentType\":5126,\"count\":3,",
+        "{\"bufferView\":1,\"componentType\":5121,\"count\":3,",
+        "{\"bufferView\":2,\"componentType\":5126,\"count\":3," };
+    for (const char* f : from) {
+        size_t p = j.find(f);
+        CHECK(p != std::string::npos);
+        if (p == std::string::npos) return;
+        std::string r = f;
+        r.replace(r.find("\"count\":3"), 9, "\"count\":0");
+        j.replace(p, strlen(f), r);
+    }
+    const char* idx = ",\"indices\":3";   // drop the indices: non-indexed, so nothing is out of range
+    size_t ip = j.find(idx);
+    CHECK(ip != std::string::npos);
+    if (ip == std::string::npos) return;
+    j.erase(ip, strlen(idx));
+    FigureModel m; std::string err;
+    CHECK(!LoadFigureGlb(j.data(), j.size(), &m, &err));
+    CHECK(!err.empty());   // cgltf_validate rejects zero-count attributes first; the loader check is a second line of defence
+    CHECK(m.vertices.empty());
+}
+
+TEST(TestFigure_RejectsTwoArmatures)
+{
+    Opts o; o.armature = true;
+    std::string j = MakeGltf(o, nullptr);
+    const char* a = "{\"name\":\"root\",\"children\":[1],\"translation\":[0,1,0]}";
+    size_t p = j.find(a);
+    CHECK(p != std::string::npos);
+    if (p == std::string::npos) return;
+    j.replace(p, strlen(a), "{\"name\":\"root\",\"translation\":[0,1,0]}");
+    const char* b = "\"scale\":[2,2,2]}";
+    p = j.find(b);
+    CHECK(p != std::string::npos);
+    if (p == std::string::npos) return;
+    j.insert(p + strlen(b), ",{\"name\":\"Armature2\",\"children\":[1],\"translation\":[5,0,0]}");
+    const char* c = "\"nodes\":[4,3]";
+    p = j.find(c);
+    CHECK(p != std::string::npos);
+    if (p == std::string::npos) return;
+    j.replace(p, strlen(c), "\"nodes\":[4,5,3]");
+    FigureModel m; std::string err;
+    CHECK(!LoadFigureGlb(j.data(), j.size(), &m, &err));
+    CHECK(err == "model has joints under more than one armature");
+    CHECK(m.vertices.empty());
+}

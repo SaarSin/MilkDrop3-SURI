@@ -44,6 +44,9 @@ struct FigureModel {
     float boundsMin[3], boundsMax[3];   // bind-pose bounds
 };
 
+// Assumption: RigModel has a single rootAncestors, so all root joints must sit under the same
+// non-joint ancestor chain (their rootParent matrices equal within 1e-6); otherwise loading fails
+// with "model has joints under more than one armature".
 // Accepts .glb bytes and .gltf JSON bytes (with embedded data: buffers). Caps of spec 16.
 // On failure returns false and sets *error to an English reason; *out is left empty. Never throws.
 bool LoadFigureGlb(const void* data, size_t size, FigureModel* out, std::string* error);
