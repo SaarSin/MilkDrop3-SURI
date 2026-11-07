@@ -851,6 +851,17 @@ code/tests/dance/               tests; fixtures/{rigs,snapshots,content-good,con
 - **Bad files:** a crafted file must not crash the program. Use the caps and a `try/catch` around the loader.
 - **Licence:** models are for non-commercial use only and stay local (`content/models/` is ignored by git, not packaged) until the third-party terms are confirmed; see `content/MODELS-LICENSE.md`.
 
+**Model preparation (manual, on request):**
+- **Never in the build:** a new model is slimmed by hand with `tools/slim-glb.py <in.glb> <out.glb>`. The tool is standard-library Python and is never part of the build or of `-Package`.
+- **What it does:**
+  - removes textures and texture coordinates, which the neon figure does not use;
+  - welds the vertices that only those coordinates kept apart;
+  - drops animation channels that never leave the rest value.
+- **What it keeps:** it does not simplify the mesh and adds no compression.
+- **The current model:** the 31k-triangle Meshy skeleton of 2026-11-04, slimmed from 5.7 MB to 2.0 MB and stored locally as `content/models/skeleton/skeleton-30k-slim.glb`. The user chose it over a 10k-triangle export (2026-11-07), because the 10k version looked worse.
+- **Next character:** the user asks for the slimming explicitly.
+- **Reference size:** about 30k triangles, no textures, about 2 MB.
+
 **Skinning:** CPU skinning in parent-first order, including the root's ancestors, with no allocation per frame.
 
 **Drawing:** on top of the finished frame, after the preset is rendered (and after the calm-hold frame), before the UI.
