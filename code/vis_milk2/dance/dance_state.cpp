@@ -1,6 +1,7 @@
 // dance_state.cpp -- see dance_state.h (spec 12, 13.1).
 
 #include "dance/dance_state.h"
+#include "dance/frame.h"
 #include <cmath>
 
 namespace dance {
@@ -25,9 +26,7 @@ void DanceStateMachine::Start() {
 }
 
 StateChange DanceStateMachine::Update(const MusicSnapshot& m, float dtSec) {
-    double dt = (double)dtSec;
-    if (!std::isfinite(dt) || dt <= 0) dt = 0;
-    else if (dt > 0.25) dt = 0.25;
+    double dt = (double)SanitizeDt(dtSec);   // spec 13.1
 
     if (std::isfinite(m.energy)) m_lastEnergy = m.energy;
     const bool dropEdge = m.drop && !m_prevDrop;   // tracked every frame, in every state

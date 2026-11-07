@@ -18,6 +18,7 @@
 //             (< 0.8x); the flag stays up for 1 s.
 
 #include "dance/beat_tracker.h"
+#include "dance/frame.h"
 #include <math.h>
 
 namespace dance {
@@ -39,8 +40,8 @@ void BeatTracker::Reset() {
 }
 
 void BeatTracker::Add(float bass, float mid, float treb, float dtSec) {
-    if (!(dtSec > 0.f)) return;                 // also rejects NaN
-    if (dtSec > 0.25f) dtSec = 0.25f;           // one hitch must not wreck the state
+    dtSec = SanitizeDt(dtSec);                  // spec 13.1: bad -> 0, long -> 0.25 s
+    if (dtSec <= 0.f) return;
     m_in[0] = Pos(bass); m_in[1] = Pos(mid); m_in[2] = Pos(treb);
     for (int i = 0; i < 3; i++) if (!(m_in[i] < 1e30f)) m_in[i] = 0.f;   // inf / NaN
 

@@ -1,12 +1,12 @@
 // musical_clock.cpp - see musical_clock.h
 
 #include "dance/musical_clock.h"
+#include "dance/frame.h"
 #include <cmath>
 
 namespace dance {
 
 static const double kTempoTau = 2.0;     // seconds, for the bpm low-pass and the free-run approach
-static const double kMaxDt = 0.25;       // spec 13.1
 
 const char* TimingModeName(TimingMode m) {
     switch (m) {
@@ -48,9 +48,7 @@ float MusicalClock::PllGain() const {
 
 void MusicalClock::Update(const MusicSnapshot& m, float dtSec) {
     // Input guards (spec 13.1).
-    double dt = (double)dtSec;
-    if (!std::isfinite(dt) || dt <= 0.0) dt = 0.0;
-    else if (dt > kMaxDt) dt = kMaxDt;
+    double dt = (double)SanitizeDt(dtSec);
 
     double bpm = (double)m.bpm;
     if (!std::isfinite(bpm) || bpm <= 0.0 || bpm > 300.0) bpm = 0.0;

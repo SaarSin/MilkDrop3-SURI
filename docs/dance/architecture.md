@@ -30,6 +30,21 @@ Phase 17 adds a pure C++ dance engine. The full design is in
 and gives plain data out, so every module can be unit tested in the console test program.
 Platform work stays in `figure/` and the plugin.
 
+## Per-frame order
+
+Once per rendered frame, with the frame time `dt` and the raw band levels:
+
+1. `tracker.Add(bass, mid, treb, dt)`
+2. one `snap = tracker.Snapshot(tuning.latencyMs)`: the snapshot describes "now", the end of the
+   interval just added
+3. `clock.Update(snap, dt)` and `state.Update(snap, dt)`, with the same snapshot and the same `dt`;
+   after the update, `clock.BeatPosition()` also describes "now"
+4. the planner (M4)
+
+The frame-time rule (spec 13.1) has one owner, `SanitizeDt` in `dance/frame.h`: a non-finite or
+non-positive `dt` becomes 0 (the frame changes no timer), a `dt` over 0.25 s becomes 0.25 s. The
+tracker, the clock and the state machine all call it.
+
 ## Include paths
 
 The test project adds `$(RepoRoot)third_party` and `$(RepoRoot)code\vis_milk2`:

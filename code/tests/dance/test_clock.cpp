@@ -4,6 +4,7 @@
 // Snapshots are synthesised in memory; nothing is read from disk or the audio device.
 
 #include "../mini_test.h"
+#include "dance/frame.h"
 #include "dance/musical_clock.h"
 #include "dance/seeded_random.h"
 #include <cmath>
@@ -228,4 +229,16 @@ TEST(TestClock_NoModeChatter) {
         if (c.PllGain() != 0.5f && c.PllGain() != 2.f) ok = false;
     }
     CHECK(ok);
+}
+
+TEST(TestFrame_SanitizeDt) {
+    CHECK(SanitizeDt(1.f / 60.f) == 1.f / 60.f);
+    CHECK(SanitizeDt(0.25f) == 0.25f);
+    CHECK(SanitizeDt(0.3f) == 0.25f);
+    CHECK(SanitizeDt(3.0f) == 0.25f);
+    CHECK(SanitizeDt(0.f) == 0.f);
+    CHECK(SanitizeDt(-1.f) == 0.f);
+    CHECK(SanitizeDt(std::nanf("")) == 0.f);
+    CHECK(SanitizeDt(INFINITY) == 0.f);
+    CHECK(SanitizeDt(-INFINITY) == 0.f);
 }
