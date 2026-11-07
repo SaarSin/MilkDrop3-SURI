@@ -239,7 +239,7 @@ TEST(TestClock_FlickeringTempoSmooth) {
     CHECK(ok);
 }
 
-TEST(TestClock_NoModeChatter) {
+TEST(TestClock_NoHeldOrFreeRunChatter) {
     MusicalClock c;
     bool ok = true;
     for (int i = 0; i < 60 * 10; i++) {
@@ -282,4 +282,28 @@ TEST(TestClock_RecoverSnapsTempo) {
         }
     }
     CHECK(seen);
+}
+
+// Confidence flickering around lockConf steps the raw factor 1.0 <-> 0.8 every frame; the smoothed factor
+// (tau 1 s) moves at most 0.2 * dt / 1 s per frame and stays within the two values.
+TEST(TestClock_IntensitySmooth) {
+    MusicalClock c;
+    const float dt = 1.f / 60.f;
+    bool stepOk = true, rangeOk = true, rawFlips = false;
+    float prev = 0.f, prevRaw = 0.f;
+    for (int i = 0; i < 60 * 10; i++) {
+        c.Update(Snap(120.f, 0.5f, (i % 2) ? 0.81f : 0.79f), dt);
+        const float f = c.IntensityFactorSmoothed(), raw = c.IntensityFactor();
+        if (i > 0 && fabsf(f - prev) > 0.2f * dt / 1.0f + 1e-6f) stepOk = false;
+        if (f < 0.8f - 1e-6f || f > 1.0f + 1e-6f) rangeOk = false;
+        if (i > 0 && raw != prevRaw) rawFlips = true;
+        prev = f; prevRaw = raw;
+    }
+    CHECK(rawFlips);                     // the raw mode value does chatter
+    CHECK(stepOk);
+    CHECK(rangeOk);
+    // it starts at the first value: one locked frame on a fresh clock reads 1.0
+    MusicalClock d;
+    d.Update(Snap(120.f, 0.5f, 0.9f), dt);
+    CHECK(d.IntensityFactorSmoothed() == 1.0f);
 }

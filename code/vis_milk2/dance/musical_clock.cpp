@@ -7,6 +7,7 @@
 namespace dance {
 
 static const double kTempoTau = 2.0;     // seconds, for the bpm low-pass and the free-run approach
+static const double kIntensityTau = 1.0; // seconds, for IntensityFactorSmoothed
 
 const char* TimingModeName(TimingMode m) {
     switch (m) {
@@ -26,6 +27,8 @@ void MusicalClock::Reset() {
     m_mode = TimingMode::Held;
     m_heldSec = 0.0;
     m_recoverSec = 0.0;
+    m_intensityS = 0.0;
+    m_intensityInit = false;
 }
 
 float MusicalClock::IntensityFactor() const {
@@ -36,6 +39,10 @@ float MusicalClock::IntensityFactor() const {
         case TimingMode::FreeRun: return 0.5f;
     }
     return 0.8f;
+}
+
+float MusicalClock::IntensityFactorSmoothed() const {
+    return m_intensityInit ? (float)m_intensityS : IntensityFactor();
 }
 
 float MusicalClock::PllGain() const {
@@ -80,6 +87,11 @@ void MusicalClock::Update(const MusicSnapshot& m, float dtSec) {
             if (m_heldSec >= m_tune.freeRunAfterSec) { m_mode = TimingMode::FreeRun; m_recoverSec = 0.0; }
         }
     }
+
+    // Smoothed intensity factor (spec 10.4 modeFactor): starts at the first value, then tau 1 s.
+    const double raw = (double)IntensityFactor();
+    if (!m_intensityInit) { m_intensityS = raw; m_intensityInit = true; }
+    else m_intensityS += (raw - m_intensityS) * (1.0 - std::exp(-dt / kIntensityTau));
 
     // Smoothed tempo (spec 8.1).
     double alpha = 1.0 - std::exp(-dt / kTempoTau);

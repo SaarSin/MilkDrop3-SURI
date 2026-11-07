@@ -32,7 +32,10 @@ public:
     // freeRunBpm. Leaving free-run (or held with no tempo yet) for locked/soft snaps it to the tracker's tempo.
     float      SmoothedBpm() const { return (float)m_bpmS; }
     TimingMode Mode() const { return m_mode; }
-    float      IntensityFactor() const;     // 1 locked, 0.8 soft, 0.8 held, 0.5 free-run (spec 10.4 modeFactor)
+    float      IntensityFactor() const;     // raw mode value: 1 locked, 0.8 soft, 0.8 held, 0.5 free-run
+    // One-pole low-pass (tau 1 s) of IntensityFactor(), starting at the first value after Reset; this is
+    // the spec 10.4 modeFactor that M3a uses, so confidence flicker at lockConf cannot step the intensity.
+    float      IntensityFactorSmoothed() const;
     float      PllGain() const;             // 2.0 locked, 0.5 soft, 0 held/free-run
 
 private:
@@ -42,6 +45,8 @@ private:
     TimingMode m_mode;
     double m_heldSec;       // continuous time in held
     double m_recoverSec;    // continuous time with confidence >= recoverConf while in free-run
+    double m_intensityS;    // smoothed IntensityFactor()
+    bool   m_intensityInit; // m_intensityS holds a value
 };
 
 }  // namespace dance
