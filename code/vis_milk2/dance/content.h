@@ -2,13 +2,12 @@
 //
 // Phase 17 M1: dance content plumbing. Diagnostics, the KnownFields tables that drive the generic
 // JSON validator, safe file reading, the content index and the tuning profile (spec 4.1, 4.2, 4.8, 13.5).
-// json_fwd.hpp is not part of the single-header vendored nlohmann, so this header includes <nlohmann/json.hpp>.
+// Plain data types only: no nlohmann here (the json-taking parsers live in dance/content_json.h).
 #pragma once
 
 #include "dance/pose.h"
 #include "dance/quat.h"
 #include "dance/rig.h"
-#include <nlohmann/json.hpp>
 #include <filesystem>
 #include <string>
 #include <vector>
@@ -36,13 +35,6 @@ struct FieldSpec { const char* pointer; const char* type; bool required; };
 
 // The ONLY source the validator uses for UNKNOWN_FIELD / MISSING_FIELD / WRONG_TYPE.
 const std::vector<FieldSpec>& KnownFields(EntityKind k);
-
-// The generic walker: checks a whole document against KnownFields(k). Adds UNKNOWN_FIELD, MISSING_FIELD,
-// WRONG_TYPE and NONFINITE. Does not descend into a node that is unknown or of the wrong type.
-void ValidateFields(EntityKind k, const nlohmann::json& j, const std::string& file, Diagnostics* d);
-
-// Parses text (UTF-8, optional BOM). PARSE_ERROR on bad JSON; TOO_LARGE if depth > 16 or text > 1 MB.
-bool ParseJsonText(const std::string& text, const std::string& file, nlohmann::json* out, Diagnostics* d);
 
 // rel must be relative, use '/', have no '..', no drive, no leading '/', end in ".json"; else PATH_OUTSIDE_ROOT.
 bool IsValidContentPath(const std::string& rel);
@@ -72,13 +64,8 @@ struct Tuning {
     double latencyMs = 0;
 };
 
-// Both return true when this call added no diagnostics. *out is always filled (defaults for bad or missing values).
-bool ParseIndex(const nlohmann::json& j, const std::string& file, ContentIndex* out, Diagnostics* d);
-bool ParseTuning(const nlohmann::json& j, const std::string& file, Tuning* out, Diagnostics* d);
-
 // Every *.json under root except index.json listed exactly once; INDEX_MISMATCH per offending path.
 void CheckIndexComplete(const std::filesystem::path& root, const ContentIndex& idx, Diagnostics* d);
-bool CheckSchemaVersion(const nlohmann::json& j, const std::string& file, Diagnostics* d);   // 4.1 rules
 
 // ---- styles and characters (spec 4.3, 4.7) -------------------------------------------------------
 
@@ -103,9 +90,6 @@ struct Character {
     Character();
 };
 
-// Same contract as ParseIndex: walker first, then value checks; *out is always filled (defaults for bad values).
-bool ParseStyle(const nlohmann::json& j, const std::string& file, Style* out, Diagnostics* d);
-bool ParseCharacter(const nlohmann::json& j, const std::string& file, Character* out, Diagnostics* d);
 bool IsValidId(const std::string& id);   // 4.1 pattern, at most 64 characters
 bool IsValidTag(const std::string& tag); // ^[a-z0-9-]{1,32}$
 
@@ -131,9 +115,6 @@ struct Registry {
     int FindMotion(const std::string& id) const; int FindCharacter(const std::string& id) const;   // -1 if absent
 };
 
-// Same contract as ParseStyle: walker first, then value checks; *out is always filled (defaults for bad values).
-bool ParseMotion(const nlohmann::json& j, const std::string& file, Motion* out, Diagnostics* d);
-bool ParsePhrase(const nlohmann::json& j, const std::string& file, Phrase* out, Diagnostics* d);
 std::vector<Region> MotionRegions(const Motion& m);   // tracks: the regions of its track joints; clip: its regions
 
 // Layer rules of 7.2 plus the region-subset and cycle checks of 4.6, for one phrase against a registry's motions.

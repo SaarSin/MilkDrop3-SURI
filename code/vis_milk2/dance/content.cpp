@@ -2,7 +2,7 @@
 //
 // Phase 17 M1: see content.h.
 
-#include "dance/content.h"
+#include "dance/content_json.h"
 
 #include <algorithm>
 #include <cmath>

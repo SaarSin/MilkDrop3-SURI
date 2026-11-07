@@ -3,7 +3,7 @@
 // Phase 17 M1 Task 2: content diagnostics, field tables, index and tuning.
 
 #include "../mini_test.h"
-#include "dance/content.h"
+#include "dance/content_json.h"
 
 #include <filesystem>
 #include <fstream>

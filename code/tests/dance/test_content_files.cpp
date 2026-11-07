@@ -22,7 +22,7 @@
 //   * The test prints the first difference it finds.
 
 #include "../mini_test.h"
-#include "dance/content.h"
+#include "dance/content_json.h"
 
 #include <algorithm>
 #include <chrono>

@@ -4,6 +4,7 @@
 
 #include "../mini_test.h"
 #include "dance/bind.h"
+#include "dance/content_json.h"
 
 #include <algorithm>
 #include <filesystem>

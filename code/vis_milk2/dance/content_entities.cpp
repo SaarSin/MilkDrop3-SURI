@@ -4,7 +4,7 @@
 // Split from content.cpp. The walker (ValidateFields) is the only source of UNKNOWN_FIELD / MISSING_FIELD /
 // WRONG_TYPE / NONFINITE; the parsers here fill defaults and add value checks.
 
-#include "dance/content.h"
+#include "dance/content_json.h"
 
 #include <algorithm>
 #include <cmath>
