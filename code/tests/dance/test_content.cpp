@@ -918,3 +918,52 @@ TEST(TestContent_IndexCap)
     CheckIndexComplete(t.dir, idx, &d2);
     CHECK(CountCode(d2, "TOO_LARGE") == 0);
 }
+
+TEST(TestContent_CharacterDuplicateBone)
+{
+    // Head comes first in the file, Neck first in canonical order: the error lands on the second one (Head).
+    nlohmann::json j = J(kDog);
+    j["joints"]["Head"]["bone"] = "dog_neck_01";
+    Character c; Diagnostics d;
+    CHECK(!ParseCharacter(j, "c.json", &c, &d));
+    CHECK(Count(d, "OUT_OF_RANGE", "/joints/Head/bone") == 1);
+    CHECK(Count(d, "OUT_OF_RANGE", "/joints/Neck/bone") == 0);
+    bool names = false;
+    for (const Diag& g : d.items)
+        if (g.pointer == "/joints/Head/bone" && g.message.find("Neck") != std::string::npos && g.message.find("Head") != std::string::npos) names = true;
+    CHECK(names);
+
+    // two different bones are still fine
+    Character c2; Diagnostics d2;
+    CHECK(ParseCharacter(J(kDog), "c.json", &c2, &d2));
+}
+
+TEST(TestContent_IndexListsItself)
+{
+    TempTree t("self");
+    t.CopyGood();
+    nlohmann::json idx = t.Read("index.json");
+    idx["motions"].push_back("index.json");
+    t.Write("index.json", idx);
+    Registry r; Diagnostics d;
+    CHECK(!LoadContent(t.dir, &r, &d));
+    CHECK(Has(d, "INDEX_MISMATCH", "index.json", "/motions/5"));
+    CHECK(CountCode(d, "INDEX_MISMATCH") == 1);
+}
+
+TEST(TestContent_UnicodeFileName)
+{
+    TempTree t("unicode");
+    t.CopyGood();
+    WriteFile(t.dir / fs::u8path(u8"\u05e8\u05d9-\u65e5\u672c.json"), "{}");
+    Registry r; Diagnostics d;
+    bool threw = false, ok = true;
+    try { ok = LoadContent(t.dir, &r, &d); } catch (...) { threw = true; }
+    CHECK(!threw);
+    CHECK(!ok);
+    int mismatches = 0;
+    for (const Diag& g : d.items)
+        if (g.code == "INDEX_MISMATCH" && g.message.find("not listed") != std::string::npos) mismatches++;
+    CHECK(mismatches == 1);
+    CHECK(CountCode(d, "INDEX_MISMATCH") == 1);
+}

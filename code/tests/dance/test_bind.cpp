@@ -303,3 +303,24 @@ TEST(TestBind_NonUniformScaleWarning)
     CHECK(Has(rep.warnings, "NONUNIFORM_SCALE mixamorig:Spine"));
     CHECK(!Has(rep.warnings, "NONUNIFORM_SCALE mixamorig:Hips"));
 }
+
+TEST(TestBind_DuplicateBoneIgnored)
+{
+    RigModel rig = DogRig();
+    Character c;
+    c.id = "char.dup";
+    c.hasJoint[(int)Joint::Neck] = true;
+    c.joints[(int)Joint::Neck].bone = "dog_neck_01";
+    c.hasJoint[(int)Joint::Head] = true;
+    c.joints[(int)Joint::Head].bone = "dog_neck_01";   // same bone again, bypassing the parser
+    Registry reg;
+    BoundCharacter bc;
+    CompatibilityReport rep = BindCharacter(rig, c, reg, &bc);
+    CHECK(bc.modelJoint[(int)Joint::Neck] == 1);
+    CHECK(bc.modelJoint[(int)Joint::Head] == -1);
+    CHECK(Has(rep.warnings, "DUPLICATE_BONE Head dog_neck_01"));
+    CHECK(rep.mapped.size() == 1 && rep.mapped[0] == Joint::Neck);
+    bool headMissing = false;
+    for (Joint j : rep.missing) if (j == Joint::Head) headMissing = true;
+    CHECK(headMissing);
+}

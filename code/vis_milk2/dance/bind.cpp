@@ -179,7 +179,16 @@ CompatibilityReport BindCharacter(const RigModel& rig, const Character& desc, co
         int k = -1;
         if (desc.hasJoint[i]) {
             k = FindByName(rig, desc.joints[i].bone);
-            if (k < 0) rep.warnings.push_back(std::string("MISSING_BONE ") + JointName(j) + " " + desc.joints[i].bone);
+            if (k < 0) {
+                rep.warnings.push_back(std::string("MISSING_BONE ") + JointName(j) + " " + desc.joints[i].bone);
+            } else {
+                for (int p = 0; p < i; p++)
+                    if (bc.modelJoint[p] == k) {   // defensive: the parser already rejects this
+                        rep.warnings.push_back(std::string("DUPLICATE_BONE ") + JointName(j) + " " + desc.joints[i].bone);
+                        k = -1;
+                        break;
+                    }
+            }
         }
         bc.modelJoint[i] = k;
         (k >= 0 ? rep.mapped : rep.missing).push_back(j);

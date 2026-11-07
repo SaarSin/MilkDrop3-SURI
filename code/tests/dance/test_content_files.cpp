@@ -104,7 +104,7 @@ std::vector<std::string> RelFiles(const fs::path& root)
     std::vector<std::string> v;
     std::error_code ec;
     for (fs::recursive_directory_iterator it(root, ec), end; !ec && it != end; it.increment(ec))
-        if (it->is_regular_file()) v.push_back(it->path().lexically_relative(root).generic_string());
+        if (it->is_regular_file()) v.push_back(it->path().lexically_relative(root).generic_u8string());
     std::sort(v.begin(), v.end());
     return v;
 }

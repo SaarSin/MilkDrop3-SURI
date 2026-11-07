@@ -922,6 +922,20 @@ bool ParseCharacter(const json& j, const std::string& file, Character* out, Diag
             out->joints[(int)jt] = je;
         }
     }
+    {
+        // Two canonical joints on one bone: reject at the second one, in canonical order (5.2).
+        for (int i = 0; i < (int)Joint::Count; i++) {
+            if (!out->hasJoint[i] || out->joints[i].bone.empty()) continue;
+            for (int k = 0; k < i; k++) {
+                if (out->hasJoint[k] && out->joints[k].bone == out->joints[i].bone) {
+                    d->Add("OUT_OF_RANGE", file, std::string("/joints/") + JointName((Joint)i) + "/bone",
+                           std::string("bone \"") + out->joints[i].bone + "\" is already used by joint " + JointName((Joint)k) +
+                           " (joints " + JointName((Joint)k) + " and " + JointName((Joint)i) + ")");
+                    break;
+                }
+            }
+        }
+    }
     if (const json* n = SubObj(j, "neutral")) {
         if (n->contains("clip") && (*n)["clip"].is_string()) out->neutralClip = (*n)["clip"].get<std::string>();
         double t = 0;
@@ -980,6 +994,10 @@ void CheckIndexComplete(const std::filesystem::path& root, const ContentIndex& i
     std::set<std::string> listed;
     for (const Entry& e : entries) {
         if (!IsValidContentPath(e.path)) continue;   // already reported as PATH_OUTSIDE_ROOT by ParseIndex
+        if (e.path == "index.json") {
+            d->Add("INDEX_MISMATCH", "index.json", e.pointer, "index.json cannot list itself");
+            continue;
+        }
         if (!listed.insert(e.path).second) {
             d->Add("INDEX_MISMATCH", "index.json", e.pointer, "\"" + e.path + "\" is listed more than once");
             continue;
@@ -1000,7 +1018,7 @@ void CheckIndexComplete(const std::filesystem::path& root, const ContentIndex& i
         if (!it->is_regular_file(e2)) continue;
         fs::path rp = it->path().lexically_relative(root);
         if (rp.extension() != ".json") continue;
-        std::string rel = rp.generic_string();
+        std::string rel = rp.generic_u8string();
         if (++total > kMaxFiles) { tooMany = true; break; }
         if (rel == "index.json") continue;
         found.push_back(rel);

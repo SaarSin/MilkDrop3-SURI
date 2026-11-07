@@ -577,6 +577,7 @@ bool ReadEntity(const std::filesystem::path& root, const std::string& rel, std::
 {
     namespace fs = std::filesystem;
     if (!IsValidContentPath(rel)) return false;                 // PATH_OUTSIDE_ROOT already reported by ParseIndex
+    if (rel == "index.json") return false;                     // listing itself: INDEX_MISMATCH already reported
     if (!seen->insert(rel).second) return false;               // listed twice: INDEX_MISMATCH already reported
     std::error_code ec;
     if (!fs::is_regular_file(root / fs::u8path(rel), ec)) return false;   // INDEX_MISMATCH already reported
@@ -587,7 +588,7 @@ bool ReadEntity(const std::filesystem::path& root, const std::string& rel, std::
 
 }  // namespace
 
-bool LoadContent(const std::filesystem::path& root, Registry* out, Diagnostics* d)
+static bool LoadContentImpl(const std::filesystem::path& root, Registry* out, Diagnostics* d)
 {
     Diagnostics diag;
     Registry reg;
@@ -731,6 +732,17 @@ bool LoadContent(const std::filesystem::path& root, Registry* out, Diagnostics* 
     if (diag.HasErrors()) return false;
     *out = std::move(reg);
     return true;
+}
+
+// Nothing may escape (spec 14): an unexpected exception becomes one PARSE_ERROR and *out stays untouched.
+bool LoadContent(const std::filesystem::path& root, Registry* out, Diagnostics* d)
+{
+    try {
+        return LoadContentImpl(root, out, d);
+    } catch (...) {
+        d->Add("PARSE_ERROR", "", "", "internal error while loading content");
+        return false;
+    }
 }
 
 }  // namespace dance
