@@ -28,10 +28,11 @@ static const Mat4& ParentGlobal(const RigModel& rig, const std::vector<Mat4>& g,
 
 void ApplyCharacterDeltas(const RigModel& rig, const std::vector<int>& order,
                           const Quat* rotDelta, const Vec3* transH, const Quat* correction,
-                          Pose* pose, std::vector<Mat4>* globalsOut)
+                          Pose* pose, std::vector<Mat4>* globals)
 {
     const size_t n = rig.joints.size();
-    std::vector<Mat4> g(n, Mat4Identity());
+    if (!pose || !globals || pose->local.size() < n || globals->size() < n) return;   // guard: nothing is touched
+    std::vector<Mat4>& g = *globals;
     for (size_t k = 0; k < order.size(); ++k) {
         const int j = order[k];
         if (j < 0 || j >= (int)n) continue;
@@ -61,13 +62,13 @@ void ApplyCharacterDeltas(const RigModel& rig, const std::vector<int>& order,
         }
         g[j] = Mat4Mul(gp, Mat4FromTRS(jp.t, jp.r, jp.s));
     }
-    if (globalsOut) *globalsOut = g;
 }
 
-void ComputeGlobals(const RigModel& rig, const std::vector<int>& order, const Pose& pose, std::vector<Mat4>* out)
+void ComputeGlobals(const RigModel& rig, const std::vector<int>& order, const Pose& pose, std::vector<Mat4>* globals)
 {
     const size_t n = rig.joints.size();
-    std::vector<Mat4> g(n, Mat4Identity());
+    if (!globals || pose.local.size() < n || globals->size() < n) return;   // guard: nothing is touched
+    std::vector<Mat4>& g = *globals;
     for (size_t k = 0; k < order.size(); ++k) {
         const int j = order[k];
         if (j < 0 || j >= (int)n) continue;
@@ -75,7 +76,6 @@ void ComputeGlobals(const RigModel& rig, const std::vector<int>& order, const Po
         const JointPose& jp = pose.local[j];
         g[j] = Mat4Mul(gp, Mat4FromTRS(jp.t, jp.r, jp.s));
     }
-    *out = g;
 }
 
 static float Clampf(float v, float lo, float hi) { return v < lo ? lo : (v > hi ? hi : v); }

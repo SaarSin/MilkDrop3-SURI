@@ -226,12 +226,15 @@ CompatibilityReport BindCharacter(const RigModel& rig, const Character& desc, co
             delta[k] = FromEulerDeg(o.x, o.y, o.z);
         }
         if (n > 0)
-            ApplyCharacterDeltas(rig, bc.order, delta.data(), nullptr, bc.correction.data(), &bc.neutral, nullptr);
+            {
+            std::vector<Mat4> scratch(n, Mat4Identity());   // bind time, not per frame
+            ApplyCharacterDeltas(rig, bc.order, delta.data(), nullptr, bc.correction.data(), &bc.neutral, &scratch);
+        }
     }
 
     // non-uniform scale warnings (6.4), from the rest pose
     if (n > 0) {
-        std::vector<Mat4> g;
+        std::vector<Mat4> g(n, Mat4Identity());
         ComputeGlobals(rig, bc.order, RestPose(rig), &g);
         for (size_t k = 0; k < n && k < g.size(); k++)
             if (!Mat4ScaleIsUniform(g[k], 0.01f)) rep.warnings.push_back("NONUNIFORM_SCALE " + rig.joints[k].name);

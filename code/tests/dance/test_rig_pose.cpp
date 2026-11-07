@@ -96,7 +96,7 @@ TEST(TestPose_SpecP1)
     std::vector<int> order = ParentFirstOrder(rig);
     Pose pose = RestPose(rig);
     Quat delta[2] = { FromEulerDeg(90, 0, 0), QuatIdentity() };
-    std::vector<Mat4> g;
+    std::vector<Mat4> g(rig.joints.size());
     ApplyCharacterDeltas(rig, order, delta, nullptr, nullptr, &pose, &g);
     Vec3 p = Mat4TransformPoint(g[1], z);
     CHECK(NearV(p, 0, 0, -1));
@@ -112,7 +112,7 @@ TEST(TestPose_SpecP2)
     std::vector<int> order = ParentFirstOrder(rig);
     Pose pose = RestPose(rig);
     Quat delta[3] = { QuatIdentity(), FromEulerDeg(90, 0, 0), QuatIdentity() };
-    std::vector<Mat4> g;
+    std::vector<Mat4> g(rig.joints.size());
     ApplyCharacterDeltas(rig, order, delta, nullptr, nullptr, &pose, &g);
     CHECK(NearV(Mat4TransformPoint(g[2], z), 0, 0, -1));
 }
@@ -127,7 +127,7 @@ TEST(TestPose_SpecP3)
     std::vector<int> order = ParentFirstOrder(rig);
     Pose pose = RestPose(rig);
     Vec3 th[1] = { { 0, -0.03f, 0 } };
-    std::vector<Mat4> g;
+    std::vector<Mat4> g(rig.joints.size());
     ApplyCharacterDeltas(rig, order, nullptr, th, nullptr, &pose, &g);
     Vec3 p = Mat4TransformPoint(g[0], Vec3{ 0, 0, 0 });
     CHECK(Near(p.y, 0.946f));
@@ -159,7 +159,7 @@ TEST(TestPose_SpecP9)
     RigModel b = MakeRig();   // child first
     b.joints.push_back(MakeJoint("c", 1, Vec3{ 0, -1, 0.5f }, QX(20)));
     b.joints.push_back(MakeJoint("p", -1, Vec3{ 0, 1, 0 }, QY(30)));
-    std::vector<Mat4> ga, gb;
+    std::vector<Mat4> ga(2), gb(2);
     ComputeGlobals(a, ParentFirstOrder(a), RestPose(a), &ga);
     ComputeGlobals(b, ParentFirstOrder(b), RestPose(b), &gb);
     (void)z;
@@ -177,8 +177,9 @@ TEST(TestPose_CorrectionApplied)
     Quat r = QX(30);
     rig.joints.push_back(MakeJoint("root", -1, Vec3{ 0, 0, 0 }, r));
     Pose pose = RestPose(rig);
+    std::vector<Mat4> g(1);
     Quat corr[1] = { QY(90) };
-    ApplyCharacterDeltas(rig, ParentFirstOrder(rig), nullptr, nullptr, corr, &pose, nullptr);
+    ApplyCharacterDeltas(rig, ParentFirstOrder(rig), nullptr, nullptr, corr, &pose, &g);
     Quat expect = Normalize(Mul(Mul(corr[0], r), Conjugate(corr[0])));
     CHECK(AngleBetweenDeg(pose.local[0].r, expect) < 0.001f);
 }
@@ -190,11 +191,12 @@ TEST(TestPose_NoDeltaIsRest)
     rig.joints.push_back(MakeJoint("c", 0, Vec3{ 0, -1, 0.5f }, QX(21)));
     Pose rest = RestPose(rig);
     Pose pose = RestPose(rig);
-    ApplyCharacterDeltas(rig, ParentFirstOrder(rig), nullptr, nullptr, nullptr, &pose, nullptr);
+    std::vector<Mat4> g(2);
+    ApplyCharacterDeltas(rig, ParentFirstOrder(rig), nullptr, nullptr, nullptr, &pose, &g);
     CHECK(std::memcmp(pose.local.data(), rest.local.data(), sizeof(JointPose) * 2) == 0);
     Quat id[2] = { QuatIdentity(), QuatIdentity() };
     Vec3 zero[2] = { { 0, 0, 0 }, { 0, 0, 0 } };
-    ApplyCharacterDeltas(rig, ParentFirstOrder(rig), id, zero, id, &pose, nullptr);
+    ApplyCharacterDeltas(rig, ParentFirstOrder(rig), id, zero, id, &pose, &g);
     CHECK(std::memcmp(pose.local.data(), rest.local.data(), sizeof(JointPose) * 2) == 0);
 }
 
@@ -208,4 +210,81 @@ TEST(TestMat4_RotationAndUniform)
     float inv[9];
     CHECK(Mat3Inverse(m, inv));
     CHECK(Near(inv[0], 0.5f));
+}
+
+TEST(TestPose_SizeGuard)
+{
+    RigModel rig = MakeRig();
+    rig.joints.push_back(MakeJoint("p", -1, Vec3{ 0, 1, 0 }, QY(33)));
+    rig.joints.push_back(MakeJoint("c", 0, Vec3{ 0, -1, 0.5f }, QX(21)));
+    std::vector<int> order = ParentFirstOrder(rig);
+    Quat delta[2] = { QX(40), QX(40) };
+    Quat corr[2] = { QY(20), QY(20) };
+    Vec3 th[2] = { { 0, 0.1f, 0 }, { 0, 0.1f, 0 } };
+
+    Pose rest = RestPose(rig);
+    Pose shortPose = RestPose(rig);
+    shortPose.local.resize(1);
+    std::vector<Mat4> g(2, Mat4Identity());
+    ApplyCharacterDeltas(rig, order, delta, th, corr, &shortPose, &g);
+    CHECK(shortPose.local.size() == 1);
+    CHECK(std::memcmp(shortPose.local.data(), rest.local.data(), sizeof(JointPose)) == 0);
+    Mat4 id = Mat4Identity();
+    CHECK(std::memcmp(&g[0], &id, sizeof(Mat4)) == 0);
+
+    Pose pose = RestPose(rig);
+    std::vector<Mat4> shortG(1, Mat4Identity());
+    ApplyCharacterDeltas(rig, order, delta, th, corr, &pose, &shortG);
+    CHECK(std::memcmp(pose.local.data(), rest.local.data(), sizeof(JointPose) * 2) == 0);
+    CHECK(shortG.size() == 1);
+    CHECK(std::memcmp(&shortG[0], &id, sizeof(Mat4)) == 0);
+
+    ComputeGlobals(rig, order, pose, &shortG);
+    CHECK(shortG.size() == 1);
+    CHECK(std::memcmp(&shortG[0], &id, sizeof(Mat4)) == 0);
+    ComputeGlobals(rig, order, shortPose, &g);
+    CHECK(std::memcmp(&g[0], &id, sizeof(Mat4)) == 0);
+}
+
+TEST(TestPose_CorrectionThenDelta)
+{
+    RigModel rig = MakeRig();
+    rig.joints.push_back(MakeJoint("p", -1, Vec3{ 0, 1, 0 }, QY(33)));
+    rig.joints.push_back(MakeJoint("c", 0, Vec3{ 0, -1, 0.5f }, QX(21)));
+    std::vector<int> order = ParentFirstOrder(rig);
+    Quat corr[2] = { QY(50), QX(35) };
+    Quat delta[2] = { QX(25), QY(40) };
+    std::vector<Mat4> gN(2), gD(2);
+
+    Pose n = RestPose(rig);
+    ApplyCharacterDeltas(rig, order, nullptr, nullptr, corr, &n, &gN);   // N: correction applied once
+    Pose d = n;
+    ApplyCharacterDeltas(rig, order, delta, nullptr, nullptr, &d, &gD);  // per frame: correction = nullptr
+    // root: rot(G) = delta0 * rot(G^N); child also carries the root's delta (character-space deltas compose down the chain)
+    CHECK(AngleBetweenDeg(Mat4Rotation(gD[0]), Mul(delta[0], Mat4Rotation(gN[0]))) < 0.01f);
+    CHECK(AngleBetweenDeg(Mat4Rotation(gD[1]), Mul(delta[1], Mul(delta[0], Mat4Rotation(gN[1])))) < 0.01f);
+}
+
+TEST(TestPose_TransHUnderRotatedParent)
+{
+    RigModel rig = MakeRig();
+    rig.rootAncestors = Mat4Identity();
+    rig.height = 1.8f;
+    Vec3 s = { 0.01f, 0.01f, 0.01f };
+    RigJoint parent = MakeJoint("parent", -1, Vec3{ 0, 0, 0 }, QY(90));
+    parent.restS = s;
+    rig.joints.push_back(parent);
+    rig.joints.push_back(MakeJoint("Hips", 0, Vec3{ 3, 100, 7 }, QuatIdentity()));
+    std::vector<int> order = ParentFirstOrder(rig);
+    std::vector<Mat4> g0(2), g1(2);
+    Pose rest = RestPose(rig);
+    ComputeGlobals(rig, order, rest, &g0);
+    Pose pose = RestPose(rig);
+    Vec3 th[2] = { { 0, 0, 0 }, { 0, -0.03f, 0 } };
+    ApplyCharacterDeltas(rig, order, nullptr, th, nullptr, &pose, &g1);
+    Vec3 p0 = Mat4TransformPoint(g0[1], Vec3{ 0, 0, 0 });
+    Vec3 p1 = Mat4TransformPoint(g1[1], Vec3{ 0, 0, 0 });
+    CHECK(Near(p1.y - p0.y, -0.054f, 1e-4f));
+    CHECK(Near(p1.x, p0.x, 1e-4f));
+    CHECK(Near(p1.z, p0.z, 1e-4f));
 }

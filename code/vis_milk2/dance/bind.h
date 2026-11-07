@@ -38,10 +38,12 @@ struct BoundCharacter {
     int modelJoint[(int)Joint::Count];              // -1 = absent
     std::vector<int> order;                         // ParentFirstOrder
     std::vector<Region> modelRegion;                // per model joint: region of the nearest mapped ancestor-or-self, else Core
-    std::vector<Quat> correction;                   // per model joint (identity default)
+    std::vector<Quat> correction;                   // per model joint (identity default); already baked into `neutral` -
+                                                    // per-frame ApplyCharacterDeltas calls from `neutral` pass correction = nullptr
     std::vector<bool> hasLimits;
     std::vector<LimitsDeg> limits;                  // per model joint
-    Pose neutral;                                   // rest + neutral.offsets (M1); the neutral clip is applied in M3a
+    Pose neutral;                                   // rest + correction + neutral.offsets (M1); correction is applied here ONCE;
+                                                    // the neutral clip is applied in M3a
     std::string neutralClip;
     float neutralTime;
     std::vector<int> motionClip;                    // per registry motion: model clip index, or -1

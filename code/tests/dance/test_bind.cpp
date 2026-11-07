@@ -282,7 +282,7 @@ TEST(TestBind_NeutralOffsets)
     BoundCharacter bc;
     Registry reg;
     BindCharacter(t, d, reg, &bc);
-    std::vector<Mat4> restG, neutG;
+    std::vector<Mat4> restG(t.joints.size()), neutG(t.joints.size());
     ComputeGlobals(t, bc.order, RestPose(t), &restG);
     ComputeGlobals(t, bc.order, bc.neutral, &neutG);
     float restY = Mat4TransformPoint(restG[2], { 0, 0, 0 }).y;
