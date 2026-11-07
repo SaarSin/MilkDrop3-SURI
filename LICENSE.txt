@@ -16,7 +16,8 @@ Third-party files that are not covered by the licenses below:
 
 * 3D character models and their animation clips (content/models/ and
   plugins\Milkdrop2\models\) are for non-commercial use only and are not
-  covered by the licenses below; see content/MODELS-LICENSE.md.
+  covered by the licenses below. They were made with Meshy AI (paid plan);
+  see content/MODELS-LICENSE.md.
 
 * D3DX9_43.dll and D3DCompiler_43.dll are Microsoft runtime files from the
   Microsoft.DXSDK.D3DX NuGet package. They are redistributed unmodified, as

@@ -32,20 +32,19 @@ Any copy of a model file must be accompanied by this file.
 | `skeleton/Meshy_AI_A_full_body_human_skeleton_character_20261104_animated_mixamo_All_animation.glb` | Meshy AI (meshy.ai), generated from a text prompt by the project owner under a **paid** Meshy subscription | 6 clips from **Meshy's own animation library**, applied by Meshy: `Running`, `Walking`, `Boom_Dance`, `Hip_Hop_Dance`, `Idle_02`, `Joyful_Dance_with_Hand_Sway`. The rig uses Mixamo-style joint names (`mixamorig:`), but the animations do not come from Adobe Mixamo | 2026-11-04 |
 | `skeleton/skeleton-30k-slim.glb` | The file above after `tools/slim-glb.py` (textures and unchanging animation channels removed; same mesh and motion) | The same 6 clips | 2026-11-07 |
 
-## Third-party terms
+## Third-party terms (checked 2026-11-07 against Meshy's Terms of Use)
 
-This statement does not grant any right beyond what the original services allow. Their terms continue to apply:
-- **Meshy:** the terms of service of Meshy (meshy.ai) for paid subscriptions, which cover both the generated model and the animations from Meshy's library.
+- **The model** is Customer Output generated on a paid Meshy plan (Pro). Under Meshy's Terms of Use (section 3.2), customers on a paid plan own their Customer Output. Meshy's pricing docs list paid plans as "Private" with commercial use. The non-commercial limit above is this project's own choice, not a Meshy requirement.
+- **The animations and the rig** are Meshy *Service Assets* (Terms section 2.3: "animations, character rigs ..."). Meshy licenses them non-exclusively, royalty-free and worldwide, to reproduce and distribute "solely to the extent incorporated into and necessary for Customer to use and otherwise exploit the Customer Output" (section 3.1). They are therefore distributed only inside the model file and inside this program, never on their own.
+- **AI-generation markers:** the Terms forbid tampering with them (section 2.4). The original file was checked and has none (no metadata, extras or text chunks), and the slimmed file keeps every glTF `asset` field of the original. The removed texture was a plain PNG with no metadata, and it is not drawn by this program.
+- **Credit:** Meshy asks for credit. This file and the README name Meshy.
+- **No AI training:** the model must not be used to train AI models that compete with Meshy (section 2.6).
 
-"Meshy" and "Mixamo" are names of their owners; "mixamorig" appears only as a joint-naming convention. Their use here describes where the material came from and does not imply endorsement.
+"Meshy" is a name of its owner, and "mixamorig" appears only as a joint-naming convention; neither implies endorsement.
 
 ## Status in this repository
 
-Until Meshy's terms are confirmed to allow redistributing the model file inside a free program:
-- **Not in git:** the model files are not committed to this repository (`content/models/` stays local).
-- **Not in packages:** they are not included in the packages built with `build.ps1 -Package`.
-
-The program works without them. The figure then shows `Figure: no model`.
+The slimmed model (`content/models/skeleton/skeleton-30k-slim.glb`) is committed and shipped with this program. The original export is kept outside the repository. Any copy must include this file.
 
 ## Removal
 
