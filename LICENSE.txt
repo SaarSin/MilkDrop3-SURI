@@ -24,6 +24,10 @@ Third-party files that are not covered by the licenses below:
   that package's license allows, and remain under Microsoft's terms, included
   in the package as D3DX9-LICENSE.txt.
 
+* cgltf 1.14 and nlohmann/json 3.11.3 (third_party/) are MIT-licensed
+  single-header libraries, redistributed unmodified with their licence
+  files. Sources and checksums are in third_party/README.md.
+
 -------------------------------------------------------------------------------
 MilkDrop 2
 -------------------------------------------------------------------------------

@@ -41,6 +41,7 @@
       <WarningLevel>Level3</WarningLevel>
       <LanguageStandard>stdcpp17</LanguageStandard>
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <AdditionalIncludeDirectories>$(RepoRoot)third_party;$(RepoRoot)code\vis_milk2;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <Link>
       <SubSystem>Console</SubSystem>
@@ -98,6 +99,7 @@
     <ClCompile Include="..\vis_milk2\features\help_text.cpp" />
     <ClCompile Include="test_desktop_mode.cpp" />
     <ClCompile Include="..\vis_milk2\features\desktop_mode.cpp" />
+    <ClCompile Include="dance\test_vendor.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="mini_test.h" />
