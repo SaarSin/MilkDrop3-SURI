@@ -1,0 +1,39 @@
+// musical_clock.h
+//
+// Phase 17 M2: the dance engine's musical clock (spec 8.1) and timing modes (spec 8.2).
+// beatPosition is a monotonic beat counter driven by the smoothed tempo and a phase-locked loop on the tracker's
+// beatPhase. Pure maths: no D3D, no Win32, no allocation, no exceptions.
+
+#pragma once
+#include "dance/content.h"
+#include "dance/music.h"
+
+namespace dance {
+
+enum class TimingMode : int { Locked, Soft, Held, FreeRun };
+
+const char* TimingModeName(TimingMode m);   // "locked", "soft", "held", "free-run"
+
+class MusicalClock {
+public:
+    explicit MusicalClock(const TimingTuning& t = TimingTuning());
+
+    void Reset();                           // beatPosition 0, bpmS 0, mode Held (no tempo yet)
+    void Update(const MusicSnapshot& m, float dtSec);
+
+    double     BeatPosition() const { return m_beat; }       // monotonic
+    float      SmoothedBpm() const { return (float)m_bpmS; } // free-run: approaches freeRunBpm
+    TimingMode Mode() const { return m_mode; }
+    float      IntensityFactor() const;     // 1 locked, 0.8 soft, 0.8 held, 0.5 free-run (spec 10.4 modeFactor)
+    float      PllGain() const;             // 2.0 locked, 0.5 soft, 0 held/free-run
+
+private:
+    TimingTuning m_tune;
+    double m_beat;
+    double m_bpmS;
+    TimingMode m_mode;
+    double m_heldSec;       // continuous time in held
+    double m_recoverSec;    // continuous time with confidence >= recoverConf while in free-run
+};
+
+}  // namespace dance

@@ -1,0 +1,112 @@
+// musical_clock.cpp - see musical_clock.h
+
+#include "dance/musical_clock.h"
+#include <cmath>
+
+namespace dance {
+
+static const double kTempoTau = 2.0;     // seconds, for the bpm low-pass and the free-run approach
+static const double kMaxDt = 0.25;       // spec 13.1
+
+const char* TimingModeName(TimingMode m) {
+    switch (m) {
+        case TimingMode::Locked:  return "locked";
+        case TimingMode::Soft:    return "soft";
+        case TimingMode::Held:    return "held";
+        case TimingMode::FreeRun: return "free-run";
+    }
+    return "held";
+}
+
+MusicalClock::MusicalClock(const TimingTuning& t) : m_tune(t) { Reset(); }
+
+void MusicalClock::Reset() {
+    m_beat = 0.0;
+    m_bpmS = 0.0;
+    m_mode = TimingMode::Held;
+    m_heldSec = 0.0;
+    m_recoverSec = 0.0;
+}
+
+float MusicalClock::IntensityFactor() const {
+    switch (m_mode) {
+        case TimingMode::Locked:  return 1.0f;
+        case TimingMode::Soft:    return 0.8f;
+        case TimingMode::Held:    return 0.8f;
+        case TimingMode::FreeRun: return 0.5f;
+    }
+    return 0.8f;
+}
+
+float MusicalClock::PllGain() const {
+    switch (m_mode) {
+        case TimingMode::Locked: return 2.0f;
+        case TimingMode::Soft:   return 0.5f;
+        default:                 return 0.0f;
+    }
+}
+
+void MusicalClock::Update(const MusicSnapshot& m, float dtSec) {
+    // Input guards (spec 13.1).
+    double dt = (double)dtSec;
+    if (!std::isfinite(dt) || dt <= 0.0) dt = 0.0;
+    else if (dt > kMaxDt) dt = kMaxDt;
+
+    double bpm = (double)m.bpm;
+    if (!std::isfinite(bpm) || bpm <= 0.0 || bpm > 300.0) bpm = 0.0;
+
+    double conf = (double)m.confidence;
+    if (!std::isfinite(conf)) conf = 0.0;
+    if (conf < 0.0) conf = 0.0;
+    if (conf > 1.0) conf = 1.0;
+    if (m.silent) conf = 0.0;
+
+    bool phaseOk = std::isfinite(m.beatPhase) && m.beatPhase >= 0.0f && m.beatPhase <= 1.0f;
+
+    // Timing mode (spec 8.2).
+    if (m_mode == TimingMode::FreeRun) {
+        if (conf >= m_tune.recoverConf) m_recoverSec += dt; else m_recoverSec = 0.0;
+        if (m_recoverSec >= m_tune.recoverSec) {
+            m_recoverSec = 0.0;
+            m_heldSec = 0.0;
+            m_mode = conf >= m_tune.lockConf ? TimingMode::Locked
+                   : conf >= m_tune.softConf ? TimingMode::Soft : TimingMode::Held;
+        }
+    } else {
+        if (conf >= m_tune.lockConf) { m_mode = TimingMode::Locked; m_heldSec = 0.0; }
+        else if (conf >= m_tune.softConf) { m_mode = TimingMode::Soft; m_heldSec = 0.0; }
+        else {
+            m_mode = TimingMode::Held;
+            m_heldSec += dt;
+            if (m_heldSec >= m_tune.freeRunAfterSec) { m_mode = TimingMode::FreeRun; m_recoverSec = 0.0; }
+        }
+    }
+
+    // Smoothed tempo (spec 8.1).
+    double alpha = 1.0 - std::exp(-dt / kTempoTau);
+    if (m_mode == TimingMode::Locked || m_mode == TimingMode::Soft) {
+        if (bpm > 0.0) {
+            if (m_bpmS <= 0.0) m_bpmS = bpm;
+            else m_bpmS += (bpm - m_bpmS) * alpha;
+        }
+    } else if (m_mode == TimingMode::FreeRun) {
+        m_bpmS += (m_tune.freeRunBpm - m_bpmS) * alpha;
+    }
+
+    // Advance: feed-forward plus phase lock, never slower than a quarter of the feed-forward.
+    if (m_bpmS > 0.0) {
+        double rate = m_bpmS / 60.0;
+        double inc = rate * dt;
+        double gain = (double)PllGain();
+        if (gain > 0.0 && phaseOk) {
+            double err = (double)m.beatPhase - (m_beat - std::floor(m_beat));
+            err -= std::floor(err + 0.5);                 // wrap into [-0.5, 0.5)
+            inc += gain * err * dt;
+        }
+        double floorInc = 0.25 * rate * dt;
+        if (!(inc >= floorInc)) inc = floorInc;
+        m_beat += inc;
+    }
+}
+
+}  // namespace dance

@@ -1,0 +1,231 @@
+// test_clock.cpp
+//
+// Phase 17 M2: tests for the musical clock and timing modes (dance/musical_clock.*, spec 8.1, 8.2, 13.1).
+// Snapshots are synthesised in memory; nothing is read from disk or the audio device.
+
+#include "../mini_test.h"
+#include "dance/musical_clock.h"
+#include "dance/seeded_random.h"
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+
+using namespace dance;
+
+static MusicSnapshot Snap(float bpm, float phase, float conf) {
+    MusicSnapshot s;
+    s.bpm = bpm; s.confidence = conf; s.beatPhase = phase; s.energy = 0.5f; s.silent = false; s.drop = false;
+    return s;
+}
+
+static double Frac(double x) { return x - floor(x); }
+
+// Runs the clock against a true beat grid and records the worst crossing error (seconds) at times >= settleFrom.
+// The position after Update(t, dt) stands for time t + dt.
+struct GridRun {
+    MusicalClock clk;
+    double t = 0, trueBeats = 0, worst = 0;
+    bool decreased = false, incOk = true;
+    double bpmNow;
+    GridRun(double bpm, double ph0) : bpmNow(bpm) { trueBeats = ph0; }
+    void Run(double sec, double settleFrom) {
+        const double dt = 1.0 / 60.0;
+        long n = (long)(sec * 60.0 + 0.5);
+        for (long i = 0; i < n; i++) {
+            float ph = (float)Frac(trueBeats);
+            double p0 = clk.BeatPosition();
+            clk.Update(Snap((float)bpmNow, ph, 0.9f), (float)dt);
+            double p1 = clk.BeatPosition();
+            float gain = clk.PllGain();
+            if (p1 < p0) decreased = true;
+            if (p1 - p0 > (clk.SmoothedBpm() / 60.0) * dt + 0.5 * gain * dt + 1e-9) incOk = false;
+            if (floor(p1) > floor(p0) && t >= settleFrom) {
+                double tc = t + dt * (floor(p1) - p0) / (p1 - p0);       // crossing time of the clock
+                double rate = bpmNow / 60.0;
+                double k = floor(trueBeats + rate * (tc - t) + 0.5);       // nearest true beat index
+                double tTrue = t + (k - trueBeats) / rate;
+                double e = fabs(tc - tTrue);
+                if (e > worst) worst = e;
+            }
+            t += dt;
+            trueBeats += bpmNow / 60.0 * dt;
+        }
+    }
+};
+
+TEST(TestClock_SpecT1Crossings) {
+    GridRun g(120.0, 0.3);
+    g.Run(20.0, 5.0);
+    printf("  T1 worst crossing error: %.2f ms\n", g.worst * 1000.0);
+    CHECK(!g.decreased);
+    CHECK(g.worst <= 0.020);
+}
+
+TEST(TestClock_SpecT2TempoStep) {
+    GridRun g(100.0, 0.3);
+    g.Run(10.0, 1e9);
+    g.bpmNow = 128.0;     // phase stays continuous: trueBeats keeps accumulating
+    g.Run(8.0, 1e9);
+    g.Run(4.0, 0.0);      // from 8 s after the step, score the crossings
+    printf("  T2 worst crossing error after 8 s: %.2f ms\n", g.worst * 1000.0);
+    CHECK(!g.decreased);
+    CHECK(g.incOk);
+    CHECK(g.worst <= 0.020);
+}
+
+TEST(TestClock_SpecT3OnsetJitter) {
+    MusicalClock clk;
+    SeededRandom rng(3);
+    const double dt = 1.0 / 60.0, bpm = 120.0;
+    double t = 0, onset = 0;
+    double nextOnset = 60.0 / bpm * (0.2 + 0.6 * rng.NextUnit());
+    bool ok = true;
+    for (int i = 0; i < 60 * 20; i++) {
+        while (t >= nextOnset) {       // the onset of each beat falls at a random point inside it
+            onset = nextOnset;
+            int k = (int)floor(nextOnset * bpm / 60.0) + 1;
+            nextOnset = (k + 0.2 + 0.6 * rng.NextUnit()) * 60.0 / bpm;
+        }
+        float ph = (float)Frac((t - onset) * bpm / 60.0);
+        double p0 = clk.BeatPosition();
+        clk.Update(Snap((float)bpm, ph, 0.9f), (float)dt);
+        double inc = clk.BeatPosition() - p0;
+        if (inc > (clk.SmoothedBpm() / 60.0) * dt + 0.04) ok = false;
+        t += dt;
+    }
+    CHECK(ok);
+}
+
+static void Feed(MusicalClock &c, float conf, double sec, float bpm = 120.f) {
+    long n = (long)(sec * 60.0 + 0.5);
+    for (long i = 0; i < n; i++) c.Update(Snap(bpm, 0.5f, conf), 1.f / 60.f);
+}
+
+TEST(TestClock_ModesSpecS4) {
+    MusicalClock c;
+    CHECK(c.Mode() == TimingMode::Held);
+    Feed(c, 0.9f, 1.0);
+    CHECK(c.Mode() == TimingMode::Locked);
+    Feed(c, 0.6f, 0.5);
+    CHECK(c.Mode() == TimingMode::Soft);
+    Feed(c, 0.3f, 3.9);
+    CHECK(c.Mode() == TimingMode::Held);
+    Feed(c, 0.3f, 0.2);
+    CHECK(c.Mode() == TimingMode::FreeRun);
+    Feed(c, 0.3f, 10.0);
+    CHECK(fabsf(c.SmoothedBpm() - 90.f) < 5.f);
+    Feed(c, 0.65f, 1.9);
+    CHECK(c.Mode() == TimingMode::FreeRun);
+    Feed(c, 0.65f, 0.2);
+    CHECK(c.Mode() == TimingMode::Soft);
+    CHECK(!strcmp(TimingModeName(TimingMode::Locked), "locked"));
+    CHECK(!strcmp(TimingModeName(TimingMode::Soft), "soft"));
+    CHECK(!strcmp(TimingModeName(TimingMode::Held), "held"));
+    CHECK(!strcmp(TimingModeName(TimingMode::FreeRun), "free-run"));
+}
+
+TEST(TestClock_SilenceCountsAsZero) {
+    MusicalClock c;
+    Feed(c, 0.9f, 1.0);
+    MusicSnapshot s = Snap(120.f, 0.5f, 0.9f);
+    s.silent = true;
+    for (int i = 0; i < 60 * 3; i++) c.Update(s, 1.f / 60.f);
+    CHECK(c.Mode() == TimingMode::Held);
+    for (int i = 0; i < 60 * 2; i++) c.Update(s, 1.f / 60.f);
+    CHECK(c.Mode() == TimingMode::FreeRun);
+}
+
+TEST(TestClock_IntensityAndGain) {
+    MusicalClock c;
+    Feed(c, 0.9f, 0.5);
+    CHECK(c.IntensityFactor() == 1.f && c.PllGain() == 2.f);
+    Feed(c, 0.6f, 0.5);
+    CHECK(c.IntensityFactor() == 0.8f && c.PllGain() == 0.5f);
+    Feed(c, 0.3f, 1.0);
+    CHECK(c.Mode() == TimingMode::Held);
+    CHECK(c.IntensityFactor() == 0.8f && c.PllGain() == 0.f);
+    Feed(c, 0.3f, 4.0);
+    CHECK(c.Mode() == TimingMode::FreeRun);
+    CHECK(c.IntensityFactor() == 0.5f && c.PllGain() == 0.f);
+}
+
+TEST(TestClock_LongFrameClamped) {
+    MusicalClock a, b;
+    Feed(a, 0.9f, 2.0);
+    Feed(b, 0.9f, 2.0);
+    double a0 = a.BeatPosition(), b0 = b.BeatPosition();
+    a.Update(Snap(120.f, 0.5f, 0.9f), 3.0f);
+    b.Update(Snap(120.f, 0.5f, 0.9f), 0.25f);
+    CHECK(a.BeatPosition() - a0 <= b.BeatPosition() - b0 + 1e-9);
+    CHECK(a.BeatPosition() - a0 > 0);
+}
+
+TEST(TestClock_BadInputs) {
+    const float nan = std::nanf(""), inf = INFINITY;
+    const float bad[3] = { nan, inf, -inf };
+    for (int field = 0; field < 5; field++) {
+        for (int b = 0; b < 3; b++) {
+            MusicalClock c;
+            Feed(c, 0.9f, 2.0);
+            MusicSnapshot s = Snap(120.f, 0.5f, 0.9f);
+            float dt = 1.f / 60.f;
+            if (field == 0) s.bpm = bad[b];
+            if (field == 1) s.confidence = bad[b];
+            if (field == 2) s.beatPhase = bad[b];
+            if (field == 3) s.energy = bad[b];
+            if (field == 4) dt = bad[b];
+            double prev = c.BeatPosition();
+            for (int i = 0; i < 120; i++) {
+                c.Update(s, dt);
+                double p = c.BeatPosition();
+                CHECK(std::isfinite(p));
+                CHECK(p >= prev);
+                CHECK(std::isfinite(c.SmoothedBpm()));
+                prev = p;
+            }
+        }
+    }
+    // NaN phase: no correction, the increment equals bpmS/60*dt.
+    MusicalClock c;
+    Feed(c, 0.9f, 2.0);
+    double p0 = c.BeatPosition();
+    c.Update(Snap(120.f, nan, 0.9f), 1.f / 60.f);
+    double expect = c.SmoothedBpm() / 60.0 * (1.0 / 60.0);
+    CHECK(fabs((c.BeatPosition() - p0) - expect) < 1e-6);
+    // Out-of-range phase: also no correction.
+    p0 = c.BeatPosition();
+    c.Update(Snap(120.f, 1.5f, 0.9f), 1.f / 60.f);
+    expect = c.SmoothedBpm() / 60.0 * (1.0 / 60.0);
+    CHECK(fabs((c.BeatPosition() - p0) - expect) < 1e-6);
+    // bpm 400 is treated as 0: no tempo ever arrives, so the clock stays still.
+    MusicalClock z;
+    for (int i = 0; i < 60; i++) z.Update(Snap(400.f, 0.5f, 0.9f), 1.f / 60.f);
+    CHECK(z.SmoothedBpm() == 0.f);
+    CHECK(z.BeatPosition() == 0.0);
+}
+
+TEST(TestClock_FlickeringTempoSmooth) {
+    MusicalClock c;
+    const float dt = 1.f / 60.f;
+    float prev = 0; bool first = true, ok = true;
+    for (int i = 0; i < 60 * 20; i++) {
+        float bpm = ((i / 15) % 2 == 0) ? 120.f : 124.f;
+        c.Update(Snap(bpm, 0.5f, 0.9f), dt);
+        float b = c.SmoothedBpm();
+        if (b < 120.f - 1e-3f || b > 124.f + 1e-3f) ok = false;
+        if (!first && fabsf(b - prev) > 4.f * dt / 2.f + 1e-4f) ok = false;
+        prev = b; first = false;
+    }
+    CHECK(ok);
+}
+
+TEST(TestClock_NoModeChatter) {
+    MusicalClock c;
+    bool ok = true;
+    for (int i = 0; i < 60 * 10; i++) {
+        c.Update(Snap(120.f, 0.5f, (i % 2) ? 0.81f : 0.79f), 1.f / 60.f);
+        if (c.Mode() == TimingMode::Held || c.Mode() == TimingMode::FreeRun) ok = false;
+        if (c.PllGain() != 0.5f && c.PllGain() != 2.f) ok = false;
+    }
+    CHECK(ok);
+}

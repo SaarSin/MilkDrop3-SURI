@@ -116,6 +116,8 @@
     <ClCompile Include="..\vis_milk2\dance\bind.cpp" />
     <ClCompile Include="dance\test_beat.cpp" />
     <ClCompile Include="..\vis_milk2\dance\beat_tracker.cpp" />
+    <ClCompile Include="dance\test_clock.cpp" />
+    <ClCompile Include="..\vis_milk2\dance\musical_clock.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="mini_test.h" />
