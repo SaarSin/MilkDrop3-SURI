@@ -1,6 +1,6 @@
 # Phase 17: Dynamic Dance Engine (specification)
 
-Version 3.0, 2026-11-07. Branch `suri/phase-17`, from `main` 71569be.
+Version **3.1**, 2026-11-07. Branch `suri/phase-17`, from `main` 71569be.
 
 This specification replaces `Dynamic_Dance_Engine_Plugin_Spec_v2_EN.docx` (v2.0, November 2026) for this project. It keeps v2's domain model:
 - canonical rig;
@@ -9,16 +9,20 @@ This specification replaces `Dynamic_Dance_Engine_Plugin_Spec_v2_EN.docx` (v2.0,
 - seeded planner;
 - capability matching.
 
-It also carries over what phase 16 (the dancing-figure feasibility study on `suri/phase-16`, not merged) proved and learned. The generic plugin infrastructure that this host does not need is removed (section 2).
+It also keeps what phase 16 (the dancing-figure feasibility study on `suri/phase-16`, not merged) proved and learned. The generic plugin infrastructure that this host does not need is removed (section 2).
+
+**v3.1** adds the architect's ten amendments to v3.0 (approved as the architectural baseline). Appendix A maps each amendment to its section.
+
+**Keywords:** **must**, **must not** and **may** are binding. "My call" marks a decision made in this document that the user can still overturn.
 
 ---
 
 ## 1. Summary and boundaries
 
-**What it is.** MilkDrop3 SURI gets a music-reactive, data-driven choreography engine. A rigged 3D character dances on top of the visualizer. The work splits into four parts:
+**What it is.** MilkDrop3 SURI gets a music-reactive, data-driven choreography engine. A rigged 3D character dances on top of the visualizer.
 - **Content:** dance styles, moves, phrases and characters are versioned JSON content. Adding one needs no rebuild.
-- **Engine:** the engine selects and evaluates choreographic phrases on a musical clock and produces rig-neutral joint poses.
-- **Figure layer:** the figure layer of the program (model loading, skinning, drawing) turns these poses into the image.
+- **Engine:** the engine selects and evaluates choreographic phrases on a musical clock and produces joint poses.
+- **Figure layer:** the program's figure layer (model loading, skinning, drawing) turns the poses into the image.
 - **Rest of the program:** the rest of MilkDrop (audio capture, presets, UI, settings) stays as it is.
 
 **Goals:**
@@ -26,320 +30,812 @@ It also carries over what phase 16 (the dancing-figure feasibility study on `sur
 - Follow any tempo.
 - Work with partial rigs (a head-and-neck dog).
 - Same inputs and seed give the same poses (deterministic).
-- Movement that looks calm and flowing, never jerky.
+- Calm, flowing movement: one main move at a time, never a jumble of simultaneous moves.
+
+**Supported:** playing **existing** motion-capture or authored animation clips embedded in the model file (clip motions, section 9).
 
 **Out of scope:**
-- learned or generated choreography;
-- motion capture;
+- recording, capturing, generating or learning motion (of any kind);
 - recognising the music genre;
 - physics and balance;
 - several dancers;
-- inverse kinematics and foot locking (all moves dance in place);
+- inverse kinematics and foot locking (every move dances in place);
+- locomotion across the screen;
 - automatic conversion of non-humanoid skeletons to human motion;
 - a content editor UI.
 
 ## 2. Changes from the v2 document
 
-v2 describes a generic TypeScript plugin for an unknown host. Here the host is known: MilkDrop3, C++17 (MSVC v143), Win32 x86 and Direct3D 9. The changes:
+The host is MilkDrop3: C++17 (MSVC v143), Win32 x86 and Direct3D 9.
 
 | v2 | Here | Why |
 |---|---|---|
-| TypeScript, Promise, `package.json`, `plugin.manifest.json` | C++17 static code inside the program; v2's logical module structure kept (section 10) | v2 allows porting to the host language; there is one host and no plugin loader |
-| Host ports (ClockPort, MusicPort, RigPort, PoseSink, AssetPort, EventPort, SettingsPort) and a lifecycle facade with `initialize`/`dispose`/`on(event)` | **No host interfaces.** A plain C++ engine class with plain inputs and outputs (section 3) | User decision: do not develop interfaces toward the system. There is one caller, and the pure core already stays testable without D3D |
-| Host audio time, beat grid, downbeats, seek, pause | The program's own beat tracker on live audio (section 6). No song timeline, no seek; bars and phrases are counted from beats | MilkDrop hears live system audio; there is no track position or downbeat |
-| `confidence` from the host | Derived from the tracker's beat regularity | Same idea, available here |
-| Events and error catalogue for listeners | One toast `Figure: <reason>` on a failure, plus a diagnostics log file of content errors | No listeners exist; phase 16's toast proved enough |
-| Full JSON Schema Draft 2020-12 validation at run time | A hand-written C++ validator for exactly the fields of section 7, with file + JSON-pointer messages. The schema files are kept in `docs/dance/schemas/` as documentation and are checked by the test suite against the shipped content | A Draft 2020-12 validator in C++ is a large dependency for a closed format |
-| Motions are keyframe tracks only | **Two motion kinds:** keyframe tracks and **clips** (a named animation in the model file) | Clips from Mixamo/Meshy have capture-quality motion that hand keyframes will not reach soon |
-| Per-joint `rotationCorrection` calibrated by hand | Automatic: rotations are authored in character space and turned into each joint's local frame through its parent's global rotation. The correction quaternion stays as an optional override | Phase 16 showed that model axes differ; automatic calibration works on any rig |
-| Translations in meters | In **figure heights** (`h`, 1 = the character's bind-pose height) | Models arrive at any scale (Mixamo via Meshy: scale 0.01 in the Armature) |
-| Angles in radians in content | Content uses **degrees** (`deg` fields), turned into radians at load. The run time uses radians | Hand authoring |
-| Free layering in phrases | Layers are allowed, but **one override motion per body region at a time**, plus at most a bounded additive accent. Shipped phrases use one main move and at most one subtle accent | User feedback in phase 16: several moves at once must not look like a mess |
-| Hot reload and editor | Hot reload is one menu command, "Reload dance content", which keeps the last valid content on failure (milestone M6). No editor | Cheap, useful while authoring |
-| Multiple characters and instances | One figure. The engine has no global mutable state, so a second instance would work, but nothing uses it | Out of scope |
-| 20 motions and 5 styles at once | The same targets, delivered in two content rounds (M3a: 8 motions and 3 styles, user review; M3b: the rest) | The look needs tuning rounds with the user |
+| TypeScript, Promise, `package.json`, `plugin.manifest.json` | C++17 code inside the program. v2's logical module structure is kept (section 15) | One host, no plugin loader |
+| Host ports and a lifecycle facade with events | **No host interfaces.** A plain C++ engine class (section 3) | User decision. There is one caller, and the pure core stays testable without D3D |
+| Host audio time, beat grid, downbeats, seek, pause | The program's own beat tracker on live audio (section 11). No song timeline, seek or pause. Bars and phrases are counted from beats | MilkDrop hears live system audio |
+| `confidence` from the host | Derived from beat regularity | Available here |
+| Events and an error catalogue for listeners | One toast `Figure: <reason>` and an error log file | No listeners exist |
+| Full JSON Schema Draft 2020-12 at run time | A hand-written validator for exactly the fields of section 4. Schema files are kept as documentation and are checked by tests | A Draft 2020-12 validator in C++ is a large dependency for a closed format |
+| Motions are keyframe tracks only | **Two separate motion kinds:** `tracks` and `clip` | Existing capture-quality clips |
+| Hand-calibrated `rotationCorrection` per joint | Automatic calibration through the parent's global rotation (section 6). The correction stays as an optional override | Rigs differ in their axes |
+| Meters, radians in content | **Figure heights** (`h`) and **degrees** in content; radians in the run time | Models arrive at any scale; hand authoring |
+| Free layering in phrases | One primary override per body region, at most one subtle additive accent, conflicts rejected at load (section 7) | The user's calm-movement preference |
+| "Preset" entity | Renamed **tuning profile** | "Preset" already means a MilkDrop preset |
+| Hot reload, editor | One "Reload dance content" command (M6); no editor | Useful while authoring |
+| Multiple characters | One figure. The engine has no global mutable state | Out of scope |
+| 20 motions and 5 styles at once | Delivered in two rounds, M3a and M3b | The look needs tuning with the user |
 
 ## 3. Engine interface (C++)
 
-The pure core lives in `code/vis_milk2/dance/`. It has no windows code, no D3D and no file-system calls except in the content loader. Strings are UTF-8 `std::string` and paths are `std::wstring`.
+The pure core lives in `code/vis_milk2/dance/`. It has no Win32, no D3D and no file access, except in the content loader, which reads files through the C runtime (`_wfopen`). Strings are UTF-8 `std::string`; paths are `std::wstring`.
 
 ```cpp
-struct MusicSnapshot {          // built each frame from BeatTracker (section 6)
-    float bpm;                  // 0 = no estimate
-    float confidence;           // 0..1
-    float beatPhase;            // 0..1, 0 = last detected onset (raw; the clock smooths it)
-    float energy;               // 0..1, loudness normalised over a sliding window
+struct MusicSnapshot {           // built each frame from BeatTracker (section 11)
+    float bpm;                   // 0 = no estimate
+    float confidence;            // 0..1
+    float beatPhase;             // 0..1, 0 = last detected onset (raw; the clock smooths it)
+    float energy;                // 0..1, loudness relative to its sliding 30 s peak
     bool  silent;
-    bool  drop;                 // rising edge handled by the engine
+    bool  drop;                  // a level; the engine uses its rising edge
 };
 
 struct SessionConfig {
-    std::string styleId;        // "" = Auto (chosen by the music)
-    uint64_t    seed;
-    float       activity;       // 0..1, default 0.65
-    float       transitionBeats;// default 2
+    std::string styleId;         // "" = Auto
+    uint64_t    seed;            // default: from the system clock at turn-on, shown in the debug log
+    float       activity;        // 0..1, default 0.65
 };
 
 class DanceEngine {
 public:
-    bool LoadContent(const std::wstring& root, Diagnostics* diag);  // atomic: keeps the old content on failure
-    CompatibilityReport RegisterCharacter(const RigDescriptor& rig);
+    bool LoadContent(const std::wstring& root, Diagnostics* diag);   // section 13.5
+    CompatibilityReport RegisterCharacter(const RigModel& rig, const CharacterDescriptor* desc);
     void Start(const SessionConfig& s);
-    void Update(const MusicSnapshot& m, float dtSec, Pose* out);   // out: local T/R/S per model joint
-    void SetStyle(const std::string& styleId, float transitionBeats);  // "" = Auto
-    void SetActivity(float a);
+    void Update(const MusicSnapshot& m, float dtSec, Pose* out);    // out: local T/R/S per model joint
+    void SetStyle(const std::string& styleId);                       // "" = Auto; applied at the next run end
+    void SetActivity(float a);                                       // clamped to 0..1
     void Stop();
-    EngineStatus Status() const;  // style, phrase, motion ids, bpm, timing mode (info card)
+    EngineStatus Status() const;   // state, style, phrase, motion, bpm, timing mode
 };
 ```
 
-**Rules for the engine class:**
-- **No allocation, file access or exceptions in `Update`.** Everything is prepared in `LoadContent` and `RegisterCharacter`.
-- **Clip motions.** The engine samples them through the model data it was given. Section 8 shows how a clip motion is sampled.
+**`RigModel`** is a read-only view of the loaded model:
+- joints (name, parent, rest T/R/S, ancestors of the root);
+- the bind-pose height H (section 6);
+- clips (name, duration, tracks).
+
+It is filled from `figure/figure_model.*`, which is pure code too.
+
+**Rules for `Update`:**
+- **No allocation, file access or exceptions in `Update`.** All buffers are sized in `RegisterCharacter`.
 - **No global state.** Two engines do not share mutable state.
-- **Seeded randomness.** The PRNG is seeded per session; section 9 covers replay.
 
-## 4. Canonical rig
+## 4. Content contracts (data dictionary)
 
-**Canonical joint IDs** are stable and independent of any engine:
+### 4.1 Common rules
 
-| Group | IDs |
+**Files and encoding:**
+- **Encoding:** every file is UTF-8 JSON, one entity per file. Comments are not allowed.
+- **Version:** every file has `"schemaVersion": "3.1.0"`. The engine accepts major version 3.
+  - A minor version above 1, such as `3.2.0`, is rejected with `UNSUPPORTED_VERSION`.
+  - A lower minor version loads as is.
+  - Source files are never rewritten.
+- **Unknown fields** are an error (`UNKNOWN_FIELD`). There is no `additionalProperties`.
+
+**Value types:**
+- **IDs:** `^[a-z0-9]+(-[a-z0-9]+)*\.[a-z0-9]+(-[a-z0-9]+)*$` (namespace.slug, for example `core.knee-bounce`), at most 64 characters, unique across all entity types.
+- **Numbers:** must be finite. Integers are written without a fraction.
+- **Joint names:** a canonical ID from section 5.
+- **Regions:** `core`, `head`, `leftArm`, `rightArm`, `leftLeg`, `rightLeg` (section 7.1).
+- **Tags:** `^[a-z0-9-]{1,32}$`, at most 16 per list.
+
+**Content order:** the order of the lists in `index.json` is the content order. It is used for:
+- tie-breaking;
+- the Ctrl+6 cycle;
+- the region priority (section 7.3).
+
+### 4.2 Content index: `content/dance/index.json`
+
+| Field | Type | Req | Default | Rule |
+|---|---|---|---|---|
+| `schemaVersion` | string | yes | — | `3.1.x` |
+| `tuning` | string (path) | yes | — | A tuning-profile file |
+| `styles` | array of paths | yes | — | 1–32 entries |
+| `phrases` | array of paths | yes | — | 1–512 |
+| `motions` | array of paths | yes | — | 1–512 |
+| `characters` | array of paths | no | `[]` | 0–64 |
+
+**Paths:**
+- **Form:** paths are relative, use `/`, have no `..`, no drive and no leading `/`, and end in `.json`.
+- **Location:** every path must resolve inside the content root.
+- **Index must be complete:** a test checks that every `.json` under the content root, except the index itself, is listed exactly once.
+
+### 4.3 Style
+
+| Field | Type | Req | Default | Range / rule |
+|---|---|---|---|---|
+| `schemaVersion`, `id` | string | yes | — | — |
+| `name` | string | yes | — | 1–32 characters; shown in the menu and card |
+| `bpmRange` | `{min, max}` numbers | yes | — | 40 ≤ min < max ≤ 220 |
+| `countRates` | array of numbers | no | `[1]` | Each one of 0.5, 1, 2. Unique |
+| `energy` | `{target, width}` | no | `{0.5, 1.0}` | target 0..1, width 0.05..2 |
+| `minConfidence` | number | no | 0 | 0..1 (section 10.3) |
+| `phrasePool` | array of `{phrase, weight}` | yes | — | 1–64 entries, phrase = a phrase id (unique within the pool), weight 0.01..100 |
+| `fallbackStyle` | string | no | none | The id of a `dance` style (never `core`). The fallback chain must not cycle |
+| `role` | string | no | `"dance"` | `"dance"` or `"core"`. Exactly one style must have `"core"` (section 12) |
+
+A `core` style is never chosen by Auto and never appears in the Ctrl+6 cycle. Its pool holds the phrases tagged `idle`, `warmup`, `peak` and `free-run`.
+
+### 4.4 Motion: kind `tracks`
+
+| Field | Type | Req | Default | Range / rule |
+|---|---|---|---|---|
+| `schemaVersion`, `id` | string | yes | — | — |
+| `kind` | string | yes | — | `"tracks"` |
+| `category` | string | yes | — | `groove`, `isolation`, `step`, `wave`, `accent`, `idle` |
+| `tags` | array | no | `[]` | — |
+| `durationCounts` | number | yes | — | One cycle: 0.25..64 |
+| `loop` | bool | no | `true` | false = hold the last key until the layer ends |
+| `requiredJoints` | array | yes | — | ≥ 1 canonical id; every joint of a track must be required or optional |
+| `optionalJoints` | array | no | `[]` | Disjoint from `requiredJoints` |
+| `intensity` | `{min, max}` | no | `{0.3, 1.0}` | 0 ≤ min ≤ max ≤ 1 (section 10.4) |
+| `fallback` | array of motion ids | no | `[]` | At most 4 entries; no cycles |
+| `tracks` | array | yes | — | 1–64 tracks |
+
+**Track** fields:
+
+| Field | Type | Req | Default | Range / rule |
+|---|---|---|---|---|
+| `joint` | string | yes | — | A canonical id |
+| `property` | string | yes | — | `rotationDeg` (a `[x,y,z]` character-space Euler, section 6.3) or `translationH` (`[x,y,z]` figure heights; **only on `Hips`**) |
+| `interpolation` | string | no | `"cubic"` | `step`, `linear`, `cubic` (section 6.6) |
+| `keyframes` | array of `{count, value}` | yes | — | 2–256. `count` is strictly increasing, from 0 to `durationCounts`, both included. `value` is 3 numbers. For a looping motion the first and last values must be equal (within 1e-4) |
+
+**Limits on values:**
+- each `rotationDeg` component is within ±90°;
+- each `translationH` component is within ±0.1.
+
+At most one track per joint and property in a motion.
+
+### 4.5 Motion: kind `clip`
+
+| Field | Type | Req | Default | Range / rule |
+|---|---|---|---|---|
+| `schemaVersion`, `id` | string | yes | — | — |
+| `kind` | string | yes | — | `"clip"` |
+| `category`, `tags`, `fallback`, `intensity` | | | | As in 4.4 |
+| `clip` | string | yes | — | The animation name in the model file, case-sensitive, 1–128 characters |
+| `clipBpm` | number | yes | — | 0 = play at its own speed, else 40..220: the tempo it was animated for |
+| `rateRange` | `{min, max}` | no | `{0.8, 1.25}` | 0.25 ≤ min ≤ 1 ≤ max ≤ 4 |
+| `regions` | array of regions | no | all six | ≥ 1, unique |
+| `requiredJoints` | array | no | `["Hips"]` | Canonical ids that the rig must map |
+| `inPlace` | bool | no | `true` | Removes horizontal Hips travel (section 9.3) |
+
+### 4.6 Phrase
+
+| Field | Type | Req | Default | Range / rule |
+|---|---|---|---|---|
+| `schemaVersion`, `id` | string | yes | — | — |
+| `lengthCounts` | integer | yes | — | 4, 8, 16 or 32 |
+| `tags` | array | no | `[]` | `idle`, `warmup`, `peak` and `free-run` are reserved for the `core` style |
+| `intensity` | number | no | 0.5 | 0..1 (section 10.4) |
+| `energy` | `{target, width}` | no | `{0.5, 1.0}` | As in 4.3 |
+| `repeat` | `{min, max}` integers | no | `{1, 2}` | 1 ≤ min ≤ max ≤ 8 |
+| `crossfadeCounts` | number | no | 2 | 0.5..8 (clamped in seconds, section 8.5) |
+| `layers` | array | yes | — | 1–4 layers, rules in section 7 |
+
+**Layer** fields:
+
+| Field | Type | Req | Default | Range / rule |
+|---|---|---|---|---|
+| `motion` | string | yes | — | A motion id |
+| `role` | string | yes | — | `primary` or `accent` |
+| `start`, `end` | numbers | no | 0, `lengthCounts` | 0 ≤ start < end ≤ lengthCounts, in multiples of 0.25 |
+| `weight` | number | no | primary 1.0, accent 0.3 | primary 0.1..1, accent 0.05..**0.5** |
+| `regions` | array | no | all regions the motion touches | A subset of them, ≥ 1 |
+| `stretch` | bool | no | `false` | A `tracks` motion cycle must divide `end − start` unless this is `true`, in which case one cycle is stretched to fit |
+
+### 4.7 Character descriptor
+
+| Field | Type | Req | Default | Range / rule |
+|---|---|---|---|---|
+| `schemaVersion`, `id` | string | yes | — | — |
+| `match` | object | no | none | `{"jointPrefix": "mixamorig:"}` or `{"file": "<name>.glb"}`, used for automatic selection (section 5.2) |
+| `joints` | object: canonical id → joint entry | yes | — | ≥ 1 entry |
+| `neutral` | object | no | rest pose | `{"clip": name, "time": seconds ≥ 0}` and/or `{"offsets": {canonical id: [x,y,z] deg}}`. Offsets are applied after the clip |
+| `capabilities` | array of tags | no | `[]` | — |
+| `fallback` | array of motion ids | no | `[]` | Used when nothing else fits (section 13.2) |
+
+**Joint entry:**
+
+| Field | Type | Req | Default | Range / rule |
+|---|---|---|---|---|
+| `bone` | string | yes | — | The exact model joint name, case-sensitive |
+| `limitsDeg` | `{x:[lo,hi], y:[lo,hi], z:[lo,hi]}` | no | ±180 | −180 ≤ lo ≤ 0 ≤ hi ≤ 180, in character-space Euler (section 6.7) |
+| `rotationCorrection` | `[x,y,z,w]` | no | identity | A unit quaternion (±1e-3) |
+
+### 4.8 Tuning profile
+
+| Field | Type | Default | Range | Used in |
+|---|---|---|---|---|
+| `activityLevels` | `{low, medium, high}` | 0.35, 0.65, 0.9 | 0..1, increasing | Menu (section 17) |
+| `fade` | `{minSec, maxSec}` | 1.2, 3.0 | 0.2 ≤ min ≤ max ≤ 10 | 8.5 |
+| `stateFadeSec` | number | 2.0 | 0.2..10 | 12 |
+| `minRunSec` | number | 8.0 | 0..60 | 8.4 |
+| `styleHoldCounts` | integer | 16 | 4..256 | 10.3 |
+| `styleSwitchRatio` | number | 1.25 | 1..4 | 10.3 |
+| `timing` | `{lockConf, softConf, freeRunAfterSec, recoverConf, recoverSec, freeRunBpm}` | 0.8, 0.5, 4, 0.6, 2, 90 | conf 0..1, sec 0..30, bpm 40..220 | 8.2 |
+| `warmup` | `{seconds, lowEnergy, maxSeconds}` | 6, 0.35, 20 | — | 12 |
+| `peakSeconds` | number | 6 | 1..30 | 12 |
+| `smoothingSec` | number | 0.12 | 0..1 | 7.5 |
+| `maxJointSpeedDegPerSec` | number | 720 | 30..3600 | 7.5 |
+| `accentMaxDeg` | number | 15 | 0..45 | 7.4 |
+| `accentMaxH` | number | 0.02 | 0..0.1 | 7.4 |
+| `latencyMs` | number | 0 | −500..500 | 11 |
+
+Every field is optional and missing fields take the default. The file itself is required, and `{}` is valid.
+
+### 4.9 Complete valid examples
+
+`index.json`:
+```json
+{ "schemaVersion": "3.1.0", "tuning": "tuning.json",
+  "styles": ["styles/core.json", "styles/house.json"],
+  "phrases": ["phrases/core/idle-breathe.json", "phrases/house/basic-eight.json"],
+  "motions": ["motions/core/knee-bounce.json", "motions/core/sway.json",
+              "motions/core/head-nod.json", "motions/house/jacking.json", "motions/core/idle-clip.json"],
+  "characters": ["characters/dog-head.json"] }
+```
+
+`styles/house.json`:
+```json
+{ "schemaVersion": "3.1.0", "id": "house.style", "name": "House",
+  "bpmRange": { "min": 115, "max": 130 }, "countRates": [1, 0.5],
+  "energy": { "target": 0.6, "width": 0.5 }, "minConfidence": 0.5,
+  "phrasePool": [ { "phrase": "house.basic-eight", "weight": 4 } ] }
+```
+
+`motions/core/knee-bounce.json` (down on every count; thigh forward and shin back by the sign rules of section 6.3):
+```json
+{ "schemaVersion": "3.1.0", "id": "core.knee-bounce", "kind": "tracks", "category": "groove",
+  "tags": ["bounce", "lower-body"], "durationCounts": 1, "loop": true,
+  "requiredJoints": ["LeftUpperLeg", "LeftLowerLeg", "RightUpperLeg", "RightLowerLeg"],
+  "optionalJoints": ["Hips"], "intensity": { "min": 0.3, "max": 1.0 },
+  "fallback": ["core.sway"],
+  "tracks": [
+    { "joint": "LeftUpperLeg",  "property": "rotationDeg",
+      "keyframes": [ {"count": 0, "value": [-12,0,0]}, {"count": 0.5, "value": [0,0,0]}, {"count": 1, "value": [-12,0,0]} ] },
+    { "joint": "LeftLowerLeg",  "property": "rotationDeg",
+      "keyframes": [ {"count": 0, "value": [25,0,0]},  {"count": 0.5, "value": [0,0,0]}, {"count": 1, "value": [25,0,0]} ] },
+    { "joint": "RightUpperLeg", "property": "rotationDeg",
+      "keyframes": [ {"count": 0, "value": [-12,0,0]}, {"count": 0.5, "value": [0,0,0]}, {"count": 1, "value": [-12,0,0]} ] },
+    { "joint": "RightLowerLeg", "property": "rotationDeg",
+      "keyframes": [ {"count": 0, "value": [25,0,0]},  {"count": 0.5, "value": [0,0,0]}, {"count": 1, "value": [25,0,0]} ] },
+    { "joint": "Hips", "property": "translationH",
+      "keyframes": [ {"count": 0, "value": [0,-0.03,0]}, {"count": 0.5, "value": [0,0,0]}, {"count": 1, "value": [0,-0.03,0]} ] } ] }
+```
+
+`motions/core/idle-clip.json`:
+```json
+{ "schemaVersion": "3.1.0", "id": "core.idle-clip", "kind": "clip", "category": "idle",
+  "clip": "Idle_02", "clipBpm": 0, "fallback": ["core.sway"] }
+```
+
+`phrases/house/basic-eight.json`, with one primary move and one subtle accent on a different region:
+```json
+{ "schemaVersion": "3.1.0", "id": "house.basic-eight", "lengthCounts": 8,
+  "intensity": 0.6, "energy": { "target": 0.6, "width": 0.5 },
+  "repeat": { "min": 2, "max": 4 }, "crossfadeCounts": 2,
+  "layers": [
+    { "motion": "house.jacking",  "role": "primary" },
+    { "motion": "core.head-nod",  "role": "accent", "weight": 0.25, "start": 4, "end": 8 } ] }
+```
+
+`characters/dog-head.json`:
+```json
+{ "schemaVersion": "3.1.0", "id": "char.dog-head",
+  "match": { "file": "dog.glb" },
+  "joints": {
+    "Neck": { "bone": "dog_neck_01", "limitsDeg": { "x": [-20, 20], "y": [-30, 30], "z": [-10, 10] } },
+    "Head": { "bone": "dog_head",    "limitsDeg": { "x": [-18, 18], "y": [-25, 25], "z": [-12, 12] } } },
+  "capabilities": ["head-isolation"], "fallback": ["core.head-nod"] }
+```
+
+`tuning.json` (all defaults, written out):
+```json
+{ "schemaVersion": "3.1.0", "activityLevels": { "low": 0.35, "medium": 0.65, "high": 0.9 },
+  "fade": { "minSec": 1.2, "maxSec": 3.0 }, "stateFadeSec": 2.0, "minRunSec": 8.0,
+  "styleHoldCounts": 16, "styleSwitchRatio": 1.25,
+  "timing": { "lockConf": 0.8, "softConf": 0.5, "freeRunAfterSec": 4, "recoverConf": 0.6, "recoverSec": 2, "freeRunBpm": 90 },
+  "warmup": { "seconds": 6, "lowEnergy": 0.35, "maxSeconds": 20 }, "peakSeconds": 6,
+  "smoothingSec": 0.12, "maxJointSpeedDegPerSec": 720, "accentMaxDeg": 15, "accentMaxH": 0.02, "latencyMs": 0 }
+```
+
+The shipped `content/dance/` must contain each of these examples, extended as needed (for example the `core.style` and `idle-breathe` files that the index names). The test suite loads all of it with zero errors.
+
+## 5. Canonical rig and character binding
+
+### 5.1 Canonical joints
+
+| Region | Joints |
 |---|---|
-| Core | `Hips, Spine, Chest, Neck, Head` |
-| Left arm | `LeftShoulder, LeftUpperArm, LeftLowerArm, LeftHand` |
-| Right arm | `RightShoulder, RightUpperArm, RightLowerArm, RightHand` |
-| Left leg | `LeftUpperLeg, LeftLowerLeg, LeftFoot` |
-| Right leg | `RightUpperLeg, RightLowerLeg, RightFoot` |
+| `core` | `Hips, Spine, Chest` |
+| `head` | `Neck, Head` |
+| `leftArm` | `LeftShoulder, LeftUpperArm, LeftLowerArm, LeftHand` |
+| `rightArm` | `RightShoulder, RightUpperArm, RightLowerArm, RightHand` |
+| `leftLeg` | `LeftUpperLeg, LeftLowerLeg, LeftFoot` |
+| `rightLeg` | `RightUpperLeg, RightLowerLeg, RightFoot` |
 
-**Character space** is glTF world space: +Y up, +Z front (the figure faces +Z), right-handed, so +X is the figure's left. Joint globals include the non-joint ancestors of the root, such as an exporter's Armature node.
+**Model joints outside the list** (fingers, toes, a second spine joint) belong to the region of their nearest mapped ancestor. Joints with no mapped ancestor belong to `core`. Clips animate them, and tracks never do.
 
-**Character descriptor.** Each character has a descriptor, `content/dance/characters/<id>.json`. It lists:
-- **joints:** each canonical joint maps to a model joint by **explicit name** (v2: never only by string matching);
-- **limits:** optional `limitsDeg` per joint, `pitch`/`yaw`/`roll` ranges in character space;
-- **rotation correction:** an optional `rotationCorrection` quaternion;
-- **neutral pose:** a clip name and time, or per-joint offsets. For a T-pose Mixamo bind it brings the arms down;
-- **capabilities:** tags, for example `head_isolation`;
-- **fallbacks:** `fallbackMotionIds`.
+### 5.2 Choosing a descriptor (in this order, first match wins)
 
-**Which descriptor a model gets:**
-1. A descriptor file next to the model (`<model>.dance.json`).
-2. Otherwise, a built-in **Mixamo descriptor** chosen when the model's joints carry Mixamo names (`mixamorig:` or a bare Mixamo name). Its mapping table includes `Spine2→Chest`, `LeftArm→LeftUpperArm`, `LeftForeArm→LeftLowerArm`, `LeftUpLeg→LeftUpperLeg`, `LeftLeg→LeftLowerLeg`, the same for Right, and `Spine1` not mapped.
-3. Otherwise, a **generic descriptor** that maps joints whose own name (after the last `:`) equals a canonical ID, ignoring case.
+1. A file `<model>.dance.json` next to the `.glb`.
+2. A content character whose `match.file` equals the model's file name.
+3. A content character whose `match.jointPrefix` is the prefix of the model's root joint.
+4. The **built-in Mixamo descriptor**, when at least 15 of the 19 canonical joints resolve. It maps:
+   - `Hips→Hips`, `Spine→Spine`, `Spine2→Chest`, `Neck`, `Head`;
+   - `LeftShoulder`, `LeftArm→LeftUpperArm`, `LeftForeArm→LeftLowerArm`, `LeftHand`;
+   - `LeftUpLeg→LeftUpperLeg`, `LeftLeg→LeftLowerLeg`, `LeftFoot`;
+   - the same for Right.
 
-`RegisterCharacter` reports the joints it found, the joints it is missing and the motions this rig can do.
+   Each name is tried with the prefix `mixamorig:` and without it. `Spine1` is not mapped. Its neutral pose is `{"clip": "Idle_02", "time": 0}` when that clip exists, otherwise:
+   - `LeftUpperArm [0,0,-75]` and `RightUpperArm [0,0,75]`;
+   - which brings T-pose arms down by the sign rules of section 6.3.
+5. The **generic descriptor**. It maps each joint whose name after the last `:` equals a canonical id, ignoring case. It uses the first joint in joint order.
 
-**Partial rigs.**
-- **What a motion declares:** `requiredJoints` and `optionalJoints`.
-- **Missing required joints:** the motion is never selected for this rig, and its fallback chain is used.
-- **Missing optional joints:** those tracks are skipped, and the motion's weights are renormalised.
-- **No borrowed body parts:** a dog with only `Neck` and `Head` never gets knees or shoulders.
+Name matching is used only in steps 4–5, which v2 permits as named aliases. Steps 1–3 are explicit.
 
-## 5. Choreography terms and timing
+### 5.3 Registering a character
 
-**Terms** (as v2):
+**`RegisterCharacter` binds:**
+- **joints:** each descriptor joint whose `bone` is missing is reported, and that canonical joint counts as absent;
+- **clips:** section 9.1.
 
-| Term | Meaning |
+It returns a `CompatibilityReport`:
+- the mapped and missing canonical joints;
+- the usable and unusable motions with a reason (`MISSING_JOINT <id>`, `MISSING_CLIP <name>`, `EMPTY_CLIP`);
+- the usable phrases per style.
+
+**A motion is usable** when every `requiredJoint` is mapped and, for a clip motion, its clip is bound.
+
+**A phrase is usable** when its primary layers are usable. An unusable accent layer is dropped for this rig (section 13.2).
+
+**The rig is rejected** (status `RIG_UNSUPPORTED`; the figure stays off with the toast `Figure: this model cannot be posed`) only when it has no joints, or when no canonical joint is mapped and no clip is bound.
+
+## 6. Pose mathematics
+
+### 6.1 Spaces
+
+| Space | Definition |
 |---|---|
-| Beat | One pulse |
-| Count | A choreographic beat, `countRate` × beats (0.5 = half time, 2 = double time) |
-| Bar | 4 counts by default |
-| Phrase | 4, 8 or 16 counts |
-| Move | A motion primitive |
-| Combination | Layers within a phrase |
-| Groove | Offset, accent, bounce, swing |
-| Isolation | A move restricted to some joints |
-| Transition | A cross-fade at a boundary |
-| Subdivision | Half or quarter counts, with optional swing |
+| Joint local | The joint's T, R (unit quaternion) and S relative to its parent; matrix `M = T · R · S` |
+| Root ancestors | `A`: the product of the non-joint nodes above the root joint (for example a Mixamo Armature, scale 0.01). Identity if there are none |
+| Character space | glTF scene space = `A · …`. +Y up, +Z front (the figure faces +Z), right-handed, so +X is the figure's **left** |
+| Rest pose | The local TRS stored in the file's nodes |
+| Bind pose | Given by the inverse-bind matrices; used **only** for skinning |
+| Neutral pose `N` | The rest pose, then the descriptor's neutral clip sample, then its neutral offsets (section 6.4). Track motions are deltas from `N` |
+| Figure height `H` | `boundsMax.y − boundsMin.y` of the bind-pose mesh in character space. All `translationH` values are multiplied by `H` |
 
-**The musical clock** has a continuous `beatPosition`, a double that counts beats.
-- **It is not BPM integrated without correction.** It runs at the smoothed tempo:
-  - bpm/60 per second;
-  - low-pass with τ = 2 s (phase 16 value), so one wrong tempo estimate does not change the dance speed.
-- **Correction.** A phase-locked loop nudges the clock toward the tracker's onsets: `beatPosition += k · wrap(beatPhase − frac(beatPosition)) · dt`, where wrap gives a value in [−0.5, 0.5).
-- **Continuity.** The onset jumps in `beatPhase` never reach the pose. On a tempo change the clock keeps a continuous phase and recomputes the upcoming boundaries. Active poses never snap.
-- **Bars and phrases.** They are counted from the beat where the clock first locked. There is no downbeat detection, which is a documented limit: phrase boundaries may sit off the musical bar.
-- **Timing policy** by `confidence`; the thresholds are configurable and get calibrated in M2:
+**Global transform:** `G_j = G_parent(j) · M_j`, and for a root joint `G_j = A · M_j`.
 
-  | Confidence | Behaviour |
-  |---|---|
-  | ≥ 0.8 | Lock to the beat |
-  | 0.5–0.8 | Softer accents and slower phase corrections |
-  | < 0.5 | Keep the last tempo for 4 s, then a **free-run gentle groove** (a slow sway at 90 BPM, low intensity) |
-
-  The info card shows the timing mode.
-- **States outside styles** (carried over from phase 16):
-
-  | State | When | What dances |
-  |---|---|---|
-  | Silence | `silent`, which needs at least 1.5 s at the noise floor | The figure eases to a calm idle phrase |
-  | Warm-up | Music starts after silence | A warm-up phrase for 6 s; it is extended while the music is much quieter than its recent peak |
-  | Peak | A drop | A peak phrase for 6 s; ignored during warm-up |
-
-  The phrases for these states are content (style `core`).
-
-## 6. Audio: the beat tracker
-
-The program's audio is MilkDrop's per-frame bass, mid and treble levels from the live system capture. The tracker turns them into the `MusicSnapshot`. It is re-implemented from phase 16, where the design was proven:
-- **Scale-invariant:** it takes the raw `imm` band levels at any volume.
-- **Onset grid:** a 100 Hz onset grid in an 8 s ring buffer.
-- **Tempo:** from autocorrelation (lags 35–300 BPM), folded into 70–180 BPM, refreshed every 0.25 s.
-- **Regularity:** the normalised height of the autocorrelation peak, giving `confidence`.
-- **Loudness:** τ = 1 s. `energy` is the loudness divided by its sliding 30 s peak, clamped to 0..1.
-- **Silence:** after at least 1.5 s at an adaptive noise floor, and also at start-up until there are 1.5 s of history.
-- **Drop:** a loud return after a quiet passage.
-- **Beat phase:** from the onset peaks.
-- **No heap memory.** All buffers are fixed-size.
-
-A configurable **latency offset** (default 0 ms) shifts the clock against the capture delay.
-
-## 7. Content: data model and validation
+### 6.2 Quaternion convention
 
 **Format:**
-- **Location:** content is JSON in `content/dance/`. The build copies it to `plugins\Milkdrop2\dance\`, just as the models are copied to `plugins\Milkdrop2\models\`.
-- **No code:** no executable expressions in content.
-- **IDs:** stable IDs use `namespace.slug`.
-- **Versions:** every file has `schemaVersion` (SemVer). The engine accepts major version 3. A minor version above the known one loads, and its unknown fields are reported as an error. Source files are never rewritten.
+- **Layout:** quaternions are `[x, y, z, w]` (Hamilton), unit length, and rotate column vectors: `v' = q v q*`.
+- **Composition:** `q1 · q2` means apply `q2` first, then `q1`. This matches `G = G_parent · M`.
+- **Hemisphere:** two quaternions are treated as the same rotation when one is the negative of the other. Every blend first flips `b` when `dot(a, b) < 0`.
 
-**Entities:**
+### 6.3 Character-space Euler (`rotationDeg`)
 
-| Entity | Fields |
-|---|---|
-| Content index | `content/dance/index.json`: `schemaVersion`, lists of style, phrase, motion, character and preset files (generated by a test helper, section 15) |
-| Style | `id, bpmRange{min,max}, meter, countRates[], energyProfile, phrasePool[{id, weight}], transitionPolicy, fallbackStyleId` |
-| Motion (keyframe) | `id, kind:"tracks", category, tags, durationCounts, requiredJoints, optionalJoints, tracks[], loop, intensityRange[min,max], fallbackIds` |
-| Motion (clip) | `id, kind:"clip", clip (the animation name in the model), clipBpm, rateRange (default [0.8,1.25]), requiredJoints, tags, fallbackIds` |
-| Phrase | `id, lengthCounts, layers[{motionId, startCount, endCount, weight, mode, region}], repeatPolicy{min,max}, entryTags, exitTags, transition{boundary, crossfadeCounts}` |
-| Character | Section 4 |
-| Preset | `activity`, `energy` and `transition` profiles: curves that map activity and energy to intensity, variety and fade length |
+A value `[x, y, z]` in degrees means `Δ = qY(y) · qX(x) · qZ(z)`: the rotation about Z happens first, then X, then Y, all about **character** axes.
 
-**Tracks:**
-- **Fields:** `joint`, `property`, `space`, `mode`, `keyframes[{count, value}]` and `interpolation`.
-  - `property` is `rotationDeg` (an `[x,y,z]` Euler triple in character space, applied in the order Y, X, Z) or `translationH` (`[x,y,z]` in figure heights).
-  - `space` is `"character"`.
-  - `mode` is `"override"` or `"additive"`.
-  - `interpolation` is `step`, `linear` or `cubic`, where `cubic` is Catmull-Rom on the counts.
-- **Interpolation of rotations:** they are interpolated as quaternions (slerp), never as Euler angles across a wrap.
+Sign rules, by the right-hand rule:
 
-**Validation at load** (all of it before anything is used):
-- unknown fields;
-- wrong types;
-- missing required fields;
-- duplicate IDs;
-- unknown references;
-- cycles in fallback chains;
-- negative or zero durations;
-- keyframes outside `0..durationCounts`;
-- unknown joint IDs;
-- non-finite numbers;
-- layers outside `lengthCounts`;
-- `repeatPolicy.min > max`;
-- a motion whose duration does not divide the phrase layer, unless `stretch: true`.
+| Component | Axis | Positive value |
+|---|---|---|
+| `x` (pitch) | +X | An upright segment tips **forward** (+Z); a hanging segment swings **backward** (−Z) |
+| `y` (yaw) | +Y | The front (+Z) turns toward +X (the figure's left) |
+| `z` (roll) | +Z | An upright segment leans to the figure's **right** (−X); a hanging segment swings to the figure's **left** (+X) |
 
-**Load rules:**
-- **Limits:** at most 1 MB per file, nesting depth at most 16, and at most 2,000 files.
-- **Paths:** they must stay inside the content root.
-- **Errors:** each message gives the file path plus a JSON pointer, for example `motions/core/knee-bounce.json#/tracks/0/keyframes/3/count: outside 0..2`.
-- **Atomic load:** on any error nothing is activated. The previous content stays, one toast `Figure: dance content has errors (see dance-errors.txt)` is shown, and the log is written next to `milk2.ini`.
+### 6.4 Applying a delta to a joint
 
-**JSON parser:** nlohmann/json v3.11.3 (MIT), vendored as a single header in `third_party/nlohmann/` with its licence. It is used only in the content loader.
-
-## 8. Motion evaluation, blending, constraints
-
-**The pipeline, per frame:**
-1. **Neutral pose:** the character's neutral pose, or for a clip motion the clip sampled at its own time.
-2. **Evaluate active layers:**
-   - a tracks motion is evaluated at its local count;
-   - a clip motion is sampled at its clip time.
-3. **Per-region blend:** override layers replace the joint, as a normalised quaternion blend by weight in a stable priority order. Additive layers add a weighted delta, clamped per joint to `maxDeviationDeg` (default 25°) and `maxTranslationH` (default 0.05).
-4. **Activity and energy modulation** of the intensity, between `intensityRange` min and max.
-5. **Joint limits** from the descriptor.
-6. **Velocity limit:** the angular speed of each joint is limited to 720°/s, and its displacement to 1 h/s.
-7. **Pose smoothing:** a low-pass with τ = 0.12 s (phase 16 value).
-8. **Output:** the result goes to the figure layer.
-
-**Applying a rotation** (automatic calibration, from phase 16's design work):
-- A character-space rotation Δ on joint j is applied as `localR_j = normalize(P⁻¹ · Δ · P · localR_j)`. P is the rotation part of the parent's current global rotation; for a root joint it is the root's ancestors.
-- A translation adds `L⁻¹ · offset·height` to the local T. L is the linear part of the parent's global.
-- The moves are applied parent first.
-
-**Clip motions:**
-- **Rate:** they play at `clamp(smoothed bpm / clipBpm, rateRange)`, changed by at most 0.5 per second (phase 16 values).
-- **Body region:** a clip is a full-body override in its region. The default region is all joints.
-
-**Transitions:**
-- **Between phrases:** a smoothstep cross-fade over `crossfadeCounts`. The default is 2 counts, at least 1.2 s and at most 3 s.
-- **A change in the middle of a fade** starts from the current visible mix, so it never jumps (a phase 16 bug that was fixed).
-
-**Region conflicts:** when two override layers want the same region, the higher priority wins and the other is skipped for that region.
-
-## 9. Planner and phrase state machine
-
-**States:**
-
-| From | To |
-|---|---|
-| `Stopped` | `Playing`, via `Start` |
-| `Playing` | `Stopped`, via `Stop` |
-| any | `Error`, then `Stopped` |
-
-The `Error` state goes with a toast. Pause and seek do not exist, because the audio is live.
-
-**The planner loop at each phrase boundary:**
-1. **Filter** the style's phrase pool by:
-   - rig compatibility;
-   - BPM fit (countRate options: a phrase may run at half or double time to reach its preferred band);
-   - entry and exit tags against the previous phrase.
-2. **Repetition limits** (`repeatPolicy`) and a novelty penalty over the last 8 phrases.
-3. **Weights** from the style weight × `energyFit` × `activityFit` × novelty.
-4. **Choice** with the seeded PRNG (xoshiro128**).
-5. **Schedule** the transition at the boundary.
-6. **Fallback:** an empty pool falls back to the style's `fallbackStyleId`, then to the rig's `fallbackMotionIds`, then to the neutral pose. There is no error in this case.
-
-**Auto style choice:**
-- **When:** at phrase boundaries.
-- **Score:** each style is scored by its `bpmRange`, including the half- and double-time count rates, by its `energyProfile`, and by beat regularity.
-- **Hold:** the current style holds for at least 16 counts.
-- **Never genre:** the styles are only defaults (v2 section 6).
-
-**Activity:**
-- 0 is restrained motion, not stopped.
-- 1 is the full configured intensity and variety.
-
-**Determinism:** the same seed, the same `MusicSnapshot` sequence and the same content give identical poses. Golden tests feed recorded snapshot sequences.
-
-## 10. Files
+**Rotation.** For a joint j with parent global `G_p` (or `A` for a root), let `P = rot(G_p)` be its rotation part: the columns of the upper 3×3 normalised, then turned into a quaternion. A character-space rotation `Δ` is applied as:
 
 ```
-code/vis_milk2/dance/            pure core (unit-tested, no D3D, no windows)
-  musical_clock.*               beat position, PLL, timing policy
-  beat_tracker.*                section 6
-  rig.*                         canonical IDs, descriptors, mapping, compatibility
-  content.*                     loader, registry, validator, diagnostics
-  motion.*                      track evaluation, clip sampling hook, interpolation
-  blend.*                       layer blend, additive clamps, limits, velocity limit, smoothing
-  planner.*                     phrase state machine, selection, style choice
-  seeded_random.*               xoshiro128**
+R'_j = normalize( P⁻¹ · Δ · P · C_j · R_j · C_j⁻¹ )        (C_j = rotationCorrection, default identity)
+```
+
+So the joint's global rotation becomes `Δ · rot(G_j)`, rotating about the joint's own origin. A rotation the rig already has is not double-counted: `Δ` is a delta from the current pose.
+
+**Translation** (Hips only):
+
+```
+T'_j = T_j + lin(G_p)⁻¹ · (d · H)
+```
+
+`d` is the `translationH` vector and `lin` is the upper 3×3, scale included. This is why an Armature scale of 0.01 still gives a dip of 3 % of the figure's height.
+
+**Scale** is never animated by tracks. Clips may animate it. If any joint's global scale is non-uniform by more than 1 % (column lengths differ), `RegisterCharacter` reports `NONUNIFORM_SCALE` as a warning: rotations stay correct for the joint's own axes, but `P` is approximate.
+
+**Evaluation order:**
+- **One pass, parents first.** Joints are visited in a parent-first order that is computed once in `RegisterCharacter`. The skin's joint order may list a child before its parent.
+- **What each visit does.** It (a) takes its parent's final global, (b) applies the joint's deltas, (c) computes its own global.
+- **Why one pass is enough.** Every delta sees its parent's final pose, so no second pass is needed and the result does not depend on the order of the tracks.
+
+### 6.5 Numerical test cases (each must pass within 1e-4)
+
+| # | Setup | Operation | Expected |
+|---|---|---|---|
+| P1 | Root joint, `A = I`, `R = I`, child at local `(0,−1,0)` | `rotationDeg [90,0,0]` on the root | Child world `(0, 0, −1)` |
+| P2 | Same, but the parent global is rotated `qY(90°)`, joint `R = I`, child local `(0,−1,0)` | `rotationDeg [90,0,0]` | Child world `(0, 0, −1)`: the same as P1, independent of local axes |
+| P3 | `A = scale 0.01`, Hips local T `(0,100,0)`, `H = 1.8` | `translationH [0,−0.03,0]` | Hips world y = 1.0 − 0.054 = **0.946** |
+| P4 | Vector `(0,0,1)` | `Δ` from `[90,90,0]` | `(0,−1,0)`. The other order would give `(1,0,0)`, so this pins the Euler order |
+| P5 | Blend `I` and `qX(90°)`, weight 0.5 (nlerp) | — | `qX(45°)` |
+| P6 | Blend `qX(30°)` and `−qX(30°)`, weight 0.5 | — | `qX(30°)`: the hemisphere flip |
+| P7 | Accent `[40,0,0]` with `accentMaxDeg` 15 and weight 0.5 | — | 15°: 40 × 0.5 = 20, clamped to 15 |
+| P8 | Limits `x:[−10,10]`, a joint pose that is 25° about X from neutral | Apply limits | 10° about X |
+| P9 | A 2-joint chain with the child listed **before** the parent in the skin | Skin and evaluate | The same globals as the parent-first listing |
+
+### 6.6 Interpolation
+
+**Methods:**
+- **Rotations** between keys: the key values are turned into quaternions, then:
+  - `linear`: slerp;
+  - `cubic`: a Catmull-Rom spline on the quaternion components (with the hemisphere made consistent along the keys), then normalised;
+  - `step`: holds the key value.
+- **Translations:** component-wise, with the same three methods.
+
+**Neighbours for the spline:**
+- **Looping motions:** the neighbours wrap around the cycle.
+- **Non-looping motions:** the end keys are repeated.
+
+### 6.7 Joint limits
+
+**How a joint is limited:**
+- the joint's resulting rotation relative to neutral, `rot(G_j) · rot(G_j^N)⁻¹`, is expressed as a character-space Euler in the order of section 6.3;
+- each component is clamped to `limitsDeg`;
+- the result is turned back into a rotation.
+
+**Where limits apply:** to tracks and to clips (a clip that already exceeds a limit is clamped too). Joints without limits are not changed.
+
+## 7. Motion layering
+
+### 7.1 Body regions
+
+Each canonical joint belongs to exactly one of the six regions in 5.1. A motion **touches** a region when it has a track on a joint of that region; a clip touches the regions it declares.
+
+### 7.2 Layer rules (checked at load, `LAYER_CONFLICT` otherwise)
+
+At every count `c` of a phrase:
+1. **One primary per region.** A region has at most one `primary` layer covering it. Several primary layers may be active only on **disjoint** regions.
+2. **One accent in the phrase.** At most **one** `accent` layer is active in the whole phrase at count `c`.
+3. **No gap without a primary.** At least one primary layer is active at every count: the phrase never falls back to bare neutral in the middle.
+
+### 7.3 Resolution
+
+**At run time:**
+- **Uncovered regions:** a region that no primary covers keeps the neutral pose.
+- **No overlap inside a phrase:** rules 1 and 2 make same-region conflicts inside a phrase impossible, so run-time resolution is only needed between phrases (cross-fade, section 8.5).
+- **Clip joints outside the regions:** a clip layer writes only the joints of its declared regions. The joints of the other regions are left to the other layers or to neutral.
+
+**Order:** the region processing order is the fixed order of section 5.1 (`core, head, leftArm, rightArm, leftLeg, rightLeg`), and within a region parents come first. It is deterministic and does not depend on file order.
+
+### 7.4 Per-joint composition
+
+The order for each joint is:
+1. **Start:** start from neutral `N`.
+2. **Primary:**
+   - **tracks:** `R ← slerp(R_N, Δ_tracks ⊗ R_N, weight)`, where `Δ ⊗` means "apply in character space" (section 6.4);
+   - **clip:** `R ← slerp(R_N, R_clip, weight)`.
+3. **Accent:** `Δ_acc` from the accent track, scaled by `weight`, with each Euler component clamped to ±`accentMaxDeg` (translations to ±`accentMaxH`). It is applied after the primary.
+4. **Intensity:** scales the motion's deviation from neutral, `R ← slerp(R_N, R, i)`, with `i` from section 10.4.
+
+### 7.5 Global post-processing (in this order)
+
+After the per-joint composition, every frame:
+1. **Joint limits** (6.7).
+2. **Speed limit:** the angular change per frame of each joint is limited to `maxJointSpeedDegPerSec · dt`, and the Hips translation change to 1 h/s · dt.
+3. **Smoothing:** a low-pass toward the result with τ = `smoothingSec`, `k = 1 − exp(−dt/τ)` (nlerp).
+
+The smoothing runs last, so speed-limited steps are rounded too.
+
+## 8. Timing: clock, cycles, phrases, runs, fades
+
+### 8.1 Musical clock
+
+**`beatPosition`** is a double that counts beats from `Start`.
+- **Smoothed tempo:** `bpmS` low-pass of `bpm` with τ = 2 s. Zero and invalid values are ignored (section 13.3).
+- **Advance:** `beatPosition += (bpmS / 60) · dt + k_pll · wrap(beatPhase − frac(beatPosition)) · dt`.
+  - `wrap` gives a value in [−0.5, 0.5).
+  - `k_pll` = 2.0 /s in `locked` mode and 0.5 /s in `soft` mode; there is no correction in `free-run`.
+- **Monotonic:** the correction term is limited so `beatPosition` never decreases. Each frame adds at least 0.25 · `bpmS/60 · dt`.
+- **Counts:** `count = (beatPosition − runStartBeat) · countRate`. All boundaries are in counts, so a tempo change never moves a boundary in count space.
+
+### 8.2 Timing modes (from `confidence`, thresholds from the tuning profile)
+
+| Mode | Enter | Leave | Effect |
+|---|---|---|---|
+| `locked` | conf ≥ `lockConf` | conf < `lockConf` | Full PLL, full intensity |
+| `soft` | `softConf` ≤ conf < `lockConf` | either side | PLL 0.5 /s; intensity × 0.8 |
+| `held` | conf < `softConf` | conf ≥ `softConf` | Keeps the last `bpmS`; no PLL; after `freeRunAfterSec` it goes to `free-run` |
+| `free-run` | `held` for `freeRunAfterSec` | conf ≥ `recoverConf` for `recoverSec` | The clock runs at `freeRunBpm`, approached with τ = 2 s. The planner picks only `free-run` phrases of the `core` style (section 12). Intensity × 0.5 |
+
+The card shows `free` while in `free-run`.
+
+### 8.3 Five different durations (all distinct)
+
+| Term | Unit | Defined by | Meaning |
+|---|---|---|---|
+| Motion cycle | counts | `durationCounts` | One loop of a tracks motion; for a clip, one loop of the clip (seconds × rate) |
+| Layer span | counts | `start..end` | When the layer plays inside the phrase. A looping motion repeats its cycle; a non-looping one holds the last key |
+| Phrase length | counts | `lengthCounts` | One play of the phrase |
+| Run | plays | `repeat` | The same phrase played `n` times in a row, with `n = min + round((max − min) · (1 − activity))` (lower activity gives longer runs and calmer changes) |
+| Crossfade | seconds | `crossfadeCounts` | The overlap between two runs (8.5) |
+
+### 8.4 Minimum hold
+
+A run ends at its last phrase boundary, but no earlier than `minRunSec` after it started.
+- **Too short:** if the run reaches its last boundary before `minRunSec`, it plays one more full phrase.
+- **Interrupting a run:** only a state change (section 12) can interrupt a run. A style change and the planner wait for the run end.
+
+### 8.5 Crossfades
+
+**When and how long:**
+- **Start:** at the boundary between runs.
+- **Length:** `crossfadeCounts` of the **incoming** phrase, turned into seconds at the current `bpmS` and clamped to `fade.minSec..fade.maxSec`. A state change uses `stateFadeSec` instead.
+- **Shape:** the weight follows smoothstep in time.
+
+**During the fade:**
+- the outgoing run keeps playing (its motions keep looping);
+- the incoming run starts at count 0 on the boundary;
+- per joint, the result is `slerp(outgoing, incoming, w)`.
+
+**Retarget in the middle of a fade:** the current visible pose is copied into a preallocated **frozen pose**, and a new fade runs from the frozen pose to the new target. At most one fade is active, the visible pose never jumps, and no allocation happens. The frozen pose does not move, which is acceptable because the fade lasts at least 1.2 s and the smoothing applies.
+
+## 9. Clip motions
+
+### 9.1 Binding (in `RegisterCharacter`)
+
+**A clip motion binds** to the model clip whose name equals `clip` exactly. It is **unusable** when:
+- the clip is missing (`MISSING_CLIP`);
+- its duration ≤ 0 (`EMPTY_CLIP`);
+- it has no track on a joint inside the motion's regions (`EMPTY_CLIP`);
+- a `requiredJoint` is unmapped (`MISSING_JOINT`).
+
+**Model clips that no motion names** are ignored.
+
+### 9.2 Sampling and timing
+
+- **Clip time:** each active clip layer has its own clip time `t`, set to 0 when its layer starts.
+- **Advance:** each frame `t += dt · rate`. `rate = 1` when `clipBpm` is 0; otherwise `rate` follows `clamp(bpmS / clipBpm, rateRange)` and changes by at most 0.5 per second.
+- **Looping:** `t` wraps modulo the clip duration (`fmod`, exact over hours).
+- **Speed:** the clip is **not** slowed by any extra speed factor. Phase 16's 0.75 factor is replaced by `clipBpm` and `rateRange`.
+- **Sampling:** linear and step as in the file; cubic-spline samplers use their key values.
+- **Joints written:** only model joints inside the layer's regions (section 5.1) are written.
+- **No time base in free-run:** with no `bpmS` (free-run) the rate goes back to 1.
+- **Not synced to the beat.** A clip's own beat is not tied to `beatPosition`. Clips are tempo-matched, not phase-locked. This is my call: aligning a capture clip's internal beats needs beat markers that the files do not have.
+
+### 9.3 In place
+
+With `inPlace: true` (the default), the X and Z components of the Hips translation are replaced by the neutral pose's values every frame. Y (up and down) is kept, so walking and running clips stay in place.
+
+### 9.4 Fallback
+
+**An unusable clip motion:**
+- is skipped by the planner;
+- its phrase is unusable if it is a primary layer, or that layer is dropped if it is an accent;
+- `fallback` lists motions to try **only** where a single motion is needed (the character's safe motion and the free-run groove; section 13.2).
+
+Phrases are never rewritten with fallback motions, because that would change the authored choreography.
+
+## 10. Planner (deterministic)
+
+### 10.1 When it runs
+
+**Runs** at every run end (8.4) and when a state change returns to `Normal`.
+
+**Inputs:**
+- the style (fixed by the user's lock, or chosen by 10.3);
+- `bpmS`, `energy` and `activity`;
+- the history of the last 8 phrase runs;
+- the PRNG.
+
+### 10.2 Phrase score
+
+For each usable phrase `p` in the style's pool, with pool weight `wp`:
+
+```
+fit(x, lo, hi) = 1                          if lo <= x <= hi
+               = exp(-((d / 10)^2))         otherwise, d = BPM distance to the nearer edge
+bpmFit(p)      = max over r in style.countRates of fit(bpmS * r, lo, hi) * (r == 1 ? 1 : 0.8)
+                 (and that r becomes the run's countRate; bpmS = 0 gives 0.5 with r = 1)
+energyFit(p)   = exp(-(((energy - p.energy.target) / p.energy.width)^2))
+activityFit(p) = max(0.2, 1 - 0.8 * |p.intensity - activity|)
+novelty(p)     = 0.3 if p is one of the last 2 runs, 0.6 if one of runs 3..8, else 1
+score(p)       = wp * bpmFit * energyFit * activityFit * novelty
+```
+
+**The choice:**
+- **Draw:** with `u = next32() / 2^32` from xoshiro128** (seeded from `SessionConfig.seed` by splitmix64), it picks the first phrase, in pool order, whose cumulative score exceeds `u · Σscore`.
+- **Fallback:** if `Σscore` is 0 or the pool has no usable phrase, it uses the style fallback chain (section 13.2).
+
+### 10.3 Auto style choice and hysteresis
+
+For each `dance` style `s`:
+
+```
+styleBpm(s)  = max over r of fit(bpmS * r, s.bpmRange) * (r == 1 ? 1 : 0.8)
+styleConf(s) = confidence >= s.minConfidence ? 1 : 0.5
+S(s)         = styleBpm(s) * energyFit(s.energy) * styleConf(s)
+```
+
+**When it runs:** only at a run end. The best style `b` (ties go to the earlier one in content order) replaces the current style `c` only when **all** of these hold:
+- `c` has been active for at least `styleHoldCounts` counts **and** `minRunSec`;
+- `S(b) ≥ S(c) · styleSwitchRatio + 0.05`.
+
+**At start**, the first style is the best one, with no ratio test. A locked style (Ctrl+6) skips 10.3.
+
+### 10.4 Activity and intensity
+
+**Intensity per layer:**
+
+```
+i = lerp(motion.intensity.min, motion.intensity.max, activity) * modeFactor
+```
+
+`modeFactor` is 1 in `locked`, 0.8 in `soft` and `held`, and 0.5 in `free-run`. `i` is used in step 4 of section 7.4.
+
+**Other effects of activity:**
+- the run length (8.3);
+- `activityFit`.
+
+## 11. Audio: the beat tracker
+
+The tracker is re-implemented from phase 16, where the design was proven.
+
+**Input:** the raw `imm` band levels of MilkDrop's per-frame bass, mid and treble, from the live capture.
+
+**What it computes:**
+- **Scale:** it is scale-invariant.
+- **Onsets:** a 100 Hz onset grid in an 8 s ring buffer. There is no heap memory.
+- **Tempo:** from autocorrelation over lags of 35–300 BPM, folded into 70–180 BPM and refreshed every 0.25 s.
+- **Confidence:** the normalised height of the autocorrelation peak (the regularity).
+- **Loudness:** with τ = 1 s. `energy` is the loudness divided by its sliding 30 s peak, clamped to 0..1.
+- **Silence:** after at least 1.5 s at an adaptive noise floor, and also at start-up.
+- **Drop:** a loud return after a quiet passage.
+- **Beat phase:** taken from the onset peaks.
+
+**Latency:** `latencyMs` shifts `beatPhase` by `latencyMs · bpmS / 60000`.
+
+**Octave guard:** a new tempo about 2× or 0.5× the current one (±5 %) is accepted only after it persists for 4 s. This stops the half- and double-time flips of the folded estimate.
+
+## 12. States and precedence
+
+**Four states, highest precedence first:**
+
+| # | State | Enter | Leave | Plays |
+|---|---|---|---|---|
+| 1 | `Silence` | `silent` | `silent` ends → `WarmUp` | A `core` phrase tagged `idle` |
+| 2 | `Peak` | Rising edge of `drop` in `Normal` | After `peakSeconds` → `Normal` | A `core` phrase tagged `peak` |
+| 3 | `WarmUp` | Leaving `Silence`, and at `Start` | After `warmup.seconds`, extended while `energy < warmup.lowEnergy`, at most `warmup.maxSeconds` → `Normal` | A `core` phrase tagged `warmup` |
+| 4 | `Normal` | As above | — | The planner (10) |
+
+**Transition rules:**
+- **Immediate, with a state fade.** A state change is immediate (it does not wait for a boundary), uses `stateFadeSec`, and starts a new run at count 0.
+- **Interrupting a fade.** A change in the middle of a fade uses the frozen-pose rule (8.5).
+- **Precedence.** A higher state interrupts a lower one at any time. `Silence` interrupts everything. A `drop` is ignored in `Silence`, in `WarmUp` and in `Peak` itself; a second drop does not restart the timer.
+- **Leaving Peak and WarmUp.** They end on their timers, not at a phrase boundary.
+- **Back to Normal.** Returning to `Normal` runs the planner at once. The style is kept if it is still valid; otherwise it is chosen again with no hysteresis.
+- **Low confidence.** In `Normal`, `free-run` switches the planner to `free-run` phrases (8.2). In `WarmUp` and `Peak`, low confidence only changes the clock and intensity. Their phrases continue.
+- **Style lock (Ctrl+6).** It affects `Normal` only; `Silence`, `WarmUp` and `Peak` still apply. This is my call: the figure should still rest in silence.
+- **Missing core phrase.** If no usable `core` phrase exists for a state, the state plays the character's safe motion (13.2).
+
+## 13. Robustness and edge cases
+
+### 13.1 Invalid input values (guarded at the top of `Update`)
+
+| Input | Rule |
+|---|---|
+| `dt` NaN, Inf or ≤ 0 | Treated as 0: the pose is held, but smoothing still converges on the next valid frame |
+| `dt` > 0.25 s | Clamped to 0.25 s, so a window drag does not jump the dance |
+| `bpm` NaN, Inf, < 0 or > 300 | Treated as 0 (no estimate) |
+| `confidence` NaN or out of range | NaN becomes 0, then clamped to 0..1 |
+| `beatPhase` NaN or out of 0..1 | No PLL correction this frame |
+| `energy` NaN | The last valid value is kept |
+| A non-finite value inside the pose (should not happen) | That joint reverts to neutral, and a debug counter increases |
+
+### 13.2 Missing or unusable content
+
+**Fallback chain, applied in order:**
+1. **The style's pool:** its usable phrases.
+2. **`fallbackStyle` chain:** the pools of the styles along it.
+3. **The character's safe motion:** the first usable motion of `character.fallback`, then the `fallback` lists of those motions, played as a one-layer phrase of 8 counts.
+4. **Neutral pose:** with status `NO_ELIGIBLE_CONTENT`. One toast `Figure: no dance fits this model` is shown per session.
+
+**Missing pieces:**
+- **Missing clip:** see 9.1 and 9.4.
+- **An unusable accent** is dropped and the phrase still plays.
+- **An unusable primary** makes the phrase unusable for this rig.
+
+### 13.3 Tempo changes
+
+**What happens on a change:**
+- **Smoothing:** `bpmS` is smoothed with τ = 2 s, and the octave guard of section 11 applies.
+- **Boundaries:** they live in counts, so they do not move.
+- **Fade length:** a crossfade's length in seconds is fixed when the fade starts.
+- **Clip rate:** clip rates change by at most 0.5 per second.
+- **Style:** a sustained change can switch the style only at a run end, through the hysteresis of 10.3.
+
+### 13.4 Rig problems
+
+These are covered in 5.3 (rejection and partial joints) and 6.4 (non-uniform scale).
+
+### 13.5 Content load and reload
+
+**`LoadContent` is atomic:**
+1. Parse and validate everything into a new registry.
+2. On any error, nothing changes, the errors go to `dance-errors.txt` next to `milk2.ini`, and one toast `Figure: dance content has errors (see dance-errors.txt)` is shown.
+3. On success, the new registry is **pending**. It becomes active at the next run end, or immediately if the engine is stopped.
+4. The active run finishes with the old registry. At most two registries exist, and the old one is freed after the swap.
+5. After the swap, `RegisterCharacter` binding is recomputed for the new registry. That step allocates, but it runs at the swap point, not inside the per-frame path.
+6. If the locked style no longer exists, the lock returns to Auto with a toast.
+
+**Limits:**
+- each file at most 1 MB;
+- JSON nesting depth at most 16;
+- at most 2,000 files;
+- at most 512 phrases and 512 motions.
+
+**Error format:** each error has a code, the file path and a JSON pointer, for example `UNKNOWN_REFERENCE motions/core/knee-bounce.json#/fallback/0 "core.swayy"`.
+
+**Error codes:**
+
+| Code | Meaning |
+|---|---|
+| `PARSE_ERROR` | The file is not valid JSON |
+| `UNSUPPORTED_VERSION` | Section 4.1 |
+| `UNKNOWN_FIELD`, `MISSING_FIELD`, `WRONG_TYPE` | A field problem |
+| `OUT_OF_RANGE`, `NONFINITE` | A value problem |
+| `DUPLICATE_ID`, `UNKNOWN_REFERENCE`, `FALLBACK_CYCLE` | A reference problem |
+| `BAD_KEYFRAMES`, `LAYER_CONFLICT`, `LAYER_RANGE` | A motion or phrase structure problem |
+| `PATH_OUTSIDE_ROOT`, `INDEX_MISMATCH`, `TOO_LARGE` | A file or index problem |
+
+## 14. JSON parser
+
+nlohmann/json v3.11.3 (MIT), vendored as a single header in `third_party/nlohmann/` with its licence. It is used only in `dance/content.cpp`. Exceptions are caught in the loader, and no exception leaves `LoadContent`. Each value's JSON pointer is tracked by the validator as it walks the tree.
+
+## 15. Files
+
+```
+code/vis_milk2/dance/            pure core (no Win32, no D3D)
+  seeded_random.*               splitmix64 seeding, xoshiro128**
+  quat.*                        quaternion, Euler (6.3), slerp/nlerp, Catmull-Rom
+  beat_tracker.*                section 11
+  musical_clock.*               section 8.1-8.2
+  rig.*                         canonical ids, regions, descriptors, binding, CompatibilityReport
+  content.*                     loader, validator, registry, diagnostics (section 4, 13.5)
+  motion.*                      tracks and clip evaluation (6, 9)
+  blend.*                       layers, composition, limits, speed limit, smoothing (7)
+  planner.*                     runs, scoring, style choice, states (8.3-8.5, 10, 12)
   engine.*                      DanceEngine
 code/vis_milk2/figure/          figure layer
-  figure_model.*                glTF/GLB loading (cgltf), pose, CPU skinning (pure, tested)
+  figure_model.*                glTF/GLB loading (cgltf), RigModel, CPU skinning (pure)
   figure_render_win32.*         D3D9 drawing, model search
-  figure_motion.*               facing and other pure motion helpers (tested)
-third_party/cgltf/              cgltf v1.14 (MIT)
-third_party/nlohmann/           nlohmann/json v3.11.3 (MIT)
-content/dance/                  styles/, phrases/, motions/{core,house,hiphop,chillout,trance}/,
-                                characters/{mixamo-human,dog-head}.json, presets/, index.json
+  figure_motion.*               facing (pure)
+third_party/cgltf/  third_party/nlohmann/
+content/dance/                  index.json, tuning.json, styles/, phrases/, motions/, characters/
 docs/dance/                     architecture.md, content-authoring.md, schemas/*.schema.json
-code/tests/dance/               unit, integration, golden tests; fixtures/{rigs,snapshots,content-bad}/
+code/tests/dance/               tests; fixtures/{rigs,snapshots,content-good,content-bad}/
 ```
 
-**Integration in the existing program:**
-- **Files touched:** `plugin.h/.cpp`, `commands.*`, `context_menu.cpp`, `help_text.cpp`, `state.*`, `resource.h` and `plugin.rc`.
-- **Thin integration:** the program reads the audio into `MusicSnapshot`, calls `Update`, skins and draws.
+**Build:** the post-build step copies `content/dance/` to `plugins\Milkdrop2\dance\`.
 
-## 11. The figure layer (from phase 16, proven by the user's tests)
+**Integration in the existing program:** `plugin.h/.cpp`, `commands.*`, `context_menu.cpp`, `help_text.cpp`, `state.*`, `resource.h` and `plugin.rc`. The program reads the audio into `MusicSnapshot`, calls `Update`, skins and draws.
+
+## 16. The figure layer (from phase 16, proven by the user's tests)
 
 **Model:**
-- **Format:** glTF 2.0 binary (`.glb`) with one skin, loaded with cgltf.
+- **Format:** a glTF 2.0 binary (`.glb`) with one skin.
 - **Search:** the first `.glb` in `plugins\Milkdrop2\models\` and its subfolders, in alphabetical order of the path.
 - **Limits:**
 
@@ -351,34 +847,34 @@ code/tests/dance/               unit, integration, golden tests; fixtures/{rigs,
   | Vertices | 1,000,000 |
   | Keys per sampler | 100,000 |
 
-- **Compression:** Draco and meshopt are not supported.
-- **Bad files:** a crafted file must not crash the program. Use the caps and a `try/catch` around the loader. File URIs are rejected.
-- **Licence:** models are local only (`content/models/` is ignored by git) until their licence is checked.
+- **Unsupported:** Draco and meshopt compression, and file URIs.
+- **Bad files:** a crafted file must not crash the program. Use the caps and a `try/catch` around the loader.
+- **Licence:** models stay local (`content/models/` is ignored by git) until their licence is checked.
 
-**Skinning:** CPU skinning with a parent-first joint order and the root's non-joint ancestors. There is no allocation per frame (a phase 16 review finding).
+**Skinning:** CPU skinning in parent-first order, including the root's ancestors, with no allocation per frame.
 
 **Drawing:** on top of the finished frame, after the preset is rendered (and after the calm-hold frame), before the UI.
-- **Why on top:** drawn inside the preset image, the figure got smeared and hidden by kaleidoscope presets.
-- **Depth:** its own D16 depth surface at back-buffer size.
+- **Depth:** its own D16 depth surface.
 - **Passes:**
   1. depth pre-pass;
-  2. body pass, which darkens the frame behind the figure by 0.85 × glow (ZERO / INVSRCALPHA blending);
-  3. neon pass, additive, colour × (0.15 + 1.2·rim²).
-- **Colour:** the preset's wave colour at full brightness (cyan when it is dark), smoothed over 0.25 s. Its hue turns with the bass, smoothed over 1.5 s so it does not flicker on beats.
+  2. body pass, which darkens the frame behind the figure by 0.85 × glow (ZERO / INVSRCALPHA);
+  3. neon pass, additive: colour × (0.15 + 1.2·rim²).
+- **Colour:** the preset's wave colour at full brightness (cyan when it is dark), smoothed over 0.25 s. The hue turns with the bass, smoothed over 1.5 s.
 - **Placement:** about 65 % of the image height, centred, with the feet at 12 % above the bottom edge.
+- **Fade-in:** glow fades in over 0.5 s.
 
 **Facing:**
-- **Front:** the figure faces front, with a ±17.5° sway over 10 s.
+- **Front:** a ±17.5° sway over 10 s.
 - **Turn:** one eased 5 s full turn every 75 s, which keeps it facing away less than 10 % of the time.
-- **Clock:** this runs on the animation clock, so the calm-motion Speed setting applies.
+- **Clock:** the animation clock, so the calm-motion Speed setting applies.
 
-**Shaking:** no part of the pose or the placement may follow the raw bass. Phase 16's user test found the figure shook with the bass.
+**Shaking:** no pose or placement value may follow the raw bass. Phase 16's figure shook with the bass.
 
 **Zero cost when off:**
 - the model and content load lazily on the first turn-on;
-- after a load failure the figure stays off until it is toggled again.
+- after a failure the figure stays off until it is toggled again.
 
-## 12. Controls and display
+## 17. Controls and display
 
 **Keys:**
 
@@ -386,39 +882,43 @@ code/tests/dance/               unit, integration, golden tests; fixtures/{rigs,
 |---|---|
 | Ctrl+5 | The figure for this preset: follow the global setting, then on, then off. Saved as `nFigure` in the preset |
 | Ctrl+Shift+5 | Global on or off (`bFigure` in `milk2.ini`) |
-| Ctrl+6 | Locks a style: Auto, then each style in content order, then back to Auto (this session only) |
+| Ctrl+6 | Locks a style: Auto, then each `dance` style in content order, then Auto (this session only) |
 
 **Menu:** View → Figure has these items:
 - the figure items (the same choices as the keys);
 - Style (radio items);
-- Activity (Low 0.35, Medium 0.65, High 0.9; saved in `milk2.ini`);
+- Activity: Low, Medium, High, from the tuning profile, saved in `milk2.ini`;
 - Reload dance content (M6).
 
-**The keys do nothing** while a text prompt, list, menu or K/Y prompt is open, as for the calm keys on main.
+**The keys do nothing** while a text prompt, list, menu or K/Y prompt is open.
 
 **No model:** the toast `Figure: no model`, and the menu items are greyed.
 
-**Info card:** while the figure is on, the F4/F5/F6 card shows `Figure: House · basic-eight · 124 BPM`. It adds `(locked)` when the style is locked, and `free` when the timing is in free-run.
+**Info card:** while the figure is on, `Figure: House · basic-eight · 124 BPM`.
+- `(locked)` is added when the style is locked;
+- `free` is added in free-run;
+- in a state, the state's name replaces the style, for example `Figure: Silence`.
 
-## 13. Performance and robustness
+## 18. Performance
 
-- **Time budget:** `Update` takes at most 2 ms per frame for a 67-joint humanoid on the user's PC. It is measured by a benchmark test that reports p50 and p95. Skinning and drawing are measured separately.
-- **No work per frame** for JSON, files or allocations. Curves are prepared at load.
-- **Failure isolation:**
-  - a failure in the engine or the figure turns the figure off with one toast;
-  - the visualizer keeps running;
-  - NaN or Inf inputs never reach the pose (guards at every input).
+**Budget:**
+- **`Update`:** at most 2 ms per frame for a 67-joint humanoid on the user's PC.
+- **Measurement:** the benchmark test reports p50 and p95. Skinning and drawing are measured separately.
+
+**Constraints:**
+- **Per frame:** no JSON, files, allocations or exceptions. Curves are prepared at load.
+- **Failure isolation:** a failure turns the figure off with one toast, and the visualizer keeps running.
 - **Debug builds:** no static-initialisation-order dependencies (a phase 16 crash in the Debug build).
 
-## 14. Library: 20 motions, 5 styles (v2 sections 6 and 7)
+## 19. Library: 20 motions, 5 styles
 
-**Styles** (default bands; they are not genre classifiers):
-- **House:** 115–130 BPM, straight 4/4.
-- **Deep House:** 110–125 BPM, restrained.
-- **Hip-Hop:** 70–110 BPM, half-time friendly.
-- **Chillout:** 60–100 BPM, longer phrasing.
-- **Trance:** 125–145 BPM, driving.
-- **`core`:** plus a `core` style for the idle, warm-up and peak states.
+**Styles** (default bands; not genre classifiers):
+- **House:** 115–130 BPM.
+- **Deep House:** 110–125 BPM.
+- **Hip-Hop:** 70–110 BPM, half time.
+- **Chillout:** 60–100 BPM.
+- **Trance:** 125–145 BPM.
+- **`core`:** plus `core` for the states.
 
 **Motions:**
 
@@ -430,97 +930,143 @@ code/tests/dance/               unit, integration, golden tests; fixtures/{rigs,
 | Chillout | `chillout.slow-wave` |
 | Trance | `trance.pulse-bounce`, `trance.reach` |
 
-**Content rules:**
-- **Every motion has:**
-  - at least one valid track;
-  - an explicit duration;
-  - required and optional joints;
-  - an intensity range;
-  - a fallback.
-- **Stepping moves** (step-touch, two-step, shuffle, groove-step) are in-place approximations with small foot travel, because there is no IK.
-- **Clip motions:** the current Meshy model's clips are wrapped as clip motions and used by the styles where they fit: `Hip_Hop_Dance`, `Joyful_Dance_with_Hand_Sway`, `Boom_Dance` (peak), `Walking` (warm-up), `Idle_02` (silence/neutral) and `Running`.
-- **The dog:** the `dog-head` fixture character (Neck and Head only) must run `core.head-nod`.
+**Clip motions** wrap the current model's clips. These are existing clips; nothing is captured or generated:
+
+| Clip | Use |
+|---|---|
+| `Hip_Hop_Dance` | Hip-hop |
+| `Joyful_Dance_with_Hand_Sway` | House |
+| `Boom_Dance` | Peak |
+| `Walking` | Warm-up |
+| `Idle_02` | Idle and neutral |
+| `Running` | Trance, optional |
+
+**Stepping moves** (step-touch, two-step, shuffle, groove-step) stay in place: each foot moves at most 0.08 h from neutral, with no foot locking (section 20, test V1).
 
 **Delivery:**
-- **M3a:** 8 motions and 3 styles (House, Hip-Hop, Chillout, plus `core`). The user reviews the look.
-- **M3b:** the remaining 12 motions and Deep House and Trance.
+- **M3a:** 8 motions and House, Hip-Hop and Chillout, plus `core`. The user reviews the look.
+- **M3b:** the remaining 12 motions, Deep House and Trance.
 
-## 15. Tests and definition of done
+## 20. Acceptance tests
 
-All core tests run in `code/tests/` without a window or D3D (`.\build.ps1 -Test` prints `0 failed`).
+All core tests run with `.\build.ps1 -Test` (it must print `0 failed`), without a window or D3D. Golden files are stored in `code/tests/dance/fixtures/snapshots/`.
 
-| Test | Pass condition |
-|---|---|
-| Content validation | All shipped content is valid; each file in `fixtures/content-bad/` fails with the expected file + JSON pointer |
-| Schema files | `docs/dance/schemas/*.json` agree with the validator: each shipped file passes both, and the test lists the fields the validator knows |
-| Partial rig | The head-only dog runs `core.head-nod` and never writes an absent joint; a rig with no eligible motion gets the neutral pose, no exception |
-| Mixamo mapping | The 67-joint Meshy/Mixamo joint list maps all 19 canonical joints, and `Spine1` is unmapped |
-| Axes | A knee bend moves the knee forward on a rig whose leg joints have rotated local axes, and on a rig with an Armature scale of 0.01 |
-| Timing | At a steady synthetic tempo, phrase boundaries fall within 20 ms of the beat after the lock |
-| Tempo change | Pose and phase change continuously when the BPM steps 100 → 128 |
-| Onset jitter | Jumps in `beatPhase` never move a joint more than the velocity limit allows |
-| Determinism | The same seed, recorded snapshots and content give byte-identical pose snapshots (golden files) |
-| Layer rules | Override priority, the additive clamps and the region conflict rule behave as in section 8 |
-| Fallback | An empty pool goes to the fallback style, then the fallback motion, then the neutral pose |
-| Mid-fade change | A retarget in the middle of a fade keeps the visible mix (no jump) |
-| Robustness | NaN/Inf/zero inputs, a crafted GLB and a 1 MB+ JSON file do not crash the program |
-| Performance | The benchmark reports `Update` p50/p95 under 2 ms |
-| Manual (user) | The look: front-facing, calm, flowing, on the beat, no shaking with the bass; fps unchanged |
-
-## 16. Milestones (each ends with a review; M3a and M5 end with a test by the user)
-
-| Milestone | What it delivers | Gate |
+| ID | Rule | Test and pass condition |
 |---|---|---|
-| M0 Foundation | Folders; vendored cgltf and nlohmann/json with licences; `seeded_random`; test project wiring; `docs/dance/architecture.md` | Builds; empty tests green |
-| M1 Rig + content | Canonical rig, descriptors (Mixamo, generic, dog fixture), mapping, compatibility; content loader, validator, diagnostics, schemas, `index.json` | Human and dog fixtures; bad-content fixtures |
-| M2 Timing | Beat tracker, musical clock, timing policy, states (silence, warm-up, peak) | Timing, tempo-change and jitter tests |
-| M3a Motion | Track evaluation, clip motions, blending, limits, velocity limit, smoothing; 8 motions, 3 styles | Golden poses; **user review of the look** in a minimal debug build |
-| M4 Choreography | Phrase state machine, planner, repeat rules, auto style, activity | Seeded replay, fallback tests |
-| M5 Integration | Figure layer (model, skinning, renderer, facing), keys, menu, card, settings, docs in CHANGES.md | **User's manual test** |
-| M3b Library | The remaining 12 motions and 2 styles | Content tests; user review |
-| M6 Hardening | Reload command, negative tests, benchmark report, `docs/dance/content-authoring.md` | Acceptance matrix signed off by the user |
+| C1 | 4.1–4.8 | Every shipped content file and the examples in 4.9 load with 0 errors |
+| C2 | 4, 13.5 | One fixture per error code in `content-bad/`: each yields exactly that code, file and JSON pointer |
+| C3 | 4.2 | Index completeness: an unlisted or duplicated file gives `INDEX_MISMATCH` |
+| C4 | 4.1 | A schema file agrees with the validator for every shipped file, and a field the validator knows but the schema lacks fails the test |
+| R1 | 5.2 | The 67-joint Meshy/Mixamo joint list maps all 19 joints, `Spine1` is unmapped, and the built-in descriptor is chosen |
+| R2 | 5.2 | `<model>.dance.json` beats `match.file`, which beats `match.jointPrefix`, which beats Mixamo, which beats generic |
+| R3 | 5.3 | The dog fixture maps Neck and Head; `core.head-nod` is usable and `core.knee-bounce` is `MISSING_JOINT` |
+| R4 | 5.3 | A rig with no mapped joints and no clips gives `RIG_UNSUPPORTED` |
+| P1–P9 | 6.5 | The numerical cases, within 1e-4 |
+| L1 | 7.2 | Two primaries on one region, two accents at once, and a primary gap each give `LAYER_CONFLICT`. An accent on a region with no primary is valid and moves from neutral |
+| L2 | 7.4 | Accent clamp: a 40° accent at weight 0.5 gives 15° (P7); `accentMaxH` clamps the Hips accent |
+| L3 | 7.5 | A 180° step target at 60 fps moves at most 12° in one frame (720°/s) |
+| L4 | 7.3 | Determinism of region order: shuffling the layer order in the file gives identical poses |
+| K1 | 9.1 | Missing clip: `MISSING_CLIP`, the motion is unusable, its phrase as primary is unusable, and as accent the layer is dropped |
+| K2 | 9.2 | At bpmS 100 and `clipBpm` 95 the rate is 1.0526; at 160 it is 1.25 (clamped); the rate changes ≤ 0.5/s |
+| K3 | 9.2 | A clip writes no joint outside its regions |
+| K4 | 9.3 | `inPlace` keeps the Hips X/Z at neutral for `Walking`; Y varies |
+| T1 | 8.1 | At steady 120 BPM with a synthetic onset track, run boundaries fall within 20 ms of a beat after 5 s |
+| T2 | 8.1, 13.3 | A BPM step 100 → 128: `beatPosition` stays monotonic, no boundary moves in counts, and no joint exceeds the speed limit |
+| T3 | 8.1 | `beatPhase` reset at random points: the per-frame change of `beatPosition` stays ≤ (bpmS/60)·dt + 0.04 |
+| T4 | 8.3 | With `repeat {2,4}`, activity 0 gives 4 plays and activity 1 gives 2 |
+| T5 | 8.4 | A run whose last boundary comes before `minRunSec` plays one more phrase |
+| T6 | 8.5 | Crossfade seconds = `crossfadeCounts`·60/bpmS clamped to 1.2–3.0; the weight is smoothstep |
+| T7 | 8.5 | A retarget in the middle of a fade: the visible pose is unchanged on that frame (≤ 1e-5) |
+| T8 | 11 | A 2× tempo jump is ignored for < 4 s and accepted after 4 s |
+| PL1 | 10.2 | The formulas: given fixed inputs, the scores equal hand-computed values (1e-6) |
+| PL2 | 10.2 | Determinism: the same seed, snapshot sequence and content give byte-identical pose snapshots over 120 s (golden); a different seed gives a different phrase sequence |
+| PL3 | 10.2 | Novelty: over 50 runs with 3 equal phrases, no phrase plays three runs in a row |
+| PL4 | 10.3 | Hysteresis: a style whose score is 1.2× the current one does not switch; 1.3× switches at the next run end after 16 counts |
+| S1 | 12 | Silence from each state → `Silence` at once with `stateFadeSec`; leaving it gives `WarmUp` |
+| S2 | 12 | A drop in `Normal` → `Peak` for 6 s; drops in `WarmUp`, `Peak` or `Silence` are ignored |
+| S3 | 12 | Warm-up extends while energy < 0.35, at most 20 s |
+| S4 | 8.2 | Confidence 0.3 for 4 s → `free-run`; 0.65 for 2 s → back; the card text says `free` |
+| S5 | 12 | A style lock does not block `Silence` |
+| E1 | 13.1 | Every invalid input of the table gives finite poses and no exception; `dt` 1.0 behaves like 0.25 |
+| E2 | 13.2 | An empty pool falls back to the style chain, then the character's safe motion, then neutral with `NO_ELIGIBLE_CONTENT`, with no exception |
+| E3 | 13.5 | A reload with an error keeps the old content; a valid reload swaps at the run end; a removed locked style goes back to Auto |
+| E4 | 16 | A crafted GLB (huge counts, bad accessors) and a JSON over 1 MB are rejected without a crash |
+| V1 | 19 | Stepping without foot locking, measured on the human fixture: each foot's horizontal distance from neutral ≤ 0.08 h; while a foot is low (y within 0.01 h of its cycle minimum) its horizontal speed ≤ 0.15 h/s |
+| V2 | Manual | Stepping without foot locking, viewed from the front at 100–130 BPM: no visible "ice skating"; the feet look planted or lightly tapping. The user signs off |
+| V3 | Manual | The look: front-facing, calm, flowing, on the beat, one main move at a time, no shaking with the bass; fps (F5) unchanged |
+| B1 | 18 | Benchmark: `Update` p50 and p95 reported, p95 < 2 ms |
 
-**Working rules:**
-- each milestone gets its own plan and goes milestone by milestone;
-- tests come before content;
-- illustrative JSON is never treated as finished content;
-- every change carries focused tests and updated docs;
-- an unavailable capability stops the work and is asked about, never invented.
+## 21. Milestones
 
-## 17. Relation to phase 16
+Each milestone gets its own plan and review. A milestone starts only after the previous one's tests pass.
 
-**Phase 16 status:** `suri/phase-16` stays as a reference and is not merged. Its plan for procedural dances (`2026-11-07-phase-16-procedural-dances.md`) is replaced by this specification.
+| Milestone | Delivers | Gate |
+|---|---|---|
+| M0 Foundation | Folders; vendored cgltf and nlohmann/json with licences; `seeded_random`, `quat`; test wiring; `docs/dance/architecture.md` | Builds; P4–P6 and the PRNG tests green |
+| M1 Rig + content | Section 4 (validator, registry, schemas, examples), section 5, section 6 (P1–P3, P7–P9) | C1–C4, R1–R4, P1–P9 |
+| M2 Timing | Section 11, section 8.1–8.2, states (section 12) | T1–T3, T8, S1–S5, E1 (timing part) |
+| M3a Motion | Sections 6.6–7 and 9; 8 motions and 3 styles | L1–L4, K1–K4, V1; user review of the look (debug build) |
+| M4 Choreography | Sections 8.3–8.5, 10 and 13.2 | T4–T7, PL1–PL4, E2 |
+| M5 Integration | Figure layer (16), controls (17), CHANGES.md | E4; user's manual test V2, V3 |
+| M3b Library | The remaining 12 motions and 2 styles | C1, V1; user review |
+| M6 Hardening | Reload (13.5), negative tests, benchmark, `docs/dance/content-authoring.md` | E3, B1; acceptance signed off |
 
-**What carries over from phase 16:** phase 17 is written from scratch in the structure above. Phase 16 code may be read and its proven parts re-implemented:
+## 22. Relation to phase 16
+
+**Phase 16 status:** `suri/phase-16` stays as a reference and is not merged or deleted. Its plan for procedural dances is replaced by this specification.
+
+**What carries over from phase 16:** phase 17 is written from scratch in the structure above. Phase 16 code may be read and its proven parts re-implemented, with their tests:
 - the GLB loader and its caps;
 - skinning;
 - the beat tracker;
-- the renderer's passes;
+- the renderer;
 - facing.
 
-When a part is re-implemented, its phase 16 tests come with it.
-
-**Tuning values from the user's tests:**
+**Tuning values from the user's tests** (the starting points):
 
 | Value | Setting |
 |---|---|
 | Minimum hold | 8 s |
-| Fades | 1.2–2 s, smoothstep |
+| Fades | 1.2–3 s, smoothstep |
 | Tempo low-pass | 2 s |
-| Clip rate | 0.8–1.25, changed by at most 0.5/s |
+| Clip rate | 0.8–1.25, ≤ 0.5/s |
 | Pose low-pass | 0.12 s |
 | Body opacity | 0.85 |
 | Hue smoothing | 1.5 s |
-| Facing | Front ±17.5° over 10 s, a full turn every 75 s |
+| Facing | ±17.5° over 10 s, a full turn every 75 s |
 
-These are the starting points, and the user's feedback stands:
-- no shaking with the bass;
-- facing front;
-- soft transitions;
-- calm and flowing rather than frantic.
+## 23. Decisions that need the user
 
-## 18. Open items (need the user)
+1. **Disjoint primaries.** Section 7.2 rule 1 lets two primary moves run at the same time on different body regions, for example a knee bounce on the legs while the right arm waves. The alternative is **one primary motion per phrase at any moment**, which is stricter and calmer, but makes combinations impossible. The shipped phrases will use one primary either way; the question is only what the format allows.
+2. **Style lock and the states.** Section 12: the style lock still lets Silence, Warm-up and Peak take over. The alternative is that a lock freezes everything except Silence.
+3. **Clips are tempo-matched, not beat-locked.** Section 9.2: their internal beats may drift against the music. Beat-locking would need beat markers added by hand to each clip (a new `beatOffsetSec` field).
+4. **The model licence** (Meshy/Mixamo), before anything model-related is committed or packaged.
+5. **Whether `-Package` ships `content/dance/`.** Assumed yes: it is our own content and holds no model files.
 
-1. **Licence of the Meshy/Mixamo model and clips** before anything model-related is committed or packaged.
-2. **Style list in the menu:** a fixed Ctrl+6 order (content order) is assumed.
-3. **Whether `-Package` ships `content/dance/`:** assumed yes. It is our own content and holds no model files.
+---
+
+## Appendix A: Amendments in v3.1
+
+| # | Amendment | Where |
+|---|---|---|
+| 1 | Content contracts: full data dictionary, types, defaults, ranges, references, valid examples | Section 4 (4.1–4.9) |
+| 2 | Layering: one primary per region, at most one accent, deterministic resolution | Section 7 |
+| 3 | Clips: binding, sampling, timing, missing clips, compatibility, fallback; separate kind | Sections 4.5 and 9 |
+| 4 | Pose maths: spaces, quaternion order, parent-child evaluation, scale, numerical cases | Section 6 (6.5 P1–P9) |
+| 5 | Timing terms: cycle, span, phrase, run, minimum hold, crossfade | Sections 8.3–8.5 |
+| 6 | Planner formulas and style hysteresis | Section 10 |
+| 7 | States: precedence, transitions, interruption, low confidence | Sections 8.2 and 12 |
+| 8 | Robustness: missing clips, incompatible rigs, invalid timing, tempo changes, reload | Section 13 |
+| 9 | Terminology: existing capture clips supported; recording or generating is out of scope | Sections 1 and 19 |
+| 10 | Measurable tests for every rule, including stepping without foot locking | Section 20 (V1, V2) |
+
+**Other changes since v3.0:**
+- "preset" was renamed to "tuning profile";
+- the tuning profile holds every tunable value;
+- `translationH` is limited to Hips;
+- Euler order and signs are pinned;
+- the frozen-pose rule handles retargets in the middle of a fade;
+- clips lose phase 16's 0.75 speed factor;
+- run length depends on activity;
+- an octave guard was added for the tempo;
+- M0 now includes `quat`.
