@@ -3,6 +3,7 @@
 // Phase 17 M1: descriptor choice (spec 5.2) and character binding with a compatibility report (5.3, 6.4, 9.1).
 
 #include "dance/bind.h"
+#include "dance/motion.h"
 
 #include <algorithm>
 #include <cctype>
@@ -222,10 +223,14 @@ CompatibilityReport BindCharacter(const RigModel& rig, const Character& desc, co
         }
     }
 
-    // neutral pose: rest + neutral.offsets (a neutral clip is only recorded in M1)
+    // neutral pose: rest -> neutral clip sample (when the rig has that clip) -> neutral.offsets + correction (6.1, 5.2)
     bc.neutral = RestPose(rig);
     bc.neutralClip = desc.neutralClip;
     bc.neutralTime = desc.neutralTime;
+    if (!desc.neutralClip.empty()) {
+        const int nci = FindClipByName(rig, desc.neutralClip);   // a missing clip is skipped: only some rigs have it
+        if (nci >= 0) SampleClip(rig, nci, (double)desc.neutralTime, &bc.neutral);
+    }
     {
         std::vector<Quat> delta(n, QuatIdentity());
         for (int i = 0; i < (int)Joint::Count; i++) {

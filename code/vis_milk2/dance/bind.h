@@ -42,8 +42,7 @@ struct BoundCharacter {
                                                     // per-frame ApplyCharacterDeltas calls from `neutral` pass correction = nullptr
     std::vector<bool> hasLimits;
     std::vector<LimitsDeg> limits;                  // per model joint
-    Pose neutral;                                   // rest + correction + neutral.offsets (M1); correction is applied here ONCE;
-                                                    // the neutral clip is applied in M3a
+    Pose neutral;                                   // rest -> neutral clip sample -> neutral.offsets + correction; correction is applied here ONCE
     std::string neutralClip;
     float neutralTime;
     std::vector<int> motionClip;                    // per registry motion: model clip index, or -1
