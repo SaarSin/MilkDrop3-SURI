@@ -270,3 +270,142 @@ TEST(TestContent_KnownFieldsTuning)
     CHECK(lock);
     CHECK(ver);
 }
+
+// ---- Task 3: styles and characters ----------------------------------------------------------------
+
+namespace {
+
+const char* kHouse =
+    "{ \"schemaVersion\": \"3.1.0\", \"id\": \"house.style\", \"name\": \"House\","
+    "  \"bpmRange\": { \"min\": 115, \"max\": 130 }, \"countRates\": [1, 0.5],"
+    "  \"energy\": { \"target\": 0.6, \"width\": 0.5 }, \"minConfidence\": 0.5,"
+    "  \"phrasePool\": [ { \"phrase\": \"house.basic-eight\", \"weight\": 4 } ] }";
+
+// Style with one field replaced (key -> raw JSON text), for the range tests.
+std::string StyleWith(const std::string& key, const std::string& raw)
+{
+    nlohmann::json j = J(kHouse);
+    j[key] = J(raw);
+    return j.dump();
+}
+
+int StyleCount(const std::string& text, const char* code, const char* pointer)
+{
+    Style s; Diagnostics d;
+    ParseStyle(J(text), "s.json", &s, &d);
+    return Count(d, code, pointer);
+}
+
+const char* kDog =
+    "{ \"schemaVersion\": \"3.1.0\", \"id\": \"char.dog-head\","
+    "  \"match\": { \"file\": \"dog.glb\" },"
+    "  \"joints\": {"
+    "    \"Neck\": { \"bone\": \"dog_neck_01\", \"limitsDeg\": { \"x\": [-20, 20], \"y\": [-30, 30], \"z\": [-10, 10] } },"
+    "    \"Head\": { \"bone\": \"dog_head\",    \"limitsDeg\": { \"x\": [-18, 18], \"y\": [-25, 25], \"z\": [-12, 12] } } },"
+    "  \"capabilities\": [\"head-isolation\"], \"fallback\": [\"core.head-nod\"] }";
+
+int CharCount(const nlohmann::json& j, const char* code, const char* pointer)
+{
+    Character c; Diagnostics d;
+    ParseCharacter(j, "c.json", &c, &d);
+    return Count(d, code, pointer);
+}
+
+}  // namespace
+
+TEST(TestContent_StyleExample)
+{
+    Style s; Diagnostics d;
+    CHECK(ParseStyle(J(kHouse), "styles/house.json", &s, &d));
+    CHECK(!d.HasErrors());
+    CHECK(s.id == "house.style" && s.name == "House" && s.role == "dance");
+    CHECK(s.bpmMin == 115 && s.bpmMax == 130);
+    CHECK(s.countRates.size() == 2 && s.countRates[1] == 0.5f);
+    CHECK(s.phrasePool.size() == 1 && s.phrasePool[0].weight == 4);
+
+    // defaults
+    nlohmann::json j = J(kHouse);
+    j.erase("countRates"); j.erase("energy"); j.erase("minConfidence");
+    Style t; Diagnostics d2;
+    CHECK(ParseStyle(j, "s.json", &t, &d2));
+    CHECK(t.countRates.size() == 1 && t.countRates[0] == 1.0f);
+    CHECK(t.role == "dance" && t.energyTarget == 0.5f && t.energyWidth == 1.0f && t.minConfidence == 0);
+}
+
+TEST(TestContent_StyleRanges)
+{
+    CHECK(StyleCount(StyleWith("bpmRange", "{\"min\":130,\"max\":120}"), "OUT_OF_RANGE", "/bpmRange") == 1);
+    CHECK(StyleCount(StyleWith("countRates", "[1,3]"), "OUT_OF_RANGE", "/countRates/1") == 1);
+    CHECK(StyleCount(StyleWith("countRates", "[1,1]"), "OUT_OF_RANGE", "/countRates/1") == 1);
+    CHECK(StyleCount(StyleWith("phrasePool", "[{\"phrase\":\"house.a\",\"weight\":0}]"), "OUT_OF_RANGE", "/phrasePool/0/weight") == 1);
+    CHECK(StyleCount(StyleWith("phrasePool", "[]"), "OUT_OF_RANGE", "/phrasePool") == 1);
+    CHECK(StyleCount(StyleWith("role", "\"x\""), "OUT_OF_RANGE", "/role") == 1);
+    CHECK(StyleCount(StyleWith("extra", "1"), "UNKNOWN_FIELD", "/extra") == 1);
+}
+
+TEST(TestContent_IdPattern)
+{
+    CHECK(IsValidId("core.knee-bounce"));
+    CHECK(IsValidId("house.style"));
+    CHECK(!IsValidId("house"));
+    CHECK(!IsValidId("House.Style"));
+    CHECK(!IsValidId("a..b"));
+    CHECK(!IsValidId("a-.b"));
+    CHECK(!IsValidId(std::string(65, 'a')));
+    const char* bad[] = { "House.Style", "house", "\xD7\xA9\xD7\x9C\xD7\x95\xD7\x9D.\xD7\xA2\xD7\x95\xD7\x9C\xD7\x9D" };
+    for (const char* id : bad) {
+        nlohmann::json j = J(kHouse);
+        j["id"] = id;
+        CHECK(StyleCount(j.dump(), "OUT_OF_RANGE", "/id") == 1);
+    }
+    nlohmann::json j = J(kHouse);
+    j["id"] = "a." + std::string(63, 'b');   // 65 characters
+    CHECK(StyleCount(j.dump(), "OUT_OF_RANGE", "/id") == 1);
+}
+
+TEST(TestContent_CharacterExample)
+{
+    Character c; Diagnostics d;
+    CHECK(ParseCharacter(J(kDog), "characters/dog-head.json", &c, &d));
+    CHECK(!d.HasErrors());
+    CHECK(c.id == "char.dog-head" && c.matchFile == "dog.glb");
+    for (int i = 0; i < (int)Joint::Count; i++)
+        CHECK(c.hasJoint[i] == (i == (int)Joint::Neck || i == (int)Joint::Head));
+    const JointEntry& n = c.joints[(int)Joint::Neck];
+    CHECK(n.bone == "dog_neck_01" && n.hasLimits);
+    CHECK(n.limits.lo[0] == -20 && n.limits.hi[0] == 20 && n.limits.hi[1] == 30);
+    CHECK(n.rotationCorrection.w == 1.0f);
+    CHECK(c.capabilities.size() == 1 && c.fallback.size() == 1 && c.neutralTime == 0);
+}
+
+TEST(TestContent_CharacterRanges)
+{
+    nlohmann::json j = J(kDog);
+    j["joints"]["Tail"] = J("{\"bone\":\"t\"}");
+    CHECK(CharCount(j, "OUT_OF_RANGE", "/joints/Tail") == 1);
+
+    j = J(kDog);
+    j["joints"]["Neck"]["limitsDeg"]["x"] = J("[5,10]");
+    CHECK(CharCount(j, "OUT_OF_RANGE", "/joints/Neck/limitsDeg/x") == 1);
+
+    j = J(kDog);
+    j["joints"]["Neck"]["rotationCorrection"] = J("[0,0,0,2]");
+    CHECK(CharCount(j, "OUT_OF_RANGE", "/joints/Neck/rotationCorrection") == 1);
+
+    j = J(kDog);
+    j["joints"] = J("{}");
+    CHECK(CharCount(j, "OUT_OF_RANGE", "/joints") == 1);
+
+    j = J(kDog);
+    j["neutral"] = J("{\"clip\":\"idle\",\"time\":-1}");
+    CHECK(CharCount(j, "OUT_OF_RANGE", "/neutral/time") == 1);
+
+    j = J(kDog);
+    j["neutral"] = J("{\"offsets\":{\"Head\":[1,2,3]}}");
+    Character c; Diagnostics d;
+    CHECK(ParseCharacter(j, "c.json", &c, &d) && c.hasNeutralOffset[(int)Joint::Head] && c.neutralOffsetDeg[(int)Joint::Head].z == 3);
+
+    j = J(kDog);
+    j["joints"]["Neck"].erase("bone");
+    CHECK(CharCount(j, "MISSING_FIELD", "/joints/Neck/bone") == 1);
+}

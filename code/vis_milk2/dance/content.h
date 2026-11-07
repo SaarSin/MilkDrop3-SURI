@@ -5,6 +5,9 @@
 // json_fwd.hpp is not part of the single-header vendored nlohmann, so this header includes <nlohmann/json.hpp>.
 #pragma once
 
+#include "dance/pose.h"
+#include "dance/quat.h"
+#include "dance/rig.h"
 #include <nlohmann/json.hpp>
 #include <filesystem>
 #include <string>
@@ -74,5 +77,33 @@ bool ParseTuning(const nlohmann::json& j, const std::string& file, Tuning* out, 
 // Every *.json under root except index.json listed exactly once; INDEX_MISMATCH per offending path.
 void CheckIndexComplete(const std::filesystem::path& root, const ContentIndex& idx, Diagnostics* d);
 bool CheckSchemaVersion(const nlohmann::json& j, const std::string& file, Diagnostics* d);   // 4.1 rules
+
+// ---- styles and characters (spec 4.3, 4.7) -------------------------------------------------------
+
+struct PoolEntry { std::string phrase; float weight; };
+struct Style {
+    std::string id, name, fallbackStyle, role;
+    float bpmMin = 0, bpmMax = 0;
+    std::vector<float> countRates;
+    float energyTarget = 0.5f, energyWidth = 1.0f, minConfidence = 0;
+    std::vector<PoolEntry> phrasePool;
+};
+struct JointEntry { std::string bone; bool hasLimits; LimitsDeg limits; Quat rotationCorrection; };
+struct Character {
+    std::string id, matchJointPrefix, matchFile;
+    bool hasJoint[(int)Joint::Count];
+    JointEntry joints[(int)Joint::Count];
+    std::string neutralClip;
+    float neutralTime;
+    bool hasNeutralOffset[(int)Joint::Count];
+    Vec3 neutralOffsetDeg[(int)Joint::Count];
+    std::vector<std::string> capabilities, fallback;
+    Character();
+};
+
+// Same contract as ParseIndex: walker first, then value checks; *out is always filled (defaults for bad values).
+bool ParseStyle(const nlohmann::json& j, const std::string& file, Style* out, Diagnostics* d);
+bool ParseCharacter(const nlohmann::json& j, const std::string& file, Character* out, Diagnostics* d);
+bool IsValidId(const std::string& id);   // 4.1 pattern, at most 64 characters
 
 }  // namespace dance

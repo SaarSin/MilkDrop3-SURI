@@ -109,6 +109,61 @@ std::vector<FieldSpec> BuildTuningFields()
     };
 }
 
+std::vector<FieldSpec> BuildStyleFields()
+{
+    return {
+        { "/schemaVersion", "string", true },
+        { "/id", "string", true },
+        { "/name", "string", true },
+        { "/bpmRange", "object", true },
+        { "/bpmRange/min", "number", true },
+        { "/bpmRange/max", "number", true },
+        { "/countRates", "array", false },
+        { "/countRates/*", "number", false },
+        { "/energy", "object", false },
+        { "/energy/target", "number", false },
+        { "/energy/width", "number", false },
+        { "/minConfidence", "number", false },
+        { "/phrasePool", "array", true },
+        { "/phrasePool/*", "object", false },
+        { "/phrasePool/*/phrase", "string", true },
+        { "/phrasePool/*/weight", "number", true },
+        { "/fallbackStyle", "string", false },
+        { "/role", "string", false },
+    };
+}
+
+std::vector<FieldSpec> BuildCharacterFields()
+{
+    return {
+        { "/schemaVersion", "string", true },
+        { "/id", "string", true },
+        { "/match", "object", false },
+        { "/match/jointPrefix", "string", false },
+        { "/match/file", "string", false },
+        { "/joints", "object", true },
+        { "/joints/*", "object", false },
+        { "/joints/*/bone", "string", true },
+        { "/joints/*/limitsDeg", "object", false },
+        { "/joints/*/limitsDeg/x", "array", false },
+        { "/joints/*/limitsDeg/y", "array", false },
+        { "/joints/*/limitsDeg/z", "array", false },
+        { "/joints/*/limitsDeg/*/*", "number", false },
+        { "/joints/*/rotationCorrection", "array", false },
+        { "/joints/*/rotationCorrection/*", "number", false },
+        { "/neutral", "object", false },
+        { "/neutral/clip", "string", false },
+        { "/neutral/time", "number", false },
+        { "/neutral/offsets", "object", false },
+        { "/neutral/offsets/*", "array", false },
+        { "/neutral/offsets/*/*", "number", false },
+        { "/capabilities", "array", false },
+        { "/capabilities/*", "string", false },
+        { "/fallback", "array", false },
+        { "/fallback/*", "string", false },
+    };
+}
+
 bool TypeMatches(const json& v, const char* type)
 {
     if (!strcmp(type, "string")) return v.is_string();
@@ -317,11 +372,15 @@ const std::vector<FieldSpec>& KnownFields(EntityKind k)
 {
     static const std::vector<FieldSpec> index = BuildIndexFields();
     static const std::vector<FieldSpec> tuning = BuildTuningFields();
+    static const std::vector<FieldSpec> style = BuildStyleFields();
+    static const std::vector<FieldSpec> character = BuildCharacterFields();
     static const std::vector<FieldSpec> none;
     switch (k) {
     case EntityKind::Index: return index;
     case EntityKind::Tuning: return tuning;
-    default: return none;   // Style / Motion / Phrase / Character: filled in by Tasks 3 and 4
+    case EntityKind::Style: return style;
+    case EntityKind::Character: return character;
+    default: return none;   // Motion / Phrase: filled in by Task 4
     }
 }
 
@@ -527,6 +586,280 @@ bool ParseTuning(const json& j, const std::string& file, Tuning* out, Diagnostic
     RangedNum(j, "accentMaxDeg", "/accentMaxDeg", 0, 45, &out->accentMaxDeg, file, d);
     RangedNum(j, "accentMaxH", "/accentMaxH", 0, 0.1, &out->accentMaxH, file, d);
     RangedNum(j, "latencyMs", "/latencyMs", -500, 500, &out->latencyMs, file, d);
+    return d->items.size() == before;
+}
+
+// ---- styles and characters ----------------------------------------------------------------------
+
+namespace {
+
+bool IsIdPart(const std::string& s)
+{
+    if (s.empty() || s.front() == '-' || s.back() == '-') return false;
+    for (size_t i = 0; i < s.size(); i++) {
+        char c = s[i];
+        if (c == '-') { if (s[i - 1] == '-') return false; }
+        else if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'))) return false;
+    }
+    return true;
+}
+
+bool IsValidTag(const std::string& s)
+{
+    if (s.empty() || s.size() > 32) return false;
+    for (char c : s)
+        if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-')) return false;
+    return true;
+}
+
+size_t Utf8Len(const std::string& s)
+{
+    size_t n = 0;
+    for (unsigned char c : s) if ((c & 0xC0) != 0x80) n++;
+    return n;
+}
+
+}  // namespace
+
+bool IsValidId(const std::string& id)
+{
+    if (id.empty() || id.size() > 64) return false;
+    size_t dot = id.find('.');
+    if (dot == std::string::npos || id.find('.', dot + 1) != std::string::npos) return false;
+    return IsIdPart(id.substr(0, dot)) && IsIdPart(id.substr(dot + 1));
+}
+
+namespace {
+
+// Reads a string member (if present and a string) and checks it is a valid id; OUT_OF_RANGE at ptr otherwise.
+bool IdMember(const json& o, const char* key, const std::string& ptr, std::string* dst, const std::string& file, Diagnostics* d)
+{
+    if (!o.is_object()) return false;
+    auto it = o.find(key);
+    if (it == o.end() || !it->is_string()) return false;
+    std::string s = it->get<std::string>();
+    if (!IsValidId(s)) {
+        d->Add("OUT_OF_RANGE", file, ptr, "\"" + s + "\" is not a valid id (namespace.slug, lowercase, at most 64 characters)");
+        return false;
+    }
+    *dst = s;
+    return true;
+}
+
+bool NumAt(const json& a, size_t i, double* v)
+{
+    if (i >= a.size() || !a[i].is_number()) return false;
+    *v = a[i].get<double>();
+    return std::isfinite(*v);
+}
+
+// The array at key if present, an array, and of exactly n entries (OUT_OF_RANGE otherwise).
+const json* FixedArray(const json& o, const char* key, const std::string& ptr, size_t n, const std::string& file, Diagnostics* d)
+{
+    if (!o.is_object()) return nullptr;
+    auto it = o.find(key);
+    if (it == o.end() || !it->is_array()) return nullptr;
+    if (it->size() != n) {
+        d->Add("OUT_OF_RANGE", file, ptr, "expected exactly " + std::to_string(n) + " entries");
+        return nullptr;
+    }
+    return &*it;
+}
+
+}  // namespace
+
+bool ParseStyle(const json& j, const std::string& file, Style* out, Diagnostics* d)
+{
+    size_t before = d->items.size();
+    *out = Style();
+    out->countRates.push_back(1.0f);
+    out->role = "dance";
+    ValidateFields(EntityKind::Style, j, file, d);
+    if (!j.is_object()) return d->items.size() == before;
+    if (j.contains("schemaVersion") && j["schemaVersion"].is_string()) CheckSchemaVersion(j, file, d);
+    IdMember(j, "id", "/id", &out->id, file, d);
+
+    if (j.contains("name") && j["name"].is_string()) {
+        std::string n = j["name"].get<std::string>();
+        size_t len = Utf8Len(n);
+        if (len < 1 || len > 32) d->Add("OUT_OF_RANGE", file, "/name", "name must be 1..32 characters");
+        else out->name = n;
+    }
+    if (const json* b = SubObj(j, "bpmRange")) {
+        double lo = 0, hi = 0;
+        bool okLo = IsNum(*b, "min", &lo), okHi = IsNum(*b, "max", &hi);
+        if (okLo && (lo < 40 || lo > 220)) { d->Add("OUT_OF_RANGE", file, "/bpmRange/min", "min must be 40..220"); okLo = false; }
+        if (okHi && (hi < 40 || hi > 220)) { d->Add("OUT_OF_RANGE", file, "/bpmRange/max", "max must be 40..220"); okHi = false; }
+        if (okLo && okHi) {
+            if (lo >= hi) d->Add("OUT_OF_RANGE", file, "/bpmRange", "min must be below max");
+            else { out->bpmMin = (float)lo; out->bpmMax = (float)hi; }
+        }
+    }
+    if (j.contains("countRates") && j["countRates"].is_array()) {
+        const json& a = j["countRates"];
+        std::vector<float> rates;
+        bool bad = false;
+        for (size_t i = 0; i < a.size(); i++) {
+            double v;
+            if (!NumAt(a, i, &v)) continue;
+            std::string p = "/countRates/" + std::to_string(i);
+            if (v != 0.5 && v != 1.0 && v != 2.0) { d->Add("OUT_OF_RANGE", file, p, "countRate must be 0.5, 1 or 2"); bad = true; continue; }
+            if (std::find(rates.begin(), rates.end(), (float)v) != rates.end()) { d->Add("OUT_OF_RANGE", file, p, "countRate is not unique"); bad = true; continue; }
+            rates.push_back((float)v);
+        }
+        if (!bad && !rates.empty()) out->countRates = rates;
+    }
+    if (const json* e = SubObj(j, "energy")) {
+        double t = out->energyTarget, w = out->energyWidth;
+        RangedNum(*e, "target", "/energy/target", 0, 1, &t, file, d);
+        RangedNum(*e, "width", "/energy/width", 0.05, 2, &w, file, d);
+        out->energyTarget = (float)t; out->energyWidth = (float)w;
+    }
+    {
+        double mc = 0;
+        RangedNum(j, "minConfidence", "/minConfidence", 0, 1, &mc, file, d);
+        out->minConfidence = (float)mc;
+    }
+    if (j.contains("phrasePool") && j["phrasePool"].is_array()) {
+        const json& a = j["phrasePool"];
+        if (a.size() < 1 || a.size() > 64) d->Add("OUT_OF_RANGE", file, "/phrasePool", "phrasePool must have 1..64 entries");
+        std::set<std::string> seen;
+        for (size_t i = 0; i < a.size(); i++) {
+            if (!a[i].is_object()) continue;
+            std::string base = "/phrasePool/" + std::to_string(i);
+            PoolEntry pe;
+            pe.weight = 1.0f;
+            bool okP = IdMember(a[i], "phrase", base + "/phrase", &pe.phrase, file, d);
+            if (okP && !seen.insert(pe.phrase).second) {
+                d->Add("OUT_OF_RANGE", file, base + "/phrase", "phrase \"" + pe.phrase + "\" appears twice in the pool");
+                okP = false;
+            }
+            double w = 0;
+            bool okW = IsNum(a[i], "weight", &w);
+            if (okW && (w < 0.01 || w > 100)) { d->Add("OUT_OF_RANGE", file, base + "/weight", "weight must be 0.01..100"); okW = false; }
+            if (okP && okW) { pe.weight = (float)w; out->phrasePool.push_back(pe); }
+        }
+    }
+    IdMember(j, "fallbackStyle", "/fallbackStyle", &out->fallbackStyle, file, d);
+    if (j.contains("role") && j["role"].is_string()) {
+        std::string r = j["role"].get<std::string>();
+        if (r != "dance" && r != "core") d->Add("OUT_OF_RANGE", file, "/role", "role must be \"dance\" or \"core\"");
+        else out->role = r;
+    }
+    return d->items.size() == before;
+}
+
+Character::Character()
+{
+    neutralTime = 0;
+    for (int i = 0; i < (int)Joint::Count; i++) {
+        hasJoint[i] = false;
+        joints[i].hasLimits = false;
+        for (int k = 0; k < 3; k++) { joints[i].limits.lo[k] = -180; joints[i].limits.hi[k] = 180; }
+        joints[i].rotationCorrection = QuatIdentity();
+        hasNeutralOffset[i] = false;
+        neutralOffsetDeg[i].x = neutralOffsetDeg[i].y = neutralOffsetDeg[i].z = 0;
+    }
+}
+
+bool ParseCharacter(const json& j, const std::string& file, Character* out, Diagnostics* d)
+{
+    size_t before = d->items.size();
+    *out = Character();
+    ValidateFields(EntityKind::Character, j, file, d);
+    if (!j.is_object()) return d->items.size() == before;
+    if (j.contains("schemaVersion") && j["schemaVersion"].is_string()) CheckSchemaVersion(j, file, d);
+    IdMember(j, "id", "/id", &out->id, file, d);
+
+    if (const json* m = SubObj(j, "match")) {
+        if (m->contains("jointPrefix") && (*m)["jointPrefix"].is_string()) out->matchJointPrefix = (*m)["jointPrefix"].get<std::string>();
+        if (m->contains("file") && (*m)["file"].is_string()) out->matchFile = (*m)["file"].get<std::string>();
+    }
+    if (const json* js = SubObj(j, "joints")) {
+        if (js->empty()) d->Add("OUT_OF_RANGE", file, "/joints", "joints needs at least one entry");
+        const char* axes[3] = { "x", "y", "z" };
+        for (auto it = js->begin(); it != js->end(); ++it) {
+            std::string base = "/joints/" + EscapeSeg(it.key());
+            Joint jt;
+            if (!JointFromName(it.key(), &jt)) { d->Add("OUT_OF_RANGE", file, base, "\"" + it.key() + "\" is not a canonical joint id"); continue; }
+            if (!it.value().is_object()) continue;
+            const json& e = it.value();
+            JointEntry je;
+            je.hasLimits = false;
+            for (int k = 0; k < 3; k++) { je.limits.lo[k] = -180; je.limits.hi[k] = 180; }
+            je.rotationCorrection = QuatIdentity();
+            if (e.contains("bone") && e["bone"].is_string()) je.bone = e["bone"].get<std::string>();
+            if (const json* l = SubObj(e, "limitsDeg")) {
+                for (int k = 0; k < 3; k++) {
+                    std::string p = base + "/limitsDeg/" + axes[k];
+                    const json* a = FixedArray(*l, axes[k], p, 2, file, d);
+                    double lo, hi;
+                    if (!a || !NumAt(*a, 0, &lo) || !NumAt(*a, 1, &hi)) continue;
+                    if (lo < -180 || lo > 0 || hi < 0 || hi > 180) {
+                        d->Add("OUT_OF_RANGE", file, p, "limits must satisfy -180 <= lo <= 0 <= hi <= 180");
+                        continue;
+                    }
+                    je.limits.lo[k] = (float)lo; je.limits.hi[k] = (float)hi; je.hasLimits = true;
+                }
+            }
+            {
+                std::string p = base + "/rotationCorrection";
+                const json* a = FixedArray(e, "rotationCorrection", p, 4, file, d);
+                double q[4];
+                if (a && NumAt(*a, 0, &q[0]) && NumAt(*a, 1, &q[1]) && NumAt(*a, 2, &q[2]) && NumAt(*a, 3, &q[3])) {
+                    double len = std::sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
+                    if (std::fabs(len - 1.0) > 1e-3) {
+                        d->Add("OUT_OF_RANGE", file, p, "rotationCorrection must be a unit quaternion");
+                    } else {
+                        je.rotationCorrection.x = (float)q[0]; je.rotationCorrection.y = (float)q[1];
+                        je.rotationCorrection.z = (float)q[2]; je.rotationCorrection.w = (float)q[3];
+                    }
+                }
+            }
+            out->hasJoint[(int)jt] = true;
+            out->joints[(int)jt] = je;
+        }
+    }
+    if (const json* n = SubObj(j, "neutral")) {
+        if (n->contains("clip") && (*n)["clip"].is_string()) out->neutralClip = (*n)["clip"].get<std::string>();
+        double t = 0;
+        RangedNum(*n, "time", "/neutral/time", 0, 1e9, &t, file, d);
+        out->neutralTime = (float)t;
+        if (const json* o = SubObj(*n, "offsets")) {
+            for (auto it = o->begin(); it != o->end(); ++it) {
+                std::string p = "/neutral/offsets/" + EscapeSeg(it.key());
+                Joint jt;
+                if (!JointFromName(it.key(), &jt)) { d->Add("OUT_OF_RANGE", file, p, "\"" + it.key() + "\" is not a canonical joint id"); continue; }
+                const json* a = FixedArray(*o, it.key().c_str(), p, 3, file, d);
+                double v[3];
+                if (a && NumAt(*a, 0, &v[0]) && NumAt(*a, 1, &v[1]) && NumAt(*a, 2, &v[2])) {
+                    out->hasNeutralOffset[(int)jt] = true;
+                    out->neutralOffsetDeg[(int)jt].x = (float)v[0];
+                    out->neutralOffsetDeg[(int)jt].y = (float)v[1];
+                    out->neutralOffsetDeg[(int)jt].z = (float)v[2];
+                }
+            }
+        }
+    }
+    if (j.contains("capabilities") && j["capabilities"].is_array()) {
+        const json& a = j["capabilities"];
+        if (a.size() > 16) d->Add("OUT_OF_RANGE", file, "/capabilities", "at most 16 tags");
+        for (size_t i = 0; i < a.size(); i++) {
+            if (!a[i].is_string()) continue;
+            std::string s = a[i].get<std::string>();
+            if (!IsValidTag(s)) d->Add("OUT_OF_RANGE", file, "/capabilities/" + std::to_string(i), "tag must match ^[a-z0-9-]{1,32}$");
+            else out->capabilities.push_back(s);
+        }
+    }
+    if (j.contains("fallback") && j["fallback"].is_array()) {
+        const json& a = j["fallback"];
+        for (size_t i = 0; i < a.size(); i++) {
+            if (!a[i].is_string()) continue;
+            std::string s = a[i].get<std::string>();
+            if (!IsValidId(s)) d->Add("OUT_OF_RANGE", file, "/fallback/" + std::to_string(i), "\"" + s + "\" is not a valid motion id");
+            else out->fallback.push_back(s);
+        }
+    }
     return d->items.size() == before;
 }
 
