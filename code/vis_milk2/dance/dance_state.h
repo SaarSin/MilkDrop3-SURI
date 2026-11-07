@@ -24,7 +24,10 @@ class DanceStateMachine {
 public:
     explicit DanceStateMachine(const Tuning& t = Tuning());
 
-    void Start();                                   // state WarmUp, timers reset
+    // State WarmUp, timers reset. The first Update after Start() chooses Silence (if the snapshot is
+    // silent; the tracker is silent for its first 1.5 s) or stays in WarmUp, without a fade: it reports
+    // changed only when the state differs from WarmUp, and then fadeSec = 0.
+    void Start();
     StateChange Update(const MusicSnapshot& m, float dtSec);
 
     DanceState State() const { return m_state; }
@@ -36,6 +39,7 @@ private:
     double     m_time;
     double     m_lastEnergy;
     bool       m_prevDrop;
+    bool       m_first;     // the next Update is the first one after Start()
 };
 
 }  // namespace dance

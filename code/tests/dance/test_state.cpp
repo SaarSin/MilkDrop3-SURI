@@ -40,7 +40,12 @@ TEST(TestState_SpecS1) {
             d.Update(S(false, true, 0.9f), DT);
             CHECK(d.State() == DanceState::Peak);
         }
-        if (k == 2) { d.Start(); CHECK(d.State() == DanceState::WarmUp); }
+        if (k == 2) {
+            d.Start();
+            CHECK(d.State() == DanceState::WarmUp);
+            d.Update(S(false, false, 0.9f), DT);   // the first frame after Start() never fades (m-1)
+            CHECK(d.State() == DanceState::WarmUp);
+        }
         DanceState before = d.State();
         StateChange c = d.Update(S(true, false, 0.f), DT);
         CHECK(d.State() == DanceState::Silence);
@@ -156,4 +161,32 @@ TEST(TestState_BadInputs) {
     d.Update(S(false, false, 0.2f), 0.f);
     d.Update(S(false, false, 0.2f), INFINITY);
     CHECK(d.TimeInState() == t);
+}
+
+// The tracker reports silent for its first 1.5 s, so the first frame after Start() may well be silent:
+// that frame picks Silence directly, without a WarmUp -> Silence fade (no double fade at start-up).
+TEST(TestState_StartSilentNoFade) {
+    DanceStateMachine d;
+    StateChange c = d.Update(S(true, false, 0.f), DT);
+    CHECK(d.State() == DanceState::Silence);
+    CHECK(c.changed && c.from == DanceState::WarmUp && c.to == DanceState::Silence);
+    CHECK(c.fadeSec == 0.f);
+    // music after that start-up silence fades as usual
+    c = d.Update(S(false, false, 0.5f), DT);
+    CHECK(c.changed && c.to == DanceState::WarmUp && c.fadeSec == 2.0f);
+
+    // the same after an explicit Start() from Normal
+    DanceStateMachine e;
+    ToNormal(e);
+    e.Start();
+    c = e.Update(S(true, false, 0.f), DT);
+    CHECK(c.changed && c.to == DanceState::Silence && c.fadeSec == 0.f);
+
+    // a first frame with music stays in WarmUp and reports no change
+    DanceStateMachine f;
+    c = f.Update(S(false, false, 0.9f), DT);
+    CHECK(!c.changed && c.fadeSec == 0.f && f.State() == DanceState::WarmUp);
+    // later silence fades normally
+    c = f.Update(S(true, false, 0.f), DT);
+    CHECK(c.changed && c.to == DanceState::Silence && c.fadeSec == 2.0f);
 }

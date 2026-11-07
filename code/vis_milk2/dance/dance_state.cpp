@@ -23,6 +23,7 @@ void DanceStateMachine::Start() {
     m_time = 0;
     m_lastEnergy = 1.0;
     m_prevDrop = false;
+    m_first = true;
 }
 
 StateChange DanceStateMachine::Update(const MusicSnapshot& m, float dtSec) {
@@ -64,7 +65,8 @@ StateChange DanceStateMachine::Update(const MusicSnapshot& m, float dtSec) {
     c.changed = (to != from);
     c.from = from;
     c.to = to;
-    c.fadeSec = c.changed ? (float)m_tune.stateFadeSec : 0.f;
+    c.fadeSec = (c.changed && !m_first) ? (float)m_tune.stateFadeSec : 0.f;   // m-1: no start-up fade
+    m_first = false;
     if (c.changed) { m_state = to; m_time = 0; }
     return c;
 }
