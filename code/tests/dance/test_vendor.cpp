@@ -4,11 +4,6 @@
 // This is the only translation unit that defines CGLTF_IMPLEMENTATION in M0.
 // In M1 the define moves to figure/figure_model.cpp and this file drops it.
 
-// cgltf uses fopen/strncpy; silence the CRT deprecation warnings for this TU.
-#ifndef _CRT_SECURE_NO_WARNINGS
-#define _CRT_SECURE_NO_WARNINGS
-#endif
-
 #include "../mini_test.h"
 
 #define CGLTF_IMPLEMENTATION

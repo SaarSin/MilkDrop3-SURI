@@ -5,6 +5,8 @@
 #include "../mini_test.h"
 #include "dance/quat.h"
 #include "dance/seeded_random.h"
+
+using namespace dance;
 #include <cmath>
 
 static const float kPi = 3.14159265358979f;
@@ -61,7 +63,7 @@ TEST(TestQuat_SignRules)
 
 TEST(TestQuat_EulerRoundTrip)
 {
-    const float xs[] = { -80, -30, 0, 45, 80 };
+    const float xs[] = { -89, -80, -30, 0, 45, 80, 89 };
     const float ys[] = { -170, -60, 0, 90, 170 };
     const float zs[] = { -170, -45, 0, 30, 170 };
     int bad = 0;
@@ -71,6 +73,22 @@ TEST(TestQuat_EulerRoundTrip)
         if (!NearV(e, x, y, z, 0.01f)) ++bad;
     }
     CHECK(bad == 0);
+}
+
+TEST(TestQuat_EulerNearPoleExact)
+{
+    // Within ~0.81 degrees of +-90 pitch the old z = 0 shortcut reconstructed wrongly.
+    const float xs[] = { 89.2f, -89.2f, 89.5f, -89.5f, 89.9f, -89.9f };
+    float worst = 0.0f;
+    for (float x : xs)
+    {
+        Quat q = FromEulerDeg(x, -120, -150);
+        Vec3 e = ToEulerDeg(q);
+        float err = AngleBetweenDeg(FromEulerDeg(e.x, e.y, e.z), q);
+        if (err > worst) worst = err;
+        CHECK(err < 0.01f);
+    }
+    printf("  near-pole worst error: %.6f deg\n", worst);
 }
 
 TEST(TestQuat_EulerGimbalFinite)

@@ -1,5 +1,7 @@
 // seeded_random.cpp
-#include "seeded_random.h"
+#include "dance/seeded_random.h"
+
+namespace dance {
 
 uint64_t SplitMix64Next(uint64_t* state)
 {
@@ -54,3 +56,5 @@ double SeededRandom::NextUnit()
 {
     return Next32() / 4294967296.0;
 }
+
+} // namespace dance

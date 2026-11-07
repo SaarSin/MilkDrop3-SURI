@@ -37,6 +37,11 @@ The test project adds `$(RepoRoot)third_party` and `$(RepoRoot)code\vis_milk2`:
 - `#include <cgltf/cgltf.h>`, `#include <nlohmann/json.hpp>` (see `third_party/README.md`)
 - `#include <dance/engine.h>` and so on, relative to `code/vis_milk2`
 
+In M5 `plugin.vcxproj` must add `$(ProjectDir)` (`codeis_milk2`) and `$(RepoRoot)third_party`
+to AdditionalIncludeDirectories so the same `#include "dance/..."` and `<cgltf/...>` lines
+resolve there. All files in `dance/` use the `#include "dance/<file>.h"` style, and the
+core lives in `namespace dance`.
+
 ## Tests
 
 Tests live in `code/tests/dance/` (fixtures in `code/tests/dance/fixtures/`). They use
@@ -44,6 +49,10 @@ Tests live in `code/tests/dance/` (fixtures in `code/tests/dance/fixtures/`). Th
 `.\build.ps1 -Test`.
 
 ## Build integration
+
+`plugin.vcxproj` builds C++14 by default (only `now_playing_winrt.cpp` is stdcpp17). The
+`dance/` and `figure/` files need C++17, so in M5 they must get `stdcpp17` (per file or
+project-wide).
 
 The engine joins `plugin.vcxproj` in M5. Until then it is built and tested only by the
 unit test project.

@@ -6,6 +6,8 @@
 // Euler angles are in degrees; FromAxisAngle takes radians. Pure float, no globals.
 #pragma once
 
+namespace dance {
+
 struct Vec3 { float x, y, z; };
 struct Quat { float x, y, z, w; };   // unit; identity = {0,0,0,1}
 
@@ -22,3 +24,5 @@ Quat  Nlerp(const Quat& a, Quat b, float t);       // flips b when Dot < 0, then
 Quat  Slerp(const Quat& a, Quat b, float t);       // flips b when Dot < 0; Nlerp when Dot > 0.9995
 Quat  CatmullRom(const Quat& q0, Quat q1, Quat q2, Quat q3, float t);
 float AngleBetweenDeg(const Quat& a, const Quat& b);  // 0..180, hemisphere-aware
+
+} // namespace dance

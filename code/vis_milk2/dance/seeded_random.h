@@ -5,6 +5,8 @@
 #pragma once
 #include <stdint.h>
 
+namespace dance {
+
 // Advances *state and returns the next splitmix64 output.
 uint64_t SplitMix64Next(uint64_t* state);
 
@@ -22,3 +24,5 @@ private:
     SeededRandom() : m_s{0, 0, 0, 0} {}
     uint32_t m_s[4];
 };
+
+} // namespace dance

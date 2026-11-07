@@ -5,6 +5,8 @@
 #include "dance/quat.h"
 #include <cmath>
 
+namespace dance {
+
 static const float kPi = 3.14159265358979323846f;
 static const float kRadToDeg = 180.0f / kPi;
 static const float kDegToRad = kPi / 180.0f;
@@ -82,17 +84,21 @@ Vec3 ToEulerDeg(const Quat& qIn)
     // x = asin(-r12), written as atan2 against the horizontal part: asin loses
     // about 0.03 degrees of float precision within 0.001 degrees of +-90.
     Vec3 e;
-    e.x = std::atan2(-r12, std::sqrt(r02 * r02 + r22 * r22)) * kRadToDeg;
-    if (std::fabs(r12) > 0.9999f)
-    {
-        e.z = 0.0f;
-        e.y = std::atan2(-r20, r00) * kRadToDeg;
-    }
-    else
-    {
+    float h = std::sqrt(r02 * r02 + r22 * r22);   // cos(x)
+    e.x = std::atan2(-r12, h) * kRadToDeg;
+    if (h > 1e-6f)
         e.y = std::atan2(r02, r22) * kRadToDeg;
-        e.z = std::atan2(r10, r11) * kRadToDeg;
-    }
+    else
+        e.y = std::atan2(-r20, r00) * kRadToDeg;   // gimbal: z is folded into y
+
+    // z from the residual rotation: q = qY(y) * qX(x) * qZ(z).
+    Quat yx = Mul(FromAxisAngle(Vec3{ 0, 1, 0 }, e.y * kDegToRad),
+                  FromAxisAngle(Vec3{ 1, 0, 0 }, e.x * kDegToRad));
+    Quat rz = Mul(Conjugate(yx), q);
+    float z = 2.0f * std::atan2(rz.z, rz.w) * kRadToDeg;
+    if (z > 180.0f) z -= 360.0f;
+    else if (z <= -180.0f) z += 360.0f;
+    e.z = z;
     return e;
 }
 
@@ -148,3 +154,5 @@ float AngleBetweenDeg(const Quat& a, const Quat& b)
     float vlen = std::sqrt(r.x * r.x + r.y * r.y + r.z * r.z);
     return 2.0f * std::atan2(vlen, std::fabs(r.w)) * kRadToDeg;
 }
+
+} // namespace dance

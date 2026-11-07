@@ -5,6 +5,8 @@
 #include "../mini_test.h"
 #include "dance/seeded_random.h"
 
+using namespace dance;
+
 TEST(TestRandom_SplitMixVector)
 {
     uint64_t st = 0;
