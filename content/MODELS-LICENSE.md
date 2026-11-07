@@ -29,7 +29,7 @@ Any copy of a model file must be accompanied by this file.
 
 | File | Made with | Animations | Date |
 |---|---|---|---|
-| `skeleton/Meshy_AI_A_full_body_human_skeleton_character_20261104_animated_mixamo_All_animation.glb` | Meshy AI (meshy.ai), generated from a text prompt by the project owner under his **paid** Meshy subscription | 6 clips from **Meshy's own animation library**, applied by Meshy: `Running`, `Walking`, `Boom_Dance`, `Hip_Hop_Dance`, `Idle_02`, `Joyful_Dance_with_Hand_Sway`. The rig uses Mixamo-style joint names (`mixamorig:`), but the animations do not come from Adobe Mixamo | 2026-11-04 |
+| `skeleton/Meshy_AI_A_full_body_human_skeleton_character_20261104_animated_mixamo_All_animation.glb` | Meshy AI (meshy.ai), generated from a text prompt by the project owner under a **paid** Meshy subscription | 6 clips from **Meshy's own animation library**, applied by Meshy: `Running`, `Walking`, `Boom_Dance`, `Hip_Hop_Dance`, `Idle_02`, `Joyful_Dance_with_Hand_Sway`. The rig uses Mixamo-style joint names (`mixamorig:`), but the animations do not come from Adobe Mixamo | 2026-11-04 |
 
 ## Third-party terms
 
