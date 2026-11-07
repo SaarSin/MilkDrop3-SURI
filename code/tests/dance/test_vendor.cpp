@@ -1,12 +1,10 @@
 // test_vendor.cpp
 //
 // Phase 17 M0: checks that the vendored libraries (cgltf, nlohmann/json) build and work.
-// This is the only translation unit that defines CGLTF_IMPLEMENTATION in M0.
-// In M1 the define moves to figure/figure_model.cpp and this file drops it.
+// CGLTF_IMPLEMENTATION is defined once, in figure/figure_model.cpp.
 
 #include "../mini_test.h"
 
-#define CGLTF_IMPLEMENTATION
 #include <cgltf/cgltf.h>
 #include <nlohmann/json.hpp>
 

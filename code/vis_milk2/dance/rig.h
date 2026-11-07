@@ -24,7 +24,8 @@ const char* RegionName(Region r);                       // "core","head","leftAr
 bool RegionFromName(const std::string& s, Region* out);
 
 struct RigJoint { std::string name; int parent; Vec3 restT; Quat restR; Vec3 restS; };
-struct RigClip  { std::string name; float duration; std::vector<int> animatedJoints; };  // keys come in M3a
+struct RigTrack { int joint; enum Path { T, R, S } path; std::vector<float> times, values; bool step; };   // values: 3 (T,S) or 4 (R) per key
+struct RigClip  { std::string name; float duration; std::vector<int> animatedJoints; std::vector<RigTrack> tracks; };
 struct RigModel {
     std::vector<RigJoint> joints;   // skin order; a parent may come after its child
     Mat4 rootAncestors;             // A (6.1); identity if none

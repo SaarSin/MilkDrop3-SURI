@@ -1,0 +1,61 @@
+// figure_model.h
+//
+// Phase 17 M3a: the figure model. Loads a rigged glTF 2.0 / GLB model (one skinned mesh, up to
+// 4 joint influences per vertex, up to 128 joints) into plain arrays plus its animation clips,
+// and bridges it to dance::RigModel. Re-implemented from the phase 16 loader (spec 16).
+// Pure code: no D3D, no window. All types live in namespace dance.
+#pragma once
+
+#include "dance/rig.h"
+#include <stddef.h>
+#include <stdint.h>
+#include <string>
+#include <vector>
+
+namespace dance {
+
+struct FigureVertex {
+    float pos[3];
+    float nrm[3];
+    float uv[2];
+    unsigned char joint[4];
+    float weight[4];   // sums to 1
+};
+
+struct FigureJoint {
+    int parent;              // index into joints, -1 for a root
+    float inverseBind[16];   // column-major, as in glTF
+    float rootParent[16];    // world matrix of the non-joint ancestors of a root (e.g. "Armature"); identity otherwise
+    float restT[3], restR[4], restS[3];   // rest pose; restR is x, y, z, w
+    std::string name;
+};
+
+struct FigureClip {
+    std::string name;
+    float duration;
+    std::vector<RigTrack> tracks;
+};
+
+struct FigureModel {
+    std::vector<FigureVertex> vertices;
+    std::vector<uint32_t> indices;
+    std::vector<FigureJoint> joints;
+    std::vector<FigureClip> clips;
+    float boundsMin[3], boundsMax[3];   // bind-pose bounds
+};
+
+// Accepts .glb bytes and .gltf JSON bytes (with embedded data: buffers). Caps of spec 16.
+// On failure returns false and sets *error to an English reason; *out is left empty. Never throws.
+bool LoadFigureGlb(const void* data, size_t size, FigureModel* out, std::string* error);
+
+// Reads the file with the C runtime (at most 64 MB), then LoadFigureGlb. Never throws.
+bool LoadFigureFile(const std::wstring& path, FigureModel* out, std::string* error);
+
+// Index of the clip with this name, -1 if missing.
+int FindClip(const FigureModel& m, const char* name);
+
+// joints (skin order), rootAncestors (first root joint's rootParent), height = boundsMax.y - boundsMin.y,
+// clips with tracks and animatedJoints (sorted joint indices that have a track).
+void MakeRigModel(const FigureModel& m, RigModel* out);
+
+} // namespace dance
