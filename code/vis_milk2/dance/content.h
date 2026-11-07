@@ -15,7 +15,9 @@
 
 namespace dance {
 
-enum class EntityKind : int { Index, Tuning, Style, Motion, Phrase, Character };
+// Motion is the kind-agnostic table (used when "kind" is missing or unknown); MotionTracks and MotionClip add the
+// per-kind required members and reject the other kind's members (appended so existing values keep their numbers).
+enum class EntityKind : int { Index, Tuning, Style, Motion, Phrase, Character, MotionTracks, MotionClip };
 
 struct Diag { std::string code, file, pointer, message; };
 
@@ -105,5 +107,42 @@ struct Character {
 bool ParseStyle(const nlohmann::json& j, const std::string& file, Style* out, Diagnostics* d);
 bool ParseCharacter(const nlohmann::json& j, const std::string& file, Character* out, Diagnostics* d);
 bool IsValidId(const std::string& id);   // 4.1 pattern, at most 64 characters
+bool IsValidTag(const std::string& tag); // ^[a-z0-9-]{1,32}$
+
+// ---- motions, phrases, registry (spec 4.4-4.6, 7.2, 13.5) ---------------------------------------
+
+struct Key { float count; Vec3 value; };
+struct Track { Joint joint; std::string property;   /* "rotationDeg" | "translationH" */
+               std::string interpolation; std::vector<Key> keyframes; };
+struct Motion { std::string id, kind /* "tracks"|"clip" */, category; std::vector<std::string> tags, fallback;
+                float intensityMin, intensityMax;
+                // tracks
+                float durationCounts; bool loop; std::vector<Joint> requiredJoints, optionalJoints; std::vector<Track> tracks;
+                // clip
+                std::string clip; float clipBpm, rateMin, rateMax; std::vector<Region> regions; bool inPlace; };
+// regions empty = not given (all regions the motion touches).
+struct Layer { std::string motion, role; float start, end, weight; std::vector<Region> regions; bool stretch; };
+struct Phrase { std::string id; int lengthCounts; std::vector<std::string> tags; float intensity, energyTarget,
+                energyWidth; int repeatMin, repeatMax; float crossfadeCounts; std::vector<Layer> layers; };
+struct Registry {
+    ContentIndex index; Tuning tuning;
+    std::vector<Style> styles; std::vector<Phrase> phrases; std::vector<Motion> motions; std::vector<Character> characters;
+    int FindStyle(const std::string& id) const;  int FindPhrase(const std::string& id) const;
+    int FindMotion(const std::string& id) const; int FindCharacter(const std::string& id) const;   // -1 if absent
+};
+
+// Same contract as ParseStyle: walker first, then value checks; *out is always filled (defaults for bad values).
+bool ParseMotion(const nlohmann::json& j, const std::string& file, Motion* out, Diagnostics* d);
+bool ParsePhrase(const nlohmann::json& j, const std::string& file, Phrase* out, Diagnostics* d);
+std::vector<Region> MotionRegions(const Motion& m);   // tracks: the regions of its track joints; clip: its regions
+
+// Layer rules of 7.2 plus the region-subset and cycle checks of 4.6, for one phrase against a registry's motions.
+// LAYER_CONFLICT / LAYER_RANGE at /layers/<i>. A layer whose motion is unknown is skipped for region/cycle checks
+// (UNKNOWN_REFERENCE is LoadContent's job) but still counts as covering every count.
+void CheckPhraseLayers(const Phrase& p, const std::string& file, const Registry& reg, Diagnostics* d);
+
+// Reads index.json, every listed file, validates all (per file + cross-file), sorts diagnostics.
+// On any error: returns false, *out untouched. Lists stay in index order (= content order, 4.1).
+bool LoadContent(const std::filesystem::path& root, Registry* out, Diagnostics* d);
 
 }  // namespace dance

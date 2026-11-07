@@ -164,6 +164,100 @@ std::vector<FieldSpec> BuildCharacterFields()
     };
 }
 
+void AddCommonMotionFields(std::vector<FieldSpec>* v)
+{
+    const FieldSpec c[] = {
+        { "/schemaVersion", "string", true },
+        { "/id", "string", true },
+        { "/kind", "string", true },
+        { "/category", "string", true },
+        { "/tags", "array", false },
+        { "/tags/*", "string", false },
+        { "/intensity", "object", false },
+        { "/intensity/min", "number", false },
+        { "/intensity/max", "number", false },
+        { "/fallback", "array", false },
+        { "/fallback/*", "string", false },
+    };
+    v->insert(v->end(), std::begin(c), std::end(c));
+}
+
+// which: 0 = union (kind unknown), 1 = tracks, 2 = clip
+std::vector<FieldSpec> BuildMotionFields(int which)
+{
+    std::vector<FieldSpec> v;
+    AddCommonMotionFields(&v);
+    const bool tr = which != 2, cl = which != 1, strict = which != 0;
+    if (tr) {
+        const FieldSpec t[] = {
+            { "/durationCounts", "number", strict },
+            { "/loop", "bool", false },
+            { "/requiredJoints", "array", strict },
+            { "/requiredJoints/*", "string", false },
+            { "/optionalJoints", "array", false },
+            { "/optionalJoints/*", "string", false },
+            { "/tracks", "array", strict },
+            { "/tracks/*", "object", false },
+            { "/tracks/*/joint", "string", true },
+            { "/tracks/*/property", "string", true },
+            { "/tracks/*/interpolation", "string", false },
+            { "/tracks/*/keyframes", "array", true },
+            { "/tracks/*/keyframes/*", "object", false },
+            { "/tracks/*/keyframes/*/count", "number", true },
+            { "/tracks/*/keyframes/*/value", "array", true },
+            { "/tracks/*/keyframes/*/value/*", "number", false },
+        };
+        v.insert(v.end(), std::begin(t), std::end(t));
+    }
+    if (cl) {
+        const FieldSpec c[] = {
+            { "/clip", "string", strict },
+            { "/clipBpm", "number", strict },
+            { "/rateRange", "object", false },
+            { "/rateRange/min", "number", false },
+            { "/rateRange/max", "number", false },
+            { "/regions", "array", false },
+            { "/regions/*", "string", false },
+            { "/inPlace", "bool", false },
+        };
+        v.insert(v.end(), std::begin(c), std::end(c));
+        if (!tr) {
+            const FieldSpec r[] = { { "/requiredJoints", "array", false }, { "/requiredJoints/*", "string", false } };
+            v.insert(v.end(), std::begin(r), std::end(r));
+        }
+    }
+    return v;
+}
+
+std::vector<FieldSpec> BuildPhraseFields()
+{
+    return {
+        { "/schemaVersion", "string", true },
+        { "/id", "string", true },
+        { "/lengthCounts", "integer", true },
+        { "/tags", "array", false },
+        { "/tags/*", "string", false },
+        { "/intensity", "number", false },
+        { "/energy", "object", false },
+        { "/energy/target", "number", false },
+        { "/energy/width", "number", false },
+        { "/repeat", "object", false },
+        { "/repeat/min", "integer", false },
+        { "/repeat/max", "integer", false },
+        { "/crossfadeCounts", "number", false },
+        { "/layers", "array", true },
+        { "/layers/*", "object", false },
+        { "/layers/*/motion", "string", true },
+        { "/layers/*/role", "string", true },
+        { "/layers/*/start", "number", false },
+        { "/layers/*/end", "number", false },
+        { "/layers/*/weight", "number", false },
+        { "/layers/*/regions", "array", false },
+        { "/layers/*/regions/*", "string", false },
+        { "/layers/*/stretch", "bool", false },
+    };
+}
+
 bool TypeMatches(const json& v, const char* type)
 {
     if (!strcmp(type, "string")) return v.is_string();
@@ -374,13 +468,21 @@ const std::vector<FieldSpec>& KnownFields(EntityKind k)
     static const std::vector<FieldSpec> tuning = BuildTuningFields();
     static const std::vector<FieldSpec> style = BuildStyleFields();
     static const std::vector<FieldSpec> character = BuildCharacterFields();
+    static const std::vector<FieldSpec> motion = BuildMotionFields(0);
+    static const std::vector<FieldSpec> motionTracks = BuildMotionFields(1);
+    static const std::vector<FieldSpec> motionClip = BuildMotionFields(2);
+    static const std::vector<FieldSpec> phrase = BuildPhraseFields();
     static const std::vector<FieldSpec> none;
     switch (k) {
     case EntityKind::Index: return index;
     case EntityKind::Tuning: return tuning;
     case EntityKind::Style: return style;
     case EntityKind::Character: return character;
-    default: return none;   // Motion / Phrase: filled in by Task 4
+    case EntityKind::Motion: return motion;
+    case EntityKind::MotionTracks: return motionTracks;
+    case EntityKind::MotionClip: return motionClip;
+    case EntityKind::Phrase: return phrase;
+    default: return none;
     }
 }
 
@@ -604,14 +706,6 @@ bool IsIdPart(const std::string& s)
     return true;
 }
 
-bool IsValidTag(const std::string& s)
-{
-    if (s.empty() || s.size() > 32) return false;
-    for (char c : s)
-        if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-')) return false;
-    return true;
-}
-
 size_t Utf8Len(const std::string& s)
 {
     size_t n = 0;
@@ -620,6 +714,14 @@ size_t Utf8Len(const std::string& s)
 }
 
 }  // namespace
+
+bool IsValidTag(const std::string& s)
+{
+    if (s.empty() || s.size() > 32) return false;
+    for (char c : s)
+        if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-')) return false;
+    return true;
+}
 
 bool IsValidId(const std::string& id)
 {
@@ -887,7 +989,10 @@ void CheckIndexComplete(const std::filesystem::path& root, const ContentIndex& i
             d->Add("INDEX_MISMATCH", "index.json", e.pointer, "\"" + e.path + "\" does not exist");
     }
 
+    // Enumerate the .json files under the root, counting index.json in the 2,000-file cap and stopping once it is exceeded.
     std::vector<std::string> found;
+    size_t total = 0;
+    bool tooMany = false;
     std::error_code ec;
     fs::recursive_directory_iterator it(root, fs::directory_options::skip_permission_denied, ec), end;
     for (; !ec && it != end; it.increment(ec)) {
@@ -896,11 +1001,18 @@ void CheckIndexComplete(const std::filesystem::path& root, const ContentIndex& i
         fs::path rp = it->path().lexically_relative(root);
         if (rp.extension() != ".json") continue;
         std::string rel = rp.generic_string();
+        if (++total > kMaxFiles) { tooMany = true; break; }
         if (rel == "index.json") continue;
         found.push_back(rel);
     }
-    if (found.size() > kMaxFiles)
+    if (ec) {
+        d->Add("INDEX_MISMATCH", "", "", "the content folder could not be listed: " + ec.message());
+        return;
+    }
+    if (tooMany) {
         d->Add("TOO_LARGE", "index.json", "", "more than 2000 .json files under the content root");
+        return;
+    }
     std::sort(found.begin(), found.end());
     for (const std::string& rel : found)
         if (!listed.count(rel)) d->Add("INDEX_MISMATCH", rel, "", "file is not listed in index.json");

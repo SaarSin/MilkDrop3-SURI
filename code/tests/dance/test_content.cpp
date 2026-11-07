@@ -409,3 +409,512 @@ TEST(TestContent_CharacterRanges)
     j["joints"]["Neck"].erase("bone");
     CHECK(CharCount(j, "MISSING_FIELD", "/joints/Neck/bone") == 1);
 }
+
+// ================================================================================================
+// Task 4: motions, phrases, layer rules, cross-references and the atomic loader
+// ================================================================================================
+
+namespace {
+
+fs::path GoodRoot()
+{
+    return fs::path(__FILE__).parent_path() / "fixtures" / "content-good";
+}
+
+nlohmann::json ReadJ(const fs::path& p)
+{
+    std::ifstream f(p, std::ios::binary);
+    std::string s((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+    return nlohmann::json::parse(s);
+}
+
+nlohmann::json GoodJ(const char* rel) { return ReadJ(GoodRoot() / rel); }
+
+bool Has(const Diagnostics& d, const char* code, const char* file, const char* pointer)
+{
+    for (const Diag& g : d.items)
+        if (g.code == code && g.file == file && g.pointer == pointer) return true;
+    return false;
+}
+
+int CountCode(const Diagnostics& d, const char* code)
+{
+    int n = 0;
+    for (const Diag& g : d.items) if (g.code == code) n++;
+    return n;
+}
+
+struct TempTree {
+    fs::path dir;
+    TempTree(const char* name)
+    {
+        dir = fs::temp_directory_path() / (std::string("md3-dance-") + name);
+        std::error_code ec;
+        fs::remove_all(dir, ec);
+        fs::create_directories(dir);
+    }
+    ~TempTree() { std::error_code ec; fs::remove_all(dir, ec); }
+    void CopyGood() { fs::copy(GoodRoot(), dir, fs::copy_options::recursive); }
+    nlohmann::json Read(const char* rel) { return ReadJ(dir / rel); }
+    void Write(const char* rel, const nlohmann::json& j) { WriteFile(dir / rel, j.dump(1)); }
+};
+
+Diagnostics MotionDiag(const nlohmann::json& j, Motion* m = nullptr)
+{
+    Motion tmp; Diagnostics d;
+    ParseMotion(j, "m.json", m ? m : &tmp, &d);
+    return d;
+}
+
+Diagnostics PhraseDiag(const nlohmann::json& j, const Registry& reg, Phrase* p = nullptr)
+{
+    Phrase tmp; Diagnostics d;
+    ParsePhrase(j, "p.json", p ? p : &tmp, &d);
+    if (!d.HasErrors()) CheckPhraseLayers(p ? *p : tmp, "p.json", reg, &d);
+    return d;
+}
+
+Registry LoadGood()
+{
+    Registry r; Diagnostics d;
+    LoadContent(GoodRoot(), &r, &d);
+    return r;
+}
+
+nlohmann::json PhraseOf(const std::string& layers, int len = 8)
+{
+    return J("{\"schemaVersion\":\"3.1.0\",\"id\":\"t.phrase\",\"lengthCounts\":" + std::to_string(len) +
+             ",\"layers\":" + layers + "}");
+}
+
+}  // namespace
+
+TEST(TestContent_MotionTracksExample)
+{
+    Motion m; Diagnostics d;
+    CHECK(ParseMotion(GoodJ("motions/core/knee-bounce.json"), "k.json", &m, &d));
+    CHECK(!d.HasErrors());
+    CHECK(m.id == "core.knee-bounce" && m.kind == "tracks" && m.category == "groove");
+    CHECK(m.tracks.size() == 5 && m.tracks[0].interpolation == "cubic");
+    CHECK(m.tracks[4].joint == Joint::Hips && m.tracks[4].property == "translationH" && m.tracks[4].keyframes.size() == 3);
+    CHECK(m.requiredJoints.size() == 4 && m.optionalJoints.size() == 1 && m.fallback.size() == 1);
+    CHECK(m.intensityMin == 0.3f && m.intensityMax == 1.0f && m.durationCounts == 1.0f && m.loop);
+
+    nlohmann::json j = GoodJ("motions/core/knee-bounce.json");
+    j.erase("intensity");
+    Motion m2; Diagnostics d2;
+    CHECK(ParseMotion(j, "k.json", &m2, &d2) && m2.intensityMin == 0.3f && m2.intensityMax == 1.0f);
+}
+
+TEST(TestContent_MotionClipExample)
+{
+    Motion m; Diagnostics d;
+    CHECK(ParseMotion(GoodJ("motions/core/idle-clip.json"), "c.json", &m, &d));
+    CHECK(!d.HasErrors());
+    CHECK(m.kind == "clip" && m.clip == "Idle_02" && m.clipBpm == 0);
+    CHECK(m.rateMin == 0.8f && m.rateMax == 1.25f);
+    CHECK(m.regions.size() == 6);
+    CHECK(m.requiredJoints.size() == 1 && m.requiredJoints[0] == Joint::Hips);
+    CHECK(m.inPlace);
+    CHECK(MotionRegions(m).size() == 6);
+
+    nlohmann::json j = GoodJ("motions/core/idle-clip.json");
+    j["clipBpm"] = 10;
+    CHECK(Has(MotionDiag(j), "OUT_OF_RANGE", "m.json", "/clipBpm"));
+    j = GoodJ("motions/core/idle-clip.json");
+    j["durationCounts"] = 1;
+    CHECK(Has(MotionDiag(j), "UNKNOWN_FIELD", "m.json", "/durationCounts"));
+    j = GoodJ("motions/core/head-nod.json");
+    j["clip"] = "x";
+    CHECK(Has(MotionDiag(j), "UNKNOWN_FIELD", "m.json", "/clip"));
+    j = GoodJ("motions/core/head-nod.json");
+    j.erase("tracks");
+    CHECK(Has(MotionDiag(j), "MISSING_FIELD", "m.json", "/tracks"));
+    j = GoodJ("motions/core/head-nod.json");
+    j["kind"] = "blob";
+    CHECK(Has(MotionDiag(j), "OUT_OF_RANGE", "m.json", "/kind"));
+
+    Motion nod;
+    Diagnostics dn;
+    CHECK(ParseMotion(GoodJ("motions/core/head-nod.json"), "n.json", &nod, &dn));
+    std::vector<Region> r = MotionRegions(nod);
+    CHECK(r.size() == 1 && r[0] == Region::Head);
+}
+
+TEST(TestContent_Keyframes)
+{
+    const char* kp = "/tracks/0/keyframes";
+    nlohmann::json j = GoodJ("motions/core/head-nod.json");
+    CHECK(!MotionDiag(j).HasErrors());
+
+    j["tracks"][0]["keyframes"][1]["count"] = 0;
+    CHECK(Has(MotionDiag(j), "BAD_KEYFRAMES", "m.json", kp));
+
+    j = GoodJ("motions/core/head-nod.json");
+    j["tracks"][0]["keyframes"][0]["count"] = 0.25;
+    CHECK(Has(MotionDiag(j), "BAD_KEYFRAMES", "m.json", kp));
+
+    j = GoodJ("motions/core/head-nod.json");
+    j["tracks"][0]["keyframes"][2]["count"] = 2;
+    CHECK(Has(MotionDiag(j), "BAD_KEYFRAMES", "m.json", kp));
+
+    j = GoodJ("motions/core/head-nod.json");
+    j["tracks"][0]["keyframes"][2]["value"][0] = 10.001;
+    CHECK(Has(MotionDiag(j), "BAD_KEYFRAMES", "m.json", kp));
+    j["loop"] = false;   // not looping: first and last values may differ
+    CHECK(!MotionDiag(j).HasErrors());
+
+    j = GoodJ("motions/core/head-nod.json");
+    j["tracks"][0]["keyframes"] = J("[{\"count\":0,\"value\":[1,0,0]}]");
+    Diagnostics d = MotionDiag(j);
+    CHECK(Has(d, "BAD_KEYFRAMES", "m.json", kp));
+    CHECK(CountCode(d, "BAD_KEYFRAMES") == 1);
+}
+
+TEST(TestContent_TrackRules)
+{
+    nlohmann::json j = GoodJ("motions/core/head-nod.json");
+    j["requiredJoints"] = J("[\"LeftHand\"]");
+    j["optionalJoints"] = J("[]");
+    j["tracks"] = J("[{\"joint\":\"LeftHand\",\"property\":\"translationH\",\"keyframes\":"
+                    "[{\"count\":0,\"value\":[0,0,0]},{\"count\":1,\"value\":[0,0,0]}]}]");
+    CHECK(Has(MotionDiag(j), "OUT_OF_RANGE", "m.json", "/tracks/0/property"));
+
+    j = GoodJ("motions/core/head-nod.json");
+    j["tracks"][0]["keyframes"][0]["value"][0] = 95;
+    j["tracks"][0]["keyframes"][2]["value"][0] = 95;
+    Diagnostics d = MotionDiag(j);
+    CHECK(Has(d, "OUT_OF_RANGE", "m.json", "/tracks/0/keyframes/0/value/0"));
+    CHECK(Has(d, "OUT_OF_RANGE", "m.json", "/tracks/0/keyframes/2/value/0"));
+
+    j = GoodJ("motions/core/knee-bounce.json");
+    j["tracks"][4]["keyframes"][0]["value"][1] = 0.2;
+    j["tracks"][4]["keyframes"][2]["value"][1] = 0.2;
+    CHECK(Has(MotionDiag(j), "OUT_OF_RANGE", "m.json", "/tracks/4/keyframes/0/value/1"));
+
+    j = GoodJ("motions/core/head-nod.json");
+    j["optionalJoints"] = J("[]");
+    CHECK(Has(MotionDiag(j), "OUT_OF_RANGE", "m.json", "/tracks/1/joint"));
+
+    j = GoodJ("motions/core/head-nod.json");
+    j["optionalJoints"] = J("[\"Neck\",\"Head\"]");
+    CHECK(Has(MotionDiag(j), "OUT_OF_RANGE", "m.json", "/optionalJoints/1"));
+
+    j = GoodJ("motions/core/head-nod.json");
+    j["tracks"].push_back(j["tracks"][0]);
+    CHECK(Has(MotionDiag(j), "OUT_OF_RANGE", "m.json", "/tracks/2"));
+
+    j = GoodJ("motions/core/head-nod.json");
+    j["durationCounts"] = 100;
+    CHECK(Has(MotionDiag(j), "OUT_OF_RANGE", "m.json", "/durationCounts"));
+    j = GoodJ("motions/core/head-nod.json");
+    j["tracks"][0]["interpolation"] = "spline";
+    CHECK(Has(MotionDiag(j), "OUT_OF_RANGE", "m.json", "/tracks/0/interpolation"));
+    j = GoodJ("motions/core/head-nod.json");
+    j["tracks"][0]["keyframes"][0]["value"] = J("[1,2]");
+    CHECK(Has(MotionDiag(j), "OUT_OF_RANGE", "m.json", "/tracks/0/keyframes/0/value"));
+}
+
+TEST(TestContent_PhraseExample)
+{
+    Phrase p; Diagnostics d;
+    CHECK(ParsePhrase(GoodJ("phrases/house/basic-eight.json"), "p.json", &p, &d));
+    CHECK(!d.HasErrors());
+    CHECK(p.id == "house.basic-eight" && p.lengthCounts == 8 && p.layers.size() == 2);
+    CHECK(p.intensity == 0.6f && p.energyTarget == 0.6f && p.energyWidth == 0.5f);
+    CHECK(p.repeatMin == 2 && p.repeatMax == 4 && p.crossfadeCounts == 2.0f);
+    CHECK(p.layers[0].role == "primary" && p.layers[0].weight == 1.0f && p.layers[0].start == 0 && p.layers[0].end == 8);
+    CHECK(!p.layers[0].stretch && p.layers[0].regions.empty());
+    CHECK(p.layers[1].role == "accent" && p.layers[1].weight == 0.25f && p.layers[1].start == 4 && p.layers[1].end == 8);
+
+    Phrase q; Diagnostics dq;
+    nlohmann::json j = PhraseOf("[{\"motion\":\"core.sway\",\"role\":\"accent\"}]");
+    CHECK(ParsePhrase(j, "q.json", &q, &dq) && q.layers[0].weight == 0.3f);
+    CHECK(q.intensity == 0.5f && q.repeatMin == 1 && q.repeatMax == 2 && q.crossfadeCounts == 2.0f);
+
+    nlohmann::json bad = PhraseOf("[]");
+    Registry reg = LoadGood();
+    CHECK(Has(PhraseDiag(bad, reg), "OUT_OF_RANGE", "p.json", "/layers"));
+    bad = PhraseOf("[{\"motion\":\"core.sway\",\"role\":\"primary\"}]", 7);
+    CHECK(Has(PhraseDiag(bad, reg), "OUT_OF_RANGE", "p.json", "/lengthCounts"));
+}
+
+TEST(TestContent_LayerRules)
+{
+    Registry reg = LoadGood();
+    CHECK(reg.motions.size() == 5);
+
+    // two primaries covering core over 0..8
+    Diagnostics d = PhraseDiag(PhraseOf("[{\"motion\":\"core.sway\",\"role\":\"primary\"},{\"motion\":\"house.jacking\",\"role\":\"primary\"}]"), reg);
+    CHECK(Has(d, "LAYER_CONFLICT", "p.json", "/layers/1") && CountCode(d, "LAYER_CONFLICT") == 1);
+
+    // two accents overlapping at count 4
+    d = PhraseDiag(PhraseOf("[{\"motion\":\"core.sway\",\"role\":\"primary\"},"
+                            "{\"motion\":\"core.head-nod\",\"role\":\"accent\",\"start\":0,\"end\":6},"
+                            "{\"motion\":\"house.jacking\",\"role\":\"accent\",\"start\":4,\"end\":8}]"), reg);
+    CHECK(Has(d, "LAYER_CONFLICT", "p.json", "/layers/2") && CountCode(d, "LAYER_CONFLICT") == 1);
+
+    // primary only on 0..4 of 8: a gap at 4
+    d = PhraseDiag(PhraseOf("[{\"motion\":\"core.sway\",\"role\":\"primary\",\"start\":0,\"end\":4}]"), reg);
+    CHECK(Has(d, "LAYER_CONFLICT", "p.json", "/layers") && CountCode(d, "LAYER_CONFLICT") == 1);
+
+    // accent weight 0.6
+    d = PhraseDiag(PhraseOf("[{\"motion\":\"core.sway\",\"role\":\"primary\"},{\"motion\":\"core.head-nod\",\"role\":\"accent\",\"weight\":0.6}]"), reg);
+    CHECK(Has(d, "OUT_OF_RANGE", "p.json", "/layers/1/weight"));
+
+    // end 9 in an 8-count phrase
+    d = PhraseDiag(PhraseOf("[{\"motion\":\"core.sway\",\"role\":\"primary\",\"end\":9}]"), reg);
+    CHECK(Has(d, "OUT_OF_RANGE", "p.json", "/layers/0/end"));
+
+    // not a multiple of 0.25
+    d = PhraseDiag(PhraseOf("[{\"motion\":\"core.sway\",\"role\":\"primary\",\"end\":7.9}]"), reg);
+    CHECK(Has(d, "OUT_OF_RANGE", "p.json", "/layers/0/end"));
+
+    // accent on a region no primary covers: valid
+    d = PhraseDiag(PhraseOf("[{\"motion\":\"core.sway\",\"role\":\"primary\"},{\"motion\":\"core.head-nod\",\"role\":\"accent\",\"weight\":0.3}]"), reg);
+    CHECK(!d.HasErrors());
+
+    // two primaries on disjoint regions: valid
+    d = PhraseDiag(PhraseOf("[{\"motion\":\"core.sway\",\"role\":\"primary\"},{\"motion\":\"core.head-nod\",\"role\":\"primary\"}]"), reg);
+    CHECK(!d.HasErrors());
+
+    // regions not a subset of the regions of the motion
+    d = PhraseDiag(PhraseOf("[{\"motion\":\"core.sway\",\"role\":\"primary\",\"regions\":[\"leftArm\"]}]"), reg);
+    CHECK(Has(d, "LAYER_RANGE", "p.json", "/layers/0/regions"));
+
+    // a valid explicit subset
+    d = PhraseDiag(PhraseOf("[{\"motion\":\"core.sway\",\"role\":\"primary\",\"regions\":[\"core\"]}]"), reg);
+    CHECK(!d.HasErrors());
+
+    // cycle must divide end - start unless stretch
+    const char* cyc = "[{\"motion\":\"core.sway\",\"role\":\"primary\"},{\"motion\":\"house.jacking\",\"role\":\"accent\",\"start\":4,\"end\":5%s}]";
+    char buf[512];
+    snprintf(buf, sizeof(buf), cyc, "");
+    d = PhraseDiag(PhraseOf(buf), reg);
+    CHECK(Has(d, "LAYER_RANGE", "p.json", "/layers/1"));
+    snprintf(buf, sizeof(buf), cyc, ",\"stretch\":true");
+    d = PhraseDiag(PhraseOf(buf), reg);
+    CHECK(!d.HasErrors());
+
+    // an unknown motion in a layer is not a layer error here (LoadContent reports the reference)
+    d = PhraseDiag(PhraseOf("[{\"motion\":\"core.nope\",\"role\":\"primary\"}]"), reg);
+    CHECK(!d.HasErrors());
+}
+
+TEST(TestContent_LoadGood)
+{
+    Registry r; Diagnostics d;
+    CHECK(LoadContent(GoodRoot(), &r, &d));
+    CHECK(!d.HasErrors());
+    CHECK(r.styles.size() == 2 && r.styles[0].id == "core.style" && r.styles[1].id == "house.style");
+    CHECK(r.phrases.size() == 2 && r.phrases[0].id == "core.idle-breathe" && r.phrases[1].id == "house.basic-eight");
+    CHECK(r.motions.size() == 5 && r.motions[0].id == "core.knee-bounce" && r.motions[1].id == "core.sway" &&
+          r.motions[2].id == "core.head-nod" && r.motions[3].id == "house.jacking" && r.motions[4].id == "core.idle-clip");
+    CHECK(r.characters.size() == 1 && r.characters[0].id == "char.dog-head");
+    CHECK(r.FindStyle("house.style") == 1 && r.FindPhrase("core.idle-breathe") == 0 && r.FindMotion("core.idle-clip") == 4);
+    CHECK(r.FindCharacter("char.dog-head") == 0 && r.FindMotion("nope.nope") == -1 && r.FindStyle("") == -1);
+    CHECK(r.tuning.fade.maxSec == 3.0);
+    CHECK(r.index.motions.size() == 5);
+    // the dog test relies on head-nod using only Neck and Head
+    const Motion& nod = r.motions[2];
+    CHECK(nod.tracks.size() == 2 && nod.requiredJoints.size() == 1 && nod.optionalJoints.size() == 1 && nod.durationCounts == 1.0f);
+}
+
+TEST(TestContent_CrossRefs)
+{
+    {
+        TempTree t("xref-pool");
+        t.CopyGood();
+        nlohmann::json s = t.Read("styles/house.json");
+        s["phrasePool"][0]["phrase"] = "house.nope";
+        t.Write("styles/house.json", s);
+        Registry r; Diagnostics d;
+        CHECK(!LoadContent(t.dir, &r, &d));
+        CHECK(Has(d, "UNKNOWN_REFERENCE", "styles/house.json", "/phrasePool/0/phrase"));
+    }
+    {
+        TempTree t("xref-dup");
+        t.CopyGood();
+        nlohmann::json m = t.Read("motions/core/head-nod.json");
+        m["id"] = "core.sway";
+        t.Write("motions/core/head-nod.json", m);
+        Registry r; Diagnostics d;
+        CHECK(!LoadContent(t.dir, &r, &d));
+        CHECK(Has(d, "DUPLICATE_ID", "motions/core/head-nod.json", "/id"));
+    }
+    {
+        TempTree t("xref-dup-types");
+        t.CopyGood();
+        nlohmann::json m = t.Read("characters/dog-head.json");
+        m["id"] = "house.style";
+        t.Write("characters/dog-head.json", m);
+        Registry r; Diagnostics d;
+        CHECK(!LoadContent(t.dir, &r, &d));
+        CHECK(Has(d, "DUPLICATE_ID", "characters/dog-head.json", "/id"));
+    }
+    {
+        TempTree t("xref-cycle");
+        t.CopyGood();   // knee-bounce.fallback = [sway]
+        nlohmann::json b = t.Read("motions/core/sway.json");
+        b["fallback"] = J("[\"core.knee-bounce\"]");
+        t.Write("motions/core/sway.json", b);
+        Registry r; Diagnostics d;
+        CHECK(!LoadContent(t.dir, &r, &d));
+        CHECK(CountCode(d, "FALLBACK_CYCLE") == 1);
+        CHECK(Has(d, "FALLBACK_CYCLE", "motions/core/sway.json", "/fallback/0"));
+    }
+    {
+        TempTree t("xref-style-cycle");
+        t.CopyGood();
+        nlohmann::json s = t.Read("styles/house.json");
+        s["fallbackStyle"] = "house.style";
+        t.Write("styles/house.json", s);
+        Registry r; Diagnostics d;
+        CHECK(!LoadContent(t.dir, &r, &d));
+        CHECK(CountCode(d, "FALLBACK_CYCLE") == 1);
+    }
+    {
+        TempTree t("xref-fallback-style");
+        t.CopyGood();
+        nlohmann::json s = t.Read("styles/house.json");
+        s["fallbackStyle"] = "core.style";   // must be a dance style
+        t.Write("styles/house.json", s);
+        Registry r; Diagnostics d;
+        CHECK(!LoadContent(t.dir, &r, &d));
+        CHECK(Has(d, "UNKNOWN_REFERENCE", "styles/house.json", "/fallbackStyle"));
+    }
+    {
+        TempTree t("xref-motion-fallback");
+        t.CopyGood();
+        nlohmann::json m = t.Read("motions/core/knee-bounce.json");
+        m["fallback"] = J("[\"core.swayy\"]");
+        t.Write("motions/core/knee-bounce.json", m);
+        nlohmann::json c = t.Read("characters/dog-head.json");
+        c["fallback"] = J("[\"core.nope\"]");
+        t.Write("characters/dog-head.json", c);
+        Registry r; Diagnostics d;
+        CHECK(!LoadContent(t.dir, &r, &d));
+        CHECK(Has(d, "UNKNOWN_REFERENCE", "motions/core/knee-bounce.json", "/fallback/0"));
+        CHECK(Has(d, "UNKNOWN_REFERENCE", "characters/dog-head.json", "/fallback/0"));
+    }
+    {
+        TempTree t("xref-no-core");
+        t.CopyGood();
+        nlohmann::json s = t.Read("styles/core.json");
+        s["role"] = "dance";
+        t.Write("styles/core.json", s);
+        Registry r; Diagnostics d;
+        CHECK(!LoadContent(t.dir, &r, &d));
+        CHECK(Has(d, "OUT_OF_RANGE", "index.json", "/styles"));
+    }
+    {
+        TempTree t("xref-two-core");
+        t.CopyGood();
+        nlohmann::json s = t.Read("styles/house.json");
+        s["role"] = "core";
+        t.Write("styles/house.json", s);
+        Registry r; Diagnostics d;
+        CHECK(!LoadContent(t.dir, &r, &d));
+        CHECK(Has(d, "OUT_OF_RANGE", "index.json", "/styles"));
+    }
+    {
+        TempTree t("xref-reserved");
+        t.CopyGood();
+        nlohmann::json s = t.Read("styles/house.json");
+        s["phrasePool"].push_back(J("{\"phrase\":\"core.idle-breathe\",\"weight\":1}"));
+        t.Write("styles/house.json", s);
+        Registry r; Diagnostics d;
+        CHECK(!LoadContent(t.dir, &r, &d));
+        CHECK(Has(d, "OUT_OF_RANGE", "styles/house.json", "/phrasePool/1/phrase"));
+    }
+    {
+        TempTree t("xref-layer-motion");
+        t.CopyGood();
+        nlohmann::json p = t.Read("phrases/house/basic-eight.json");
+        p["layers"][1]["motion"] = "core.nope";
+        t.Write("phrases/house/basic-eight.json", p);
+        Registry r; Diagnostics d;
+        CHECK(!LoadContent(t.dir, &r, &d));
+        CHECK(Has(d, "UNKNOWN_REFERENCE", "phrases/house/basic-eight.json", "/layers/1/motion"));
+    }
+    {
+        TempTree t("xref-layer-rules-in-load");
+        t.CopyGood();
+        nlohmann::json p = t.Read("phrases/house/basic-eight.json");
+        p["layers"][1]["role"] = "primary";
+        p["layers"][1]["motion"] = "core.sway";
+        p["layers"][1].erase("weight");
+        t.Write("phrases/house/basic-eight.json", p);
+        Registry r; Diagnostics d;
+        CHECK(!LoadContent(t.dir, &r, &d));
+        CHECK(Has(d, "LAYER_CONFLICT", "phrases/house/basic-eight.json", "/layers/1"));
+    }
+}
+
+TEST(TestContent_LoadMissingListedFile)
+{
+    TempTree t("missing");
+    t.CopyGood();
+    fs::remove(t.dir / "motions/core/sway.json");
+    Registry r; Diagnostics d;
+    CHECK(!LoadContent(t.dir, &r, &d));
+    CHECK(Has(d, "INDEX_MISMATCH", "index.json", "/motions/1"));
+    CHECK(CountCode(d, "INDEX_MISMATCH") == 1);
+    CHECK(CountCode(d, "PARSE_ERROR") == 0);
+}
+
+TEST(TestContent_LoadAtomic)
+{
+    Registry r;
+    Diagnostics d0;
+    CHECK(LoadContent(GoodRoot(), &r, &d0));
+
+    TempTree t("atomic");
+    t.CopyGood();
+    nlohmann::json s = t.Read("styles/house.json");
+    s["phrasePool"][0]["phrase"] = "house.nope";
+    t.Write("styles/house.json", s);
+    Diagnostics d;
+    CHECK(!LoadContent(t.dir, &r, &d));
+    CHECK(d.HasErrors());
+    CHECK(r.styles.size() == 2 && r.phrases.size() == 2 && r.motions.size() == 5 && r.characters.size() == 1);
+    CHECK(r.styles[1].id == "house.style" && r.motions[4].id == "core.idle-clip" && r.styles[1].phrasePool[0].phrase == "house.basic-eight");
+}
+
+TEST(TestContent_AllErrorsSorted)
+{
+    TempTree t("sorted");
+    t.CopyGood();
+    nlohmann::json s = t.Read("styles/house.json");
+    s["phrasePool"][0]["phrase"] = "house.nope";
+    t.Write("styles/house.json", s);
+    nlohmann::json p = t.Read("phrases/house/basic-eight.json");
+    p["layers"][1]["motion"] = "core.nope";
+    p["layers"][0]["motion"] = "house.nope";
+    t.Write("phrases/house/basic-eight.json", p);
+    Registry r; Diagnostics d;
+    CHECK(!LoadContent(t.dir, &r, &d));
+    CHECK(d.items.size() == 3);
+    if (d.items.size() == 3) {
+        CHECK(d.items[0].file == "phrases/house/basic-eight.json" && d.items[0].pointer == "/layers/0/motion");
+        CHECK(d.items[1].file == "phrases/house/basic-eight.json" && d.items[1].pointer == "/layers/1/motion");
+        CHECK(d.items[2].file == "styles/house.json" && d.items[2].pointer == "/phrasePool/0/phrase");
+    }
+}
+
+TEST(TestContent_IndexCap)
+{
+    TempTree t("cap");
+    WriteFile(t.dir / "index.json", "{}");
+    for (int i = 0; i < 2000; i++) WriteFile(t.dir / ("f" + std::to_string(i) + ".json"), "{}");
+    ContentIndex idx;
+    Diagnostics d;
+    CheckIndexComplete(t.dir, idx, &d);
+    CHECK(CountCode(d, "TOO_LARGE") == 1);
+    CHECK(d.items.size() == 1);   // enumeration stopped at the cap, no per-file noise
+
+    fs::remove(t.dir / "f0.json");   // 1999 + index.json = 2000: allowed
+    Diagnostics d2;
+    CheckIndexComplete(t.dir, idx, &d2);
+    CHECK(CountCode(d2, "TOO_LARGE") == 0);
+}
