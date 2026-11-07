@@ -1,0 +1,304 @@
+// test_bind.cpp
+//
+// Phase 17 M1 Task 5: descriptor choice and character binding (spec 5.2, 5.3, 6.4, 9.1).
+
+#include "../mini_test.h"
+#include "dance/bind.h"
+
+#include <algorithm>
+#include <filesystem>
+#include <fstream>
+
+using namespace dance;
+namespace fs = std::filesystem;
+
+namespace {
+
+fs::path FixtureDir() { return fs::path(__FILE__).parent_path() / "fixtures"; }
+
+RigModel LoadFixtureRig()
+{
+    std::ifstream f(FixtureDir() / "rigs" / "meshy-skeleton-67.json", std::ios::binary);
+    nlohmann::json j = nlohmann::json::parse(f);
+    RigModel rig;
+    rig.rootAncestors = Mat4Identity();
+    for (int i = 0; i < 16; i++) rig.rootAncestors.m[i] = j["rootAncestors"][i].get<float>();
+    rig.height = j["height"].get<float>();
+    for (const auto& e : j["joints"]) {
+        RigJoint r;
+        r.name = e["name"].get<std::string>();
+        r.parent = e["parent"].get<int>();
+        r.restT = { e["t"][0].get<float>(), e["t"][1].get<float>(), e["t"][2].get<float>() };
+        r.restR = { e["r"][0].get<float>(), e["r"][1].get<float>(), e["r"][2].get<float>(), e["r"][3].get<float>() };
+        r.restS = { e["s"][0].get<float>(), e["s"][1].get<float>(), e["s"][2].get<float>() };
+        rig.joints.push_back(r);
+    }
+    for (const auto& c : j["clips"]) {
+        RigClip rc;
+        rc.name = c["name"].get<std::string>();
+        rc.duration = c["duration"].get<float>();
+        for (const auto& a : c["animatedJoints"]) rc.animatedJoints.push_back(a.get<int>());
+        rig.clips.push_back(rc);
+    }
+    return rig;
+}
+
+Registry LoadGood()
+{
+    Registry r;
+    Diagnostics d;
+    LoadContent(FixtureDir() / "content-good", &r, &d);
+    return r;
+}
+
+RigJoint MakeJoint(const char* name, int parent, Vec3 t)
+{
+    RigJoint j;
+    j.name = name; j.parent = parent; j.restT = t; j.restR = QuatIdentity();
+    j.restS = { 1, 1, 1 };
+    return j;
+}
+
+RigModel MakeRig()
+{
+    RigModel rig;
+    rig.rootAncestors = Mat4Identity();
+    rig.height = 1.0f;
+    return rig;
+}
+
+RigModel DogRig()
+{
+    RigModel rig = MakeRig();
+    rig.joints.push_back(MakeJoint("root", -1, { 0, 0, 0 }));
+    rig.joints.push_back(MakeJoint("dog_neck_01", 0, { 0, 1, 0 }));
+    rig.joints.push_back(MakeJoint("dog_head", 1, { 0, 0.2f, 0 }));
+    return rig;
+}
+
+int FindJoint(const RigModel& rig, const char* name)
+{
+    for (size_t i = 0; i < rig.joints.size(); i++) if (rig.joints[i].name == name) return (int)i;
+    return -1;
+}
+
+int FindClip(const RigModel& rig, const char* name)
+{
+    for (size_t i = 0; i < rig.clips.size(); i++) if (rig.clips[i].name == name) return (int)i;
+    return -1;
+}
+
+const MotionCheck* FindMotionCheck(const CompatibilityReport& r, const char* id)
+{
+    for (const MotionCheck& m : r.motions) if (m.id == id) return &m;
+    return nullptr;
+}
+
+bool Has(const std::vector<std::string>& v, const std::string& s) { return std::find(v.begin(), v.end(), s) != v.end(); }
+
+Character MakeChar(const char* id, const char* file, const char* prefix)
+{
+    Character c;
+    c.id = id;
+    if (file) c.matchFile = file;
+    if (prefix) c.matchJointPrefix = prefix;
+    return c;
+}
+
+}  // namespace
+
+TEST(TestBind_SpecR1)
+{
+    RigModel rig = LoadFixtureRig();
+    CHECK(rig.joints.size() == 67);
+    CHECK(MixamoMatchCount(rig) == 19);
+    Registry empty;
+    DescriptorChoice ch = ChooseDescriptor(rig, "skeleton-30k-slim.glb", nullptr, empty);
+    CHECK(ch.source == "mixamo");
+    BoundCharacter bc;
+    CompatibilityReport rep = BindCharacter(rig, ch.desc, empty, &bc);
+    CHECK(rep.status == "OK");
+    CHECK(rep.mapped.size() == 19);
+    CHECK(rep.missing.empty());
+    CHECK(bc.modelJoint[(int)Joint::Chest] == FindJoint(rig, "mixamorig:Spine2"));
+    CHECK(bc.modelJoint[(int)Joint::Spine] == FindJoint(rig, "mixamorig:Spine"));
+    int spine1 = FindJoint(rig, "mixamorig:Spine1");
+    CHECK(spine1 >= 0);
+    for (int i = 0; i < (int)Joint::Count; i++) CHECK(bc.modelJoint[i] != spine1);
+}
+
+TEST(TestBind_SpecR2)
+{
+    RigModel rig = LoadFixtureRig();   // root joint "mixamorig:Hips"
+    Registry reg;
+    reg.characters.push_back(MakeChar("c.file", "model.glb", nullptr));
+    reg.characters.push_back(MakeChar("c.prefix", nullptr, "mixamorig:"));
+    Character sidecar = MakeChar("sidecar", nullptr, nullptr);
+    sidecar.hasJoint[(int)Joint::Hips] = true;
+    sidecar.joints[(int)Joint::Hips].bone = "mixamorig:Hips";
+
+    CHECK(ChooseDescriptor(rig, "model.glb", &sidecar, reg).source == "sidecar");
+    CHECK(ChooseDescriptor(rig, "model.glb", &sidecar, reg).desc.id == "sidecar");
+    DescriptorChoice c2 = ChooseDescriptor(rig, "model.glb", nullptr, reg);
+    CHECK(c2.source == "match.file");
+    CHECK(c2.desc.id == "c.file");
+    reg.characters.erase(reg.characters.begin());
+    DescriptorChoice c3 = ChooseDescriptor(rig, "model.glb", nullptr, reg);
+    CHECK(c3.source == "match.jointPrefix");
+    CHECK(c3.desc.id == "c.prefix");
+    reg.characters.clear();
+    CHECK(ChooseDescriptor(rig, "model.glb", nullptr, reg).source == "mixamo");
+
+    RigModel rig2 = MakeRig();
+    rig2.joints.push_back(MakeJoint("Hips", -1, { 0, 0, 0 }));
+    CHECK(ChooseDescriptor(rig2, "x.glb", nullptr, reg).source == "generic");
+}
+
+TEST(TestBind_SpecR3)
+{
+    Registry reg = LoadGood();
+    CHECK(reg.FindCharacter("char.dog-head") >= 0);
+    RigModel rig = DogRig();
+    const Character& dog = reg.characters[reg.FindCharacter("char.dog-head")];
+    BoundCharacter bc;
+    CompatibilityReport rep = BindCharacter(rig, dog, reg, &bc);
+    CHECK(rep.status == "OK");
+    CHECK(rep.mapped.size() == 2);
+    CHECK(bc.modelJoint[(int)Joint::Neck] == 1);
+    CHECK(bc.modelJoint[(int)Joint::Head] == 2);
+    CHECK(bc.modelJoint[(int)Joint::Hips] == -1);
+    const MotionCheck* nod = FindMotionCheck(rep, "core.head-nod");
+    CHECK(nod && nod->usable && nod->reason.empty());
+    const MotionCheck* knee = FindMotionCheck(rep, "core.knee-bounce");
+    CHECK(knee && !knee->usable && knee->reason == "MISSING_JOINT LeftUpperLeg");
+    CHECK(rep.motions.size() == reg.motions.size());
+    CHECK(bc.hasLimits[1] && bc.limits[1].hi[1] == 30.0f);
+    CHECK(rep.phrasesPerStyle.size() == reg.styles.size());
+}
+
+TEST(TestBind_SpecR4)
+{
+    Registry reg;
+    RigModel empty = MakeRig();
+    BoundCharacter bc;
+    CHECK(BindCharacter(empty, GenericDescriptor(empty), reg, &bc).status == "RIG_UNSUPPORTED");
+    RigModel ab = MakeRig();
+    ab.joints.push_back(MakeJoint("a", -1, { 0, 0, 0 }));
+    ab.joints.push_back(MakeJoint("b", 0, { 0, 1, 0 }));
+    CHECK(BindCharacter(ab, GenericDescriptor(ab), reg, &bc).status == "RIG_UNSUPPORTED");
+    DescriptorChoice ch = ChooseDescriptor(ab, "ab.glb", nullptr, reg);
+    CHECK(ch.source == "generic");
+    CHECK(BindCharacter(ab, ch.desc, reg, &bc).status == "RIG_UNSUPPORTED");
+}
+
+TEST(TestBind_ClipBinding)
+{
+    RigModel rig = LoadFixtureRig();
+    Registry reg = LoadGood();
+    Character mx = MixamoDescriptor(rig);
+    BoundCharacter bc;
+    CompatibilityReport rep = BindCharacter(rig, mx, reg, &bc);
+    int idle = reg.FindMotion("core.idle-clip");
+    CHECK(idle >= 0);
+    const MotionCheck* mc = FindMotionCheck(rep, "core.idle-clip");
+    CHECK(mc && mc->usable);
+    CHECK(bc.motionClip[idle] == FindClip(rig, "Idle_02"));
+    CHECK(bc.motionClip[idle] >= 0);
+    CHECK(bc.motionUsable[idle]);
+
+    // a missing clip
+    Motion nope = reg.motions[idle];
+    nope.id = "t.nope"; nope.clip = "Nope";
+    reg.motions.push_back(nope);
+    // a clip that animates no head joint
+    RigModel rig2 = rig;
+    RigClip hands;
+    hands.name = "HandsOnly"; hands.duration = 1.0f;
+    hands.animatedJoints.push_back(FindJoint(rig, "mixamorig:LeftHand"));
+    rig2.clips.push_back(hands);
+    Motion emp = reg.motions[idle];
+    emp.id = "t.empty"; emp.clip = "HandsOnly"; emp.regions.clear(); emp.regions.push_back(Region::Head);
+    reg.motions.push_back(emp);
+    // a zero-duration clip
+    RigClip zero;
+    zero.name = "Zero"; zero.duration = 0.0f;
+    zero.animatedJoints.push_back(FindJoint(rig, "mixamorig:Head"));
+    rig2.clips.push_back(zero);
+    Motion zm = reg.motions[idle];
+    zm.id = "t.zero"; zm.clip = "Zero";
+    reg.motions.push_back(zm);
+
+    BoundCharacter bc2;
+    CompatibilityReport rep2 = BindCharacter(rig2, MixamoDescriptor(rig2), reg, &bc2);
+    const MotionCheck* a = FindMotionCheck(rep2, "t.nope");
+    CHECK(a && !a->usable && a->reason == "MISSING_CLIP Nope");
+    const MotionCheck* b = FindMotionCheck(rep2, "t.empty");
+    CHECK(b && !b->usable && b->reason == "EMPTY_CLIP HandsOnly");
+    const MotionCheck* c = FindMotionCheck(rep2, "t.zero");
+    CHECK(c && !c->usable && c->reason == "EMPTY_CLIP Zero");
+    CHECK(bc2.motionClip[reg.FindMotion("t.nope")] == -1);
+}
+
+TEST(TestBind_ModelRegions)
+{
+    RigModel rig = LoadFixtureRig();
+    BoundCharacter bc;
+    Registry reg;
+    BindCharacter(rig, MixamoDescriptor(rig), reg, &bc);
+    CHECK(bc.modelRegion[FindJoint(rig, "mixamorig:LeftHandIndex1")] == Region::LeftArm);
+    CHECK(bc.modelRegion[FindJoint(rig, "mixamorig:Spine1")] == Region::Core);
+    CHECK(bc.modelRegion[FindJoint(rig, "mixamorig:HeadTop_End")] == Region::Head);
+    CHECK(bc.modelRegion[FindJoint(rig, "mixamorig:Hips")] == Region::Core);
+    CHECK(bc.order.size() == rig.joints.size());
+}
+
+TEST(TestBind_BoneCaseSensitive)
+{
+    RigModel rig = LoadFixtureRig();
+    Character d = MixamoDescriptor(rig);
+    d.joints[(int)Joint::Hips].bone = "mixamorig:hips";
+    BoundCharacter bc;
+    Registry reg;
+    CompatibilityReport rep = BindCharacter(rig, d, reg, &bc);
+    CHECK(bc.modelJoint[(int)Joint::Hips] == -1);
+    CHECK(std::find(rep.missing.begin(), rep.missing.end(), Joint::Hips) != rep.missing.end());
+    CHECK(Has(rep.warnings, "MISSING_BONE Hips mixamorig:hips"));
+}
+
+TEST(TestBind_NeutralOffsets)
+{
+    RigModel rig = LoadFixtureRig();
+    Character withClip = MixamoDescriptor(rig);
+    CHECK(withClip.neutralClip == "Idle_02");
+
+    // a T-pose rig without the clip: arm along +X (the figure's left), forearm further out
+    RigModel t = MakeRig();
+    t.joints.push_back(MakeJoint("mixamorig:Hips", -1, { 0, 1, 0 }));
+    t.joints.push_back(MakeJoint("mixamorig:LeftArm", 0, { 0.2f, 0, 0 }));
+    t.joints.push_back(MakeJoint("mixamorig:LeftForeArm", 1, { 0.3f, 0, 0 }));
+    Character d = MixamoDescriptor(t);
+    CHECK(d.neutralClip.empty());
+    CHECK(d.hasNeutralOffset[(int)Joint::LeftUpperArm]);
+    BoundCharacter bc;
+    Registry reg;
+    BindCharacter(t, d, reg, &bc);
+    std::vector<Mat4> restG, neutG;
+    ComputeGlobals(t, bc.order, RestPose(t), &restG);
+    ComputeGlobals(t, bc.order, bc.neutral, &neutG);
+    float restY = Mat4TransformPoint(restG[2], { 0, 0, 0 }).y;
+    float neutY = Mat4TransformPoint(neutG[2], { 0, 0, 0 }).y;
+    CHECK(neutY < restY - 0.1f);
+}
+
+TEST(TestBind_NonUniformScaleWarning)
+{
+    RigModel rig = MakeRig();
+    rig.joints.push_back(MakeJoint("mixamorig:Hips", -1, { 0, 1, 0 }));
+    rig.joints.push_back(MakeJoint("mixamorig:Spine", 0, { 0, 0.1f, 0 }));
+    rig.joints[1].restS = { 1, 1, 1.05f };
+    Registry reg;
+    BoundCharacter bc;
+    CompatibilityReport rep = BindCharacter(rig, GenericDescriptor(rig), reg, &bc);
+    CHECK(Has(rep.warnings, "NONUNIFORM_SCALE mixamorig:Spine"));
+    CHECK(!Has(rep.warnings, "NONUNIFORM_SCALE mixamorig:Hips"));
+}

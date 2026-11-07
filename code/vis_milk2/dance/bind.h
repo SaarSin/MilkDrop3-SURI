@@ -1,0 +1,54 @@
+// bind.h
+//
+// Phase 17 M1: choosing a character descriptor and binding it to a model rig (spec 5.2, 5.3, 6.4, 9.1).
+#pragma once
+
+#include "dance/content.h"
+#include "dance/pose.h"
+#include "dance/rig.h"
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace dance {
+
+struct DescriptorChoice {
+    std::string source;   // "sidecar" | "match.file" | "match.jointPrefix" | "mixamo" | "generic"
+    Character desc;
+};
+
+// sidecar: the parsed <model>.dance.json or nullptr. modelFileName: file name only (e.g. "skeleton-30k-slim.glb").
+DescriptorChoice ChooseDescriptor(const RigModel& rig, const std::string& modelFileName,
+                                  const Character* sidecar, const Registry& reg);
+Character MixamoDescriptor(const RigModel& rig);    // 5.2 step 4 (bones as found: with or without "mixamorig:")
+int MixamoMatchCount(const RigModel& rig);          // canonical joints that resolve by the Mixamo table
+Character GenericDescriptor(const RigModel& rig);   // 5.2 step 5
+
+struct MotionCheck { std::string id; bool usable; std::string reason; };   // "" | "MISSING_JOINT <Joint>" | "MISSING_CLIP <name>" | "EMPTY_CLIP <name>"
+
+struct CompatibilityReport {
+    std::string status;                             // "OK" | "RIG_UNSUPPORTED"
+    std::vector<Joint> mapped, missing;
+    std::vector<std::string> warnings;              // "MISSING_BONE <Joint> <bone>", "NONUNIFORM_SCALE <joint name>"
+    std::vector<MotionCheck> motions;               // registry order
+    std::vector<std::pair<std::string, std::vector<std::string>>> phrasesPerStyle;   // style id -> usable phrase ids (pool order)
+};
+
+struct BoundCharacter {
+    int modelJoint[(int)Joint::Count];              // -1 = absent
+    std::vector<int> order;                         // ParentFirstOrder
+    std::vector<Region> modelRegion;                // per model joint: region of the nearest mapped ancestor-or-self, else Core
+    std::vector<Quat> correction;                   // per model joint (identity default)
+    std::vector<bool> hasLimits;
+    std::vector<LimitsDeg> limits;                  // per model joint
+    Pose neutral;                                   // rest + neutral.offsets (M1); the neutral clip is applied in M3a
+    std::string neutralClip;
+    float neutralTime;
+    std::vector<int> motionClip;                    // per registry motion: model clip index, or -1
+    std::vector<bool> motionUsable, phraseUsable;   // per registry motion / phrase
+    BoundCharacter();
+};
+
+CompatibilityReport BindCharacter(const RigModel& rig, const Character& desc, const Registry& reg, BoundCharacter* out);
+
+} // namespace dance

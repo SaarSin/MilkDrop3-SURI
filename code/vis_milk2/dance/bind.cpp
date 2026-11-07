@@ -1,0 +1,312 @@
+// bind.cpp
+//
+// Phase 17 M1: descriptor choice (spec 5.2) and character binding with a compatibility report (5.3, 6.4, 9.1).
+
+#include "dance/bind.h"
+
+#include <algorithm>
+#include <cctype>
+
+namespace dance {
+
+namespace {
+
+// 5.2 step 4: canonical joint -> Mixamo bone name (without the "mixamorig:" prefix).
+const char* MixamoName(Joint j)
+{
+    switch (j) {
+    case Joint::Hips: return "Hips";
+    case Joint::Spine: return "Spine";
+    case Joint::Chest: return "Spine2";
+    case Joint::Neck: return "Neck";
+    case Joint::Head: return "Head";
+    case Joint::LeftShoulder: return "LeftShoulder";
+    case Joint::LeftUpperArm: return "LeftArm";
+    case Joint::LeftLowerArm: return "LeftForeArm";
+    case Joint::LeftHand: return "LeftHand";
+    case Joint::RightShoulder: return "RightShoulder";
+    case Joint::RightUpperArm: return "RightArm";
+    case Joint::RightLowerArm: return "RightForeArm";
+    case Joint::RightHand: return "RightHand";
+    case Joint::LeftUpperLeg: return "LeftUpLeg";
+    case Joint::LeftLowerLeg: return "LeftLeg";
+    case Joint::LeftFoot: return "LeftFoot";
+    case Joint::RightUpperLeg: return "RightUpLeg";
+    case Joint::RightLowerLeg: return "RightLeg";
+    case Joint::RightFoot: return "RightFoot";
+    default: return nullptr;
+    }
+}
+
+int FindByName(const RigModel& rig, const std::string& name)
+{
+    for (size_t i = 0; i < rig.joints.size(); i++)
+        if (rig.joints[i].name == name) return (int)i;
+    return -1;
+}
+
+int FindClipByName(const RigModel& rig, const std::string& name)
+{
+    for (size_t i = 0; i < rig.clips.size(); i++)
+        if (rig.clips[i].name == name) return (int)i;
+    return -1;
+}
+
+std::string Lower(std::string s)
+{
+    for (char& c : s) c = (char)std::tolower((unsigned char)c);
+    return s;
+}
+
+bool StartsWith(const std::string& s, const std::string& prefix)
+{
+    return s.size() >= prefix.size() && s.compare(0, prefix.size(), prefix) == 0;
+}
+
+bool Contains(const std::vector<Region>& v, Region r)
+{
+    return std::find(v.begin(), v.end(), r) != v.end();
+}
+
+void SetBone(Character* c, Joint j, const std::string& bone)
+{
+    c->hasJoint[(int)j] = true;
+    c->joints[(int)j].bone = bone;
+}
+
+}  // namespace
+
+BoundCharacter::BoundCharacter() : neutralTime(0)
+{
+    for (int i = 0; i < (int)Joint::Count; i++) modelJoint[i] = -1;
+}
+
+int MixamoMatchCount(const RigModel& rig)
+{
+    int n = 0;
+    for (int i = 0; i < (int)Joint::Count; i++) {
+        std::string base = MixamoName((Joint)i);
+        if (FindByName(rig, "mixamorig:" + base) >= 0 || FindByName(rig, base) >= 0) n++;
+    }
+    return n;
+}
+
+Character MixamoDescriptor(const RigModel& rig)
+{
+    Character c;
+    c.id = "builtin.mixamo";
+    for (int i = 0; i < (int)Joint::Count; i++) {
+        std::string base = MixamoName((Joint)i);
+        int k = FindByName(rig, "mixamorig:" + base);
+        if (k < 0) k = FindByName(rig, base);
+        if (k >= 0) SetBone(&c, (Joint)i, rig.joints[k].name);
+    }
+    if (FindClipByName(rig, "Idle_02") >= 0) {
+        c.neutralClip = "Idle_02";
+        c.neutralTime = 0;
+    } else {
+        c.hasNeutralOffset[(int)Joint::LeftUpperArm] = true;
+        c.neutralOffsetDeg[(int)Joint::LeftUpperArm] = { 0, 0, -75 };
+        c.hasNeutralOffset[(int)Joint::RightUpperArm] = true;
+        c.neutralOffsetDeg[(int)Joint::RightUpperArm] = { 0, 0, 75 };
+    }
+    return c;
+}
+
+Character GenericDescriptor(const RigModel& rig)
+{
+    Character c;
+    c.id = "builtin.generic";
+    for (int i = 0; i < (int)Joint::Count; i++) {
+        const std::string id = Lower(JointName((Joint)i));
+        for (size_t k = 0; k < rig.joints.size(); k++) {
+            const std::string& n = rig.joints[k].name;
+            size_t colon = n.rfind(':');
+            std::string tail = colon == std::string::npos ? n : n.substr(colon + 1);
+            if (Lower(tail) == id) { SetBone(&c, (Joint)i, n); break; }
+        }
+    }
+    return c;
+}
+
+DescriptorChoice ChooseDescriptor(const RigModel& rig, const std::string& modelFileName,
+                                  const Character* sidecar, const Registry& reg)
+{
+    DescriptorChoice ch;
+    if (sidecar) {
+        ch.source = "sidecar";
+        ch.desc = *sidecar;
+        return ch;
+    }
+    for (const Character& c : reg.characters) {
+        if (!c.matchFile.empty() && c.matchFile == modelFileName) {
+            ch.source = "match.file";
+            ch.desc = c;
+            return ch;
+        }
+    }
+    std::string rootName;
+    for (const RigJoint& j : rig.joints)
+        if (j.parent < 0) { rootName = j.name; break; }
+    if (!rootName.empty()) {
+        for (const Character& c : reg.characters) {
+            if (!c.matchJointPrefix.empty() && StartsWith(rootName, c.matchJointPrefix)) {
+                ch.source = "match.jointPrefix";
+                ch.desc = c;
+                return ch;
+            }
+        }
+    }
+    if (MixamoMatchCount(rig) >= 15) {
+        ch.source = "mixamo";
+        ch.desc = MixamoDescriptor(rig);
+        return ch;
+    }
+    ch.source = "generic";
+    ch.desc = GenericDescriptor(rig);
+    return ch;
+}
+
+CompatibilityReport BindCharacter(const RigModel& rig, const Character& desc, const Registry& reg, BoundCharacter* out)
+{
+    CompatibilityReport rep;
+    BoundCharacter bc;
+    const size_t n = rig.joints.size();
+
+    // joints
+    for (int i = 0; i < (int)Joint::Count; i++) {
+        const Joint j = (Joint)i;
+        int k = -1;
+        if (desc.hasJoint[i]) {
+            k = FindByName(rig, desc.joints[i].bone);
+            if (k < 0) rep.warnings.push_back(std::string("MISSING_BONE ") + JointName(j) + " " + desc.joints[i].bone);
+        }
+        bc.modelJoint[i] = k;
+        (k >= 0 ? rep.mapped : rep.missing).push_back(j);
+    }
+
+    bc.order = ParentFirstOrder(rig);
+
+    // per model joint: canonical joint (first one mapped to it), correction, limits
+    std::vector<int> canon(n, -1);
+    bc.correction.assign(n, QuatIdentity());
+    bc.hasLimits.assign(n, false);
+    LimitsDeg wide;
+    for (int k = 0; k < 3; k++) { wide.lo[k] = -180; wide.hi[k] = 180; }
+    bc.limits.assign(n, wide);
+    for (int i = 0; i < (int)Joint::Count; i++) {
+        const int k = bc.modelJoint[i];
+        if (k < 0) continue;
+        if (canon[k] < 0) canon[k] = i;
+        bc.correction[k] = desc.joints[i].rotationCorrection;
+        bc.hasLimits[k] = desc.joints[i].hasLimits;
+        bc.limits[k] = desc.joints[i].limits;
+    }
+
+    // regions: nearest mapped ancestor-or-self, else Core (5.1)
+    bc.modelRegion.assign(n, Region::Core);
+    for (size_t k = 0; k < n; k++) {
+        int cur = (int)k;
+        for (size_t guard = 0; cur >= 0 && cur < (int)n && guard <= n; guard++) {
+            if (canon[cur] >= 0) { bc.modelRegion[k] = RegionOf((Joint)canon[cur]); break; }
+            cur = rig.joints[cur].parent;
+        }
+    }
+
+    // neutral pose: rest + neutral.offsets (a neutral clip is only recorded in M1)
+    bc.neutral = RestPose(rig);
+    bc.neutralClip = desc.neutralClip;
+    bc.neutralTime = desc.neutralTime;
+    {
+        std::vector<Quat> delta(n, QuatIdentity());
+        for (int i = 0; i < (int)Joint::Count; i++) {
+            const int k = bc.modelJoint[i];
+            if (k < 0 || !desc.hasNeutralOffset[i]) continue;
+            const Vec3& o = desc.neutralOffsetDeg[i];
+            delta[k] = FromEulerDeg(o.x, o.y, o.z);
+        }
+        if (n > 0)
+            ApplyCharacterDeltas(rig, bc.order, delta.data(), nullptr, bc.correction.data(), &bc.neutral, nullptr);
+    }
+
+    // non-uniform scale warnings (6.4), from the rest pose
+    if (n > 0) {
+        std::vector<Mat4> g;
+        ComputeGlobals(rig, bc.order, RestPose(rig), &g);
+        for (size_t k = 0; k < n && k < g.size(); k++)
+            if (!Mat4ScaleIsUniform(g[k], 0.01f)) rep.warnings.push_back("NONUNIFORM_SCALE " + rig.joints[k].name);
+    }
+
+    // motions
+    const size_t nm = reg.motions.size();
+    bc.motionClip.assign(nm, -1);
+    bc.motionUsable.assign(nm, false);
+    for (size_t m = 0; m < nm; m++) {
+        const Motion& mo = reg.motions[m];
+        MotionCheck chk;
+        chk.id = mo.id;
+        chk.usable = false;
+        if (mo.kind == "clip") {
+            const int ci = FindClipByName(rig, mo.clip);
+            if (ci < 0) {
+                chk.reason = "MISSING_CLIP " + mo.clip;
+            } else {
+                const RigClip& rc = rig.clips[ci];
+                bool touches = false;
+                const std::vector<Region> regs = MotionRegions(mo);
+                for (int a : rc.animatedJoints) {
+                    if (a < 0 || a >= (int)n) continue;
+                    if (regs.empty() || Contains(regs, bc.modelRegion[a])) { touches = true; break; }
+                }
+                if (!(rc.duration > 0) || !touches) chk.reason = "EMPTY_CLIP " + mo.clip;
+                else bc.motionClip[m] = ci;
+            }
+        }
+        if (chk.reason.empty()) {
+            std::vector<int> req;
+            for (Joint j : mo.requiredJoints) req.push_back((int)j);
+            std::sort(req.begin(), req.end());
+            for (int j : req) {
+                if (bc.modelJoint[j] < 0) {
+                    chk.reason = std::string("MISSING_JOINT ") + JointName((Joint)j);
+                    break;
+                }
+            }
+        }
+        if (chk.reason.empty()) chk.usable = true;
+        else bc.motionClip[m] = -1;
+        bc.motionUsable[m] = chk.usable;
+        rep.motions.push_back(chk);
+    }
+
+    // phrases: usable when every primary layer's motion is usable (an unusable accent is dropped later)
+    bc.phraseUsable.assign(reg.phrases.size(), false);
+    for (size_t p = 0; p < reg.phrases.size(); p++) {
+        bool ok = true;
+        for (const Layer& ly : reg.phrases[p].layers) {
+            if (ly.role != "primary") continue;
+            const int mi = reg.FindMotion(ly.motion);
+            if (mi < 0 || !bc.motionUsable[mi]) { ok = false; break; }
+        }
+        bc.phraseUsable[p] = ok;
+    }
+    for (const Style& s : reg.styles) {
+        std::vector<std::string> usable;
+        for (const PoolEntry& pe : s.phrasePool) {
+            const int pi = reg.FindPhrase(pe.phrase);
+            if (pi >= 0 && bc.phraseUsable[pi]) usable.push_back(pe.phrase);
+        }
+        rep.phrasesPerStyle.push_back(std::make_pair(s.id, usable));
+    }
+
+    // status
+    bool anyClip = false;
+    for (int c : bc.motionClip) if (c >= 0) anyClip = true;
+    if (n == 0 || (rep.mapped.empty() && !anyClip)) rep.status = "RIG_UNSUPPORTED";
+    else rep.status = "OK";
+
+    if (out) *out = bc;
+    return rep;
+}
+
+} // namespace dance
