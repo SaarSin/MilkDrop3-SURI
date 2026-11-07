@@ -102,6 +102,8 @@
     <ClCompile Include="dance\test_vendor.cpp" />
     <ClCompile Include="dance\test_random.cpp" />
     <ClCompile Include="..\vis_milk2\dance\seeded_random.cpp" />
+    <ClCompile Include="dance\test_quat.cpp" />
+    <ClCompile Include="..\vis_milk2\dance\quat.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="mini_test.h" />
