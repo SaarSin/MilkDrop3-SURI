@@ -1,0 +1,341 @@
+// test_beat.cpp
+//
+// Phase 17 M2: tests for the dance beat tracker (dance/beat_tracker.*), ported from phase 16. Signals are synthesised in
+// memory (click trains, noise, gaps); nothing is read from disk or the audio device.
+
+#include "../mini_test.h"
+#include "dance/beat_tracker.h"
+#include <cmath>
+
+using namespace dance;
+
+static bool Near(float a, float b, float eps) { return fabsf(a - b) <= eps; }
+
+// Click-train generator: one loud frame at each beat, quiet in between. 'level' scales all bands.
+struct Clicks {
+    double bpm; double fps; double t; long lastBeat; float level;
+    Clicks(double b, double f, float lv = 1.f) : bpm(b), fps(f), t(0), lastBeat(-1), level(lv) {}
+    void Step(BeatTracker &bt) {
+        long beat = (long)floor(t * bpm / 60.0);
+        bool click = beat != lastBeat;
+        lastBeat = beat;
+        if (click) bt.Add(level * 1.0f, level * 0.6f, level * 0.4f, (float)(1.0 / fps));
+        else       bt.Add(level * 0.1f, level * 0.1f, level * 0.05f, (float)(1.0 / fps));
+        t += 1.0 / fps;
+    }
+};
+
+static void RunClicks(BeatTracker &bt, double bpm, double fps, double seconds) {
+    Clicks c(bpm, fps);
+    long n = (long)(seconds * fps);
+    for (long i = 0; i < n; i++) c.Step(bt);
+}
+
+static unsigned g_seed = 12345u;
+static float Rand01() { g_seed = g_seed * 1664525u + 1013904223u; return (float)(g_seed >> 8) / 16777216.f; }
+
+TEST(TestBeat_ClickTrains) {
+    const double bpms[3] = { 90, 124, 150 };
+    for (int k = 0; k < 3; k++) {
+        BeatTracker bt;
+        RunClicks(bt, bpms[k], 100.0, 6.5);
+        MusicSnapshot s = bt.Snapshot(0.f);
+        CHECK(Near(s.bpm, (float)bpms[k], 3.f));
+    }
+}
+
+TEST(TestBeat_ClickTrains60Hz) {
+    const double bpms[3] = { 90, 124, 150 };
+    for (int k = 0; k < 3; k++) {
+        BeatTracker bt;
+        RunClicks(bt, bpms[k], 60.0, 6.5);
+        MusicSnapshot s = bt.Snapshot(0.f);
+        CHECK(Near(s.bpm, (float)bpms[k], 3.f));
+    }
+}
+
+TEST(TestBeat_NotEnoughHistory) {
+    BeatTracker bt;
+    RunClicks(bt, 120, 60.0, 1.0);
+    MusicSnapshot s = bt.Snapshot(0.f);
+    CHECK(s.bpm == 0.f);
+    CHECK(s.confidence == 0.f);
+    CHECK(s.beatPhase >= 0.f && s.beatPhase < 1.f);
+}
+
+TEST(TestBeat_OctaveFolding) {
+    // 60 BPM folds up to 120, 45 up to 90, 200 down to 100; result is always in [70,180].
+    const double in[3]  = { 60, 45, 200 };
+    const float  out[3] = { 120.f, 90.f, 100.f };
+    for (int k = 0; k < 3; k++) {
+        BeatTracker bt;
+        RunClicks(bt, in[k], 100.0, 8.0);
+        MusicSnapshot s = bt.Snapshot(0.f);
+        CHECK(s.bpm >= 70.f && s.bpm <= 180.f);
+        CHECK(Near(s.bpm, out[k], 4.f));
+    }
+}
+
+TEST(TestBeat_ConfidenceHighForClicksLowForNoise) {
+    BeatTracker clicks;
+    RunClicks(clicks, 124, 60.0, 8.0);
+    CHECK(clicks.Snapshot(0.f).confidence > 0.7f);
+    CHECK(clicks.Snapshot(0.f).confidence <= 1.f);
+
+    BeatTracker noise;
+    for (int i = 0; i < 60 * 8; i++)
+        noise.Add(Rand01() * 1.5f, Rand01() * 1.5f, Rand01() * 1.5f, 1.f / 60.f);
+    CHECK(noise.Snapshot(0.f).confidence < 0.3f);
+}
+
+TEST(TestBeat_BeatPhaseTracksClicks) {
+    BeatTracker bt;
+    Clicks c(120, 100.0);
+    for (int i = 0; i < 700; i++) c.Step(bt);   // 7 s, a click every 50 frames
+    // step to the next click frame (the frame where lastBeat changes), then one more
+    long before = c.lastBeat;
+    while (c.lastBeat == before) c.Step(bt);
+    c.Step(bt);
+    float p0 = bt.Snapshot(0.f).beatPhase;
+    for (int i = 0; i < 25; i++) c.Step(bt);    // half a beat later
+    float p1 = bt.Snapshot(0.f).beatPhase;
+    CHECK(p0 >= 0.f && p0 < 1.f && p1 >= 0.f && p1 < 1.f);
+    float d = p1 - p0; if (d < 0) d += 1.f;
+    CHECK(Near(d, 0.5f, 0.12f));
+    CHECK(p0 < 0.15f || p0 > 0.85f);
+}
+
+TEST(TestBeat_SilenceNeedsDuration) {
+    // 0.5 s gap: never silent
+    {
+        BeatTracker bt; Clicks c(124, 60.0);
+        for (int i = 0; i < 60 * 5; i++) c.Step(bt);
+        CHECK(!bt.Snapshot(0.f).silent);
+        bool any = false;
+        for (int i = 0; i < 30; i++) { bt.Add(0, 0, 0, 1.f / 60.f); any = any || bt.Snapshot(0.f).silent; }
+        CHECK(!any);
+    }
+    // 2 s gap: silent at the end, and music ends the silence again
+    {
+        BeatTracker bt; Clicks c(124, 60.0);
+        for (int i = 0; i < 60 * 5; i++) c.Step(bt);
+        for (int i = 0; i < 120; i++) bt.Add(0, 0, 0, 1.f / 60.f);
+        CHECK(bt.Snapshot(0.f).silent);
+        for (int i = 0; i < 60; i++) c.Step(bt);
+        CHECK(!bt.Snapshot(0.f).silent);
+    }
+    // loud music, then a much softer (about 15%) but steady signal: never silent
+    {
+        BeatTracker bt; Clicks c(124, 60.0);
+        for (int i = 0; i < 60 * 8; i++) c.Step(bt);
+        bool any = false;
+        for (int i = 0; i < 60 * 12; i++) { bt.Add(0.04f, 0.03f, 0.02f, 1.f / 60.f); any = any || bt.Snapshot(0.f).silent; }
+        CHECK(!any);
+    }
+    // nothing at all from the start becomes silent after 1.5 s+
+    {
+        BeatTracker bt;
+        for (int i = 0; i < 60 * 3; i++) bt.Add(0, 0, 0, 1.f / 60.f);
+        CHECK(bt.Snapshot(0.f).silent);
+    }
+}
+
+TEST(TestBeat_DropDetected) {
+    // steady, then a 4 s breakdown, then back to full level: a drop shortly after the return
+    BeatTracker bt; Clicks loud(124, 60.0, 1.f), quiet(124, 60.0, 0.1f);
+    bool early = false, late = false;
+    for (int i = 0; i < 60 * 8; i++) { loud.Step(bt); early = early || bt.Snapshot(0.f).drop; }
+    for (int i = 0; i < 60 * 4; i++) { quiet.Step(bt); early = early || bt.Snapshot(0.f).drop; }
+    CHECK(!early);
+    for (int i = 0; i < 60 * 2; i++) { loud.Step(bt); late = late || bt.Snapshot(0.f).drop; }
+    CHECK(late);
+    // and it does not stay latched
+    for (int i = 0; i < 60 * 3; i++) loud.Step(bt);
+    CHECK(!bt.Snapshot(0.f).drop);
+}
+
+TEST(TestBeat_ShortDipIsNoDrop) {
+    BeatTracker bt; Clicks loud(124, 60.0, 1.f), quiet(124, 60.0, 0.1f);
+    bool any = false;
+    for (int i = 0; i < 60 * 8; i++) loud.Step(bt);
+    for (int i = 0; i < 60 * 1; i++) quiet.Step(bt);
+    for (int i = 0; i < 60 * 4; i++) { loud.Step(bt); any = any || bt.Snapshot(0.f).drop; }
+    CHECK(!any);
+}
+
+TEST(TestBeat_RobustToBadDtAndReset) {
+    BeatTracker bt;
+    bt.Add(1, 1, 1, 0.f);
+    bt.Add(1, 1, 1, -1.f);
+    bt.Add(1, 1, 1, 100.f);
+    MusicSnapshot s = bt.Snapshot(0.f);
+    CHECK(s.bpm == 0.f);
+    CHECK(s.energy >= 0.f && s.energy <= 1.f);
+    RunClicks(bt, 124, 60.0, 8.0);
+    CHECK(bt.Snapshot(0.f).bpm > 0.f);
+    bt.Reset();
+    s = bt.Snapshot(0.f);
+    CHECK(s.bpm == 0.f && s.confidence == 0.f && s.energy == 0.f && s.silent && !s.drop && s.beatPhase == 0.f);
+}
+
+TEST(TestBeat_LongSteadySoftSignalNeverSilent) {
+    // the noise floor must not converge onto a steady signal, even after minutes
+    BeatTracker bt;
+    for (int i = 0; i < 60 * 3; i++) bt.Add(5.f, 3.f, 2.f, 1.f / 60.f);       // loud intro
+    bool any = false;
+    for (int i = 0; i < 60 * 150; i++) {
+        bt.Add(0.8f, 0.6f, 0.4f, 1.f / 60.f);
+        if ((i % 7) == 0) any = any || bt.Snapshot(0.f).silent;
+    }
+    CHECK(!any);
+    BeatTracker alone;
+    any = false;
+    for (int i = 0; i < 60 * 45; i++) { alone.Add(0.1f, 0.08f, 0.05f, 1.f / 60.f); if (i >= 100) any = any || alone.Snapshot(0.f).silent; }   // first 1.5 s: no history = silent
+    CHECK(!any);
+}
+
+TEST(TestBeat_ScaleInvariant) {
+    // raw imm has an arbitrary scale: the same music at 0.01x, 1x and 200x behaves the same
+    const float scales[3] = { 0.01f, 1.f, 200.f };
+    for (int k = 0; k < 3; k++) {
+        float sc = scales[k];
+        // tempo
+        {
+            BeatTracker bt; Clicks c(124, 60.0, sc);
+            for (int i = 0; i < 60 * 7; i++) c.Step(bt);
+            CHECK(Near(bt.Snapshot(0.f).bpm, 124.f, 3.f));
+            CHECK(bt.Snapshot(0.f).confidence > 0.7f);
+            CHECK(!bt.Snapshot(0.f).silent);
+        }
+        // silence after 2 s of nothing, not after 0.5 s
+        {
+            BeatTracker bt; Clicks c(124, 60.0, sc);
+            for (int i = 0; i < 60 * 5; i++) c.Step(bt);
+            bool any = false;
+            for (int i = 0; i < 30; i++) { bt.Add(0, 0, 0, 1.f / 60.f); any = any || bt.Snapshot(0.f).silent; }
+            CHECK(!any);
+            for (int i = 0; i < 90; i++) bt.Add(0, 0, 0, 1.f / 60.f);
+            CHECK(bt.Snapshot(0.f).silent);
+        }
+        // drop
+        {
+            BeatTracker bt; Clicks loud(124, 60.0, sc), quiet(124, 60.0, sc * 0.1f);
+            bool early = false, late = false;
+            for (int i = 0; i < 60 * 8; i++) { loud.Step(bt); early = early || bt.Snapshot(0.f).drop; }
+            for (int i = 0; i < 60 * 4; i++) { quiet.Step(bt); early = early || bt.Snapshot(0.f).drop; }
+            CHECK(!early);
+            for (int i = 0; i < 60 * 2; i++) { loud.Step(bt); late = late || bt.Snapshot(0.f).drop; }
+            CHECK(late);
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// New in phase 17: energy, confidence, octave guard, latency, finite snapshot
+// ---------------------------------------------------------------------------------------------
+
+TEST(TestBeat_EnergyRelative) {
+    BeatTracker bt; Clicks loud(120, 100.0, 1.f), soft(120, 100.0, 0.3f);
+    for (int i = 0; i < 100 * 10; i++) loud.Step(bt);
+    CHECK(bt.Snapshot(0.f).energy > 0.8f);
+    for (int i = 0; i < 100 * 5; i++) soft.Step(bt);
+    float e = bt.Snapshot(0.f).energy;
+    CHECK(e >= 0.2f && e <= 0.45f);
+    for (int i = 0; i < 100 * 60; i++) soft.Step(bt);   // the 30 s peak has decayed
+    CHECK(bt.Snapshot(0.f).energy > 0.8f);
+}
+
+TEST(TestBeat_QuietSteadyNotSilentEnergyRelative) {
+    BeatTracker bt; Clicks c(120, 100.0, 1e-4f);
+    bool any = false;
+    for (int i = 0; i < 100 * 10; i++) {
+        c.Step(bt);
+        if (i >= 300) any = any || bt.Snapshot(0.f).silent;
+    }
+    CHECK(!any);
+    CHECK(bt.Snapshot(0.f).energy > 0.8f);
+}
+
+// Soft clicks: the same train, but each click is only a few times the background (weak onsets).
+struct SoftClicks {
+    double bpm; double fps; double t; long lastBeat;
+    SoftClicks(double b, double f) : bpm(b), fps(f), t(0), lastBeat(-1) {}
+    void Step(BeatTracker &bt) {
+        long beat = (long)floor(t * bpm / 60.0);
+        bool click = beat != lastBeat;
+        lastBeat = beat;
+        if (click) bt.Add(0.3f, 0.2f, 0.1f, (float)(1.0 / fps));
+        else       bt.Add(0.1f, 0.1f, 0.05f, (float)(1.0 / fps));
+        t += 1.0 / fps;
+    }
+};
+
+// The folded estimate is limited to 70..180 BPM, so a click train never folds to "2x of 120"
+// (60 folds up to 120 itself). The 2x jump is made with 75 -> 150 BPM instead: the folded
+// estimate moves by exactly 2x. The 8 s ring blends old and new, so the new section is sharper
+// (full-contrast clicks over soft ones) to make the raw estimate flip within a few seconds.
+TEST(TestBeat_OctaveGuard) {
+    BeatTracker bt;
+    SoftClicks a(75, 100.0);
+    for (int i = 0; i < 100 * 10; i++) a.Step(bt);
+    CHECK(Near(bt.Snapshot(0.f).bpm, 75.f, 3.f));
+    Clicks b(150, 100.0);
+    bool held = true;
+    for (int i = 0; i < 100 * 3; i++) {
+        b.Step(bt);
+        if (!Near(bt.Snapshot(0.f).bpm, 75.f, 3.f)) held = false;
+    }
+    CHECK(held);                                   // 3 s into the new pattern: still the old tempo
+    for (int i = 0; i < 100 * 5; i++) b.Step(bt);
+    CHECK(Near(bt.Snapshot(0.f).bpm, 150.f, 4.f)); // 5 s more: accepted
+
+    // a genuine, non-octave change 120 -> 100 has no 4 s delay: it follows the estimator
+    BeatTracker bt2;
+    Clicks c(120, 100.0);
+    for (int i = 0; i < 100 * 10; i++) c.Step(bt2);
+    CHECK(Near(bt2.Snapshot(0.f).bpm, 120.f, 3.f));
+    Clicks d(100, 100.0);
+    for (int i = 0; i < 100 * 5; i++) d.Step(bt2);
+    CHECK(Near(bt2.Snapshot(0.f).bpm, 100.f, 4.f));
+}
+
+TEST(TestBeat_Latency) {
+    BeatTracker bt;
+    RunClicks(bt, 120, 100.0, 7.3);
+    MusicSnapshot s0 = bt.Snapshot(0.f), s1 = bt.Snapshot(100.f);
+    CHECK(Near(s0.bpm, 120.f, 3.f));
+    float bpm = s0.bpm;
+    float expect = 100.f * bpm / 60000.f;
+    float d = s1.beatPhase - s0.beatPhase; if (d < 0) d += 1.f;
+    CHECK(Near(d, expect, 0.01f));
+    CHECK(Near(d, 0.2f, 0.01f));
+    CHECK(s1.beatPhase >= 0.f && s1.beatPhase < 1.f);
+    CHECK(bt.Snapshot(-100.f).beatPhase >= 0.f && bt.Snapshot(-100.f).beatPhase < 1.f);
+}
+
+static bool Finite(const MusicSnapshot &s) {
+    return std::isfinite(s.bpm) && std::isfinite(s.confidence) && std::isfinite(s.beatPhase) && std::isfinite(s.energy);
+}
+
+TEST(TestBeat_SnapshotFinite) {
+    const float nan = std::nanf(""), inf = INFINITY;
+    BeatTracker bt;
+    bool ok = true;
+    RunClicks(bt, 124, 60.0, 3.0);
+    const float bad[4] = { nan, inf, -inf, 1e38f };
+    for (int i = 0; i < 4; i++) {
+        bt.Add(bad[i], 1.f, 1.f, 1.f / 60.f);
+        ok = ok && Finite(bt.Snapshot(0.f));
+        bt.Add(1.f, bad[i], bad[i], 1.f / 60.f);
+        ok = ok && Finite(bt.Snapshot(0.f));
+        bt.Add(1.f, 1.f, 1.f, bad[i]);
+        ok = ok && Finite(bt.Snapshot(0.f));
+        ok = ok && Finite(bt.Snapshot(bad[i]));
+    }
+    RunClicks(bt, 124, 60.0, 4.0);
+    ok = ok && Finite(bt.Snapshot(0.f)) && Finite(bt.Snapshot(80.f));
+    CHECK(ok);
+    BeatTracker fresh;
+    fresh.Add(nan, nan, nan, nan);
+    CHECK(Finite(fresh.Snapshot(nan)));
+}

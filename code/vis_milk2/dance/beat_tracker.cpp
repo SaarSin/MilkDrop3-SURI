@@ -1,0 +1,229 @@
+// beat_tracker.cpp - see beat_tracker.h
+//
+// Phase 17 M2 (ported from phase 16): pipeline per 100 Hz grid tick (frames are resampled onto the grid by holding the last
+// band values):
+//   onset   = 2*d(log bass) + d(log mid) + d(log treb), positive parts only
+//   tempo   = normalised autocorrelation of the last 8 s of onsets, every 0.25 s; the score of a
+//             lag also counts its double (so the beat beats the half-beat), weighted by a broad
+//             prior around 120 BPM; the winner is folded by octaves into 70..180 BPM
+//   phase   = time since the last onset peak, in beat periods
+//   silence = fast energy (tau 50 ms) under max(1.5x noise floor, 3% of the long-term reference
+//             level) for >= 1.5 s. The reference is a slow peak tracker (decay tau 60 s); the
+//             floor is a fast-falling, slow-rising minimum limited to 5% of the reference, so
+//             a steady signal is never silent by design, whatever its absolute level. Until the
+//             tracker has 1.5 s of history it reports silent (a fresh start is not music yet).
+//   Scale: the input is raw imm of arbitrary scale. There are no absolute level constants
+//   except a digital-zero epsilon; everything is relative to the reference level.
+//   drop    = energy (tau 0.25 s) climbs over 2x its 4 s average after >= 2 s clearly below it
+//             (< 0.8x); the flag stays up for 1 s.
+
+#include "dance/beat_tracker.h"
+#include <math.h>
+
+namespace dance {
+
+namespace {
+const float kDt = 1.0f / BeatTracker::kRate;
+const float kZero = 1e-6f;                // digital zero
+const int   kMinHistory = 200;            // 2 s
+const int   kMinJudgeTicks = 150;         // 1.5 s: silent until the tracker has this much history
+const int   kTempoEvery = 25;             // ticks between autocorrelation runs
+const int   kCorrLen = 2 * BeatTracker::kMaxLag + 2;
+
+float Alpha(float tau) { return 1.0f - expf(-kDt / tau); }
+float Pos(float x) { return x > 0.f ? x : 0.f; }
+}
+
+void BeatTracker::Reset() {
+    *this = BeatTracker();
+}
+
+void BeatTracker::Add(float bass, float mid, float treb, float dtSec) {
+    if (!(dtSec > 0.f)) return;                 // also rejects NaN
+    if (dtSec > 0.25f) dtSec = 0.25f;           // one hitch must not wreck the state
+    m_in[0] = Pos(bass); m_in[1] = Pos(mid); m_in[2] = Pos(treb);
+    for (int i = 0; i < 3; i++) if (!(m_in[i] < 1e30f)) m_in[i] = 0.f;   // inf / NaN
+
+    if (!m_started) {
+        m_started = true;
+        float e = m_in[0] + m_in[1] + m_in[2];
+        // the silence tracker starts from zero so a single first (click) sample cannot inflate
+        // the reference level
+        m_mid = m_avg4 = e;
+        // loudness (and so its 30 s peak) climbs from zero: a first click sample must not set a
+        // peak that the steady level then never reaches
+        m_fast = m_ref = m_floor = 0.f;
+        float eps = 0.02f * e / 3.0f + kZero;
+        for (int i = 0; i < 3; i++) m_prevLog[i] = logf(m_in[i] + eps);
+    }
+
+    m_acc += dtSec;
+    while (m_acc >= (double)kDt) {
+        m_acc -= (double)kDt;
+        Tick();
+    }
+}
+
+void BeatTracker::Tick() {
+    // --- onset ---
+    float onset = 0.f;
+    static const float kW[3] = { 2.f, 1.f, 1.f };
+    const float eps = 0.02f * m_ref / 3.0f + kZero;   // log floor relative to the level
+    for (int i = 0; i < 3; i++) {
+        float l = logf(m_in[i] + eps);
+        onset += kW[i] * Pos(l - m_prevLog[i]);
+        m_prevLog[i] = l;
+    }
+    m_ring[m_head] = onset;
+    m_head = (m_head + 1) % kRingLen;
+    if (m_count < kRingLen) m_count++;
+
+    // --- onset peak for the beat phase (o1 is the candidate, one tick behind) ---
+    m_peakRef = m_peakRef * (1.0f - Alpha(4.0f));
+    if (onset > m_peakRef) m_peakRef = onset;
+    if (m_o1 > m_o2 && m_o1 >= onset && m_o1 > 0.35f * m_peakRef && m_o1 > 0.05f)
+        m_lastPeakTick = m_tick - 1;
+    m_o2 = m_o1;
+    m_o1 = onset;
+    m_tick++;
+
+    // --- loudness, silence ---
+    float e = m_in[0] + m_in[1] + m_in[2];
+    m_loud += (e - m_loud) * Alpha(1.0f);
+    m_peak30 *= 1.0f - Alpha(30.0f);
+    if (m_loud > m_peak30) m_peak30 = m_loud;
+    m_fast += (e - m_fast) * Alpha(0.05f);
+    m_ref *= 1.0f - Alpha(60.0f);
+    if (m_fast > m_ref) m_ref = m_fast;
+    if (m_fast < m_floor) m_floor = m_fast;
+    else m_floor += (m_fast - m_floor) * Alpha(120.0f);
+    float fl = m_floor < 0.05f * m_ref ? m_floor : 0.05f * m_ref;
+    float thr = 1.5f * fl;
+    if (thr < 0.03f * m_ref) thr = 0.03f * m_ref;
+    if (thr < kZero) thr = kZero;
+    if (m_fast <= thr) m_quietSec += kDt; else m_quietSec = 0.f;
+    // no history yet counts as silence; 1.499 because the float sum of 150 ticks is just under 1.5
+    m_silent = m_tick < kMinJudgeTicks || m_quietSec >= 1.499f;
+
+    // --- drop ---
+    m_mid += (e - m_mid) * Alpha(0.25f);
+    if (m_mid < 0.8f * m_avg4) { m_belowSec += kDt; m_sinceBelow = 0.f; }
+    else { m_sinceBelow += kDt; if (m_sinceBelow > 1.0f) m_belowSec = 0.f; }
+    if (m_dropSec > 0.f) m_dropSec -= kDt;
+    if (m_mid > 2.0f * m_avg4 && m_avg4 > 0.02f * m_ref && m_belowSec >= 2.0f && m_sinceBelow <= 1.0f) {
+        m_dropSec = 1.0f;
+        m_belowSec = 0.f;
+    }
+    m_drop = m_dropSec > 0.f;
+    // running mean while the history is shorter than the time constant (a single first
+    // sample must not dominate the average)
+    float a4 = Alpha(4.0f), run = 1.0f / (float)(m_tick < 1 ? 1 : m_tick);
+    m_avg4 += (m_mid - m_avg4) * (run > a4 ? run : a4);
+
+    // --- tempo ---
+    if (m_count >= kMinHistory && (m_tick % kTempoEvery) == 0) UpdateTempo();
+}
+
+void BeatTracker::UpdateTempo() {
+    const int n = m_count;
+    int idx = (m_head - n + kRingLen) % kRingLen;
+    // linearise, smooth with [.25 .5 .25] (tolerates one tick of jitter in the beat spacing),
+    // remove the mean
+    float prev = m_ring[idx], cur = prev;
+    double sum = 0.0;
+    for (int i = 0; i < n; i++) {
+        int nx = (idx + i + 1) % kRingLen;
+        float next = (i + 1 < n) ? m_ring[nx] : cur;
+        m_work[i] = 0.25f * prev + 0.5f * cur + 0.25f * next;
+        sum += m_work[i];
+        prev = cur; cur = next;
+    }
+    float mean = (float)(sum / n);
+    double energy = 0.0;
+    for (int i = 0; i < n; i++) { m_work[i] -= mean; energy += (double)m_work[i] * m_work[i]; }
+    if (energy < 1e-6) { m_bpm = 0.f; m_conf = 0.f; m_candBpm = m_candSec = 0.f; return; }
+
+    // normalised autocorrelation
+    float r[kCorrLen + 1];
+    for (int L = 0; L <= kCorrLen; L++) r[L] = 0.f;
+    for (int L = kMinLag - 1; L <= kCorrLen; L++) {
+        int m = n - L;
+        if (m < 60) break;
+        double s = 0.0, a = 0.0, b = 0.0;
+        for (int i = 0; i < m; i++) {
+            float x = m_work[i], y = m_work[i + L];
+            s += (double)x * y; a += (double)x * x; b += (double)y * y;
+        }
+        double d = sqrt(a * b);
+        r[L] = d > 1e-9 ? (float)(s / d) : 0.f;
+    }
+
+    // best lag: own peak plus half of the peak at the double lag, times a broad tempo prior
+    int bestL = 0; float bestScore = 0.f;
+    for (int L = kMinLag; L <= kMaxLag; L++) {
+        float d2 = r[2 * L - 1];
+        if (r[2 * L] > d2) d2 = r[2 * L];
+        if (r[2 * L + 1] > d2) d2 = r[2 * L + 1];
+        float s = r[L] + 0.5f * Pos(d2);
+        float oct = log2f((6000.0f / L) / 120.0f) / 1.5f;
+        s *= expf(-0.5f * oct * oct);
+        if (s > bestScore) { bestScore = s; bestL = L; }
+    }
+    if (bestL == 0) { m_bpm = 0.f; m_conf = 0.f; m_candBpm = m_candSec = 0.f; return; }
+
+    // refine: local maximum of r near bestL, parabolic interpolation
+    int pk = bestL;
+    if (r[pk - 1] > r[pk]) pk = pk - 1;
+    if (r[bestL + 1] > r[pk]) pk = bestL + 1;
+    if (pk < kMinLag) pk = kMinLag;
+    if (pk > kMaxLag) pk = kMaxLag;
+    float lag = (float)pk;
+    float a = r[pk - 1], b = r[pk], c = r[pk + 1];
+    float den = a - 2.f * b + c;
+    if (den < -1e-6f) {
+        float off = 0.5f * (a - c) / den;
+        if (off > 0.5f) off = 0.5f;
+        if (off < -0.5f) off = -0.5f;
+        lag += off;
+    }
+    float bpm = 6000.0f / lag;
+    while (bpm < 70.f) bpm *= 2.f;
+    while (bpm > 180.f) bpm *= 0.5f;
+    m_conf = b < 0.f ? 0.f : (b > 1.f ? 1.f : b);
+    AcceptTempo(bpm);
+}
+
+// Octave guard (spec 11): a tempo about 2x or 0.5x the reported one (+-5 %) is accepted only after
+// it has persisted for 4 s; until then the old value stays. Other changes are taken at once.
+void BeatTracker::AcceptTempo(float bpm) {
+    if (m_bpm <= 0.f) { m_bpm = bpm; m_candBpm = m_candSec = 0.f; return; }
+    float ratio = bpm / m_bpm;
+    bool octave = (ratio >= 1.9f && ratio <= 2.1f) || (ratio >= 0.475f && ratio <= 0.525f);
+    if (!octave) { m_bpm = bpm; m_candBpm = m_candSec = 0.f; return; }
+    if (m_candBpm > 0.f && fabsf(bpm / m_candBpm - 1.f) <= 0.05f) m_candSec += (float)kTempoEvery * kDt;
+    else { m_candBpm = bpm; m_candSec = 0.f; }
+    if (m_candSec >= 4.0f - 1e-3f) { m_bpm = bpm; m_candBpm = m_candSec = 0.f; }
+}
+
+MusicSnapshot BeatTracker::Snapshot(float latencyMs) const {
+    MusicSnapshot s;
+    s.bpm = m_bpm;
+    s.confidence = m_conf;
+    s.silent = m_silent;
+    s.drop = m_drop;
+    float en = 0.f;
+    if (!m_silent && m_peak30 > kZero) en = m_loud / m_peak30;
+    s.energy = en > 1.f ? 1.f : (en > 0.f ? en : 0.f);     // also maps NaN to 0
+    s.beatPhase = 0.f;
+    if (m_bpm > 0.f && m_lastPeakTick >= 0) {
+        float period = 6000.0f / m_bpm;                 // ticks per beat
+        float ph = (float)(m_tick - m_lastPeakTick) / period;
+        if (latencyMs == latencyMs && fabsf(latencyMs) < 1e6f) ph += latencyMs * m_bpm / 60000.0f;
+        ph -= floorf(ph);
+        if (!(ph >= 0.f && ph < 1.f)) ph = 0.f;
+        s.beatPhase = ph;
+    }
+    return s;
+}
+
+}  // namespace dance

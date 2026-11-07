@@ -1,0 +1,71 @@
+// beat_tracker.h
+//
+// Phase 17 M2: beat tracker for the dance engine (spec section 11), re-implemented from the
+// phase 16 tracker. Turns MilkDrop's per-frame bass/mid/treb levels into tempo (BPM folded into
+// 70..180), confidence (0..1), energy, a silence flag, a "drop" level and the beat phase.
+// All buffers are fixed-size members: no heap use, no exceptions, no file access.
+
+#pragma once
+
+#include "dance/music.h"
+
+namespace dance {
+
+class BeatTracker {
+public:
+    // Raw band levels (imm, not *_rel) of any scale: the tracker is scale-invariant.
+    // dtSec is the frame time; it may vary per call. NaN / Inf / negative inputs are ignored or clamped.
+    void Add(float bass, float mid, float treb, float dtSec);
+    // beatPhase is shifted by latencyMs * bpm / 60000 and wrapped to [0,1).
+    MusicSnapshot Snapshot(float latencyMs) const;
+    void Reset();
+
+    static const int kRate    = 100;   // onset grid, samples per second
+    static const int kRingLen = 800;   // 8 s
+    static const int kMinLag  = 20;    // 300 BPM
+    static const int kMaxLag  = 172;   // ~35 BPM
+
+private:
+    void Tick();
+    void UpdateTempo();
+    void AcceptTempo(float bpm);
+
+    // inputs held between frames (zero-order hold onto the 100 Hz grid)
+    float m_in[3] = {0, 0, 0};
+    float m_prevLog[3] = {0, 0, 0};
+    double m_acc = 0.0;
+    bool  m_started = false;
+
+    // onset ring
+    float m_ring[kRingLen] = {};
+    int   m_head = 0;                 // next write index
+    int   m_count = 0;                // valid samples, <= kRingLen
+    long  m_tick = 0;                 // absolute grid tick
+    float m_work[kRingLen] = {};      // linearised, mean-removed copy used by UpdateTempo
+
+    // peaks for beat phase
+    float m_o1 = 0.f, m_o2 = 0.f;     // last two onset samples (o1 newest)
+    float m_peakRef = 0.f;
+    long  m_lastPeakTick = -1;
+
+    // tempo result (refreshed every 25 ticks)
+    float m_bpm = 0.f, m_conf = 0.f;
+    float m_candBpm = 0.f;            // octave guard: a pending 2x / 0.5x tempo
+    float m_candSec = 0.f;            // how long it has persisted
+
+    // loudness, energy, silence, drop
+    float m_loud = 0.f;               // tau 1 s
+    float m_peak30 = 0.f;             // rises at once, decays with tau 30 s
+    float m_fast = 0.f;               // tau 0.05 s (silence)
+    float m_mid = 0.f;                // tau 0.25 s (drop numerator)
+    float m_avg4 = 0.f;               // tau 4 s of m_mid
+    float m_ref = 0.f;                // slow peak tracker of m_fast (reference level)
+    float m_floor = 0.f;              // fast-falling, slow-rising minimum of m_fast
+    float m_quietSec = 0.f;
+    float m_belowSec = 0.f, m_sinceBelow = 0.f;
+    float m_dropSec = 0.f;
+    bool  m_silent = true;            // no history yet reads as silence
+    bool  m_drop = false;
+};
+
+}  // namespace dance
