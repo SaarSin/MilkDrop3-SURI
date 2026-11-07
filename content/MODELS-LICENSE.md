@@ -29,19 +29,18 @@ Any copy of a model file must be accompanied by this file.
 
 | File | Made with | Animations | Date |
 |---|---|---|---|
-| `skeleton/Meshy_AI_A_full_body_human_skeleton_character_20261104_animated_mixamo_All_animation.glb` | Meshy AI (meshy.ai), generated from a text prompt by the project owner | 6 clips embedded by Meshy's animation step: `Running`, `Walking`, `Boom_Dance`, `Hip_Hop_Dance`, `Idle_02`, `Joyful_Dance_with_Hand_Sway`, on a Mixamo-style rig (`mixamorig:` joint names) | 2026-11-04 |
+| `skeleton/Meshy_AI_A_full_body_human_skeleton_character_20261104_animated_mixamo_All_animation.glb` | Meshy AI (meshy.ai), generated from a text prompt by the project owner under his **paid** Meshy subscription | 6 clips from **Meshy's own animation library**, applied by Meshy: `Running`, `Walking`, `Boom_Dance`, `Hip_Hop_Dance`, `Idle_02`, `Joyful_Dance_with_Hand_Sway`. The rig uses Mixamo-style joint names (`mixamorig:`), but the animations do not come from Adobe Mixamo | 2026-11-04 |
 
 ## Third-party terms
 
 This statement does not grant any right beyond what the original services allow. Their terms continue to apply:
-- **Meshy:** the terms of service of Meshy (meshy.ai), for the plan under which the model was generated.
-- **Mixamo:** if the animations come from Mixamo, the terms of Adobe Mixamo. These allow use inside projects but not redistribution of the animation files on their own.
+- **Meshy:** the terms of service of Meshy (meshy.ai) for paid subscriptions, which cover both the generated model and the animations from Meshy's library.
 
-"Meshy" and "Mixamo" are names of their owners. Their use here describes where the material came from and does not imply endorsement.
+"Meshy" and "Mixamo" are names of their owners; "mixamorig" appears only as a joint-naming convention. Their use here describes where the material came from and does not imply endorsement.
 
 ## Status in this repository
 
-Until the terms above are confirmed for redistribution:
+Until Meshy's terms are confirmed to allow redistributing the model file inside a free program:
 - **Not in git:** the model files are not committed to this repository (`content/models/` stays local).
 - **Not in packages:** they are not included in the packages built with `build.ps1 -Package`.
 
