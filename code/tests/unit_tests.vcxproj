@@ -124,6 +124,7 @@
     <ClCompile Include="dance\test_figure_model.cpp" />
     <ClCompile Include="..\vis_milk2\figure\figure_model.cpp" />
     <ClCompile Include="dance\test_clip.cpp" />
+    <ClCompile Include="dance\test_tracks.cpp" />
     <ClCompile Include="..\vis_milk2\dance\motion.cpp" />
   </ItemGroup>
   <ItemGroup>

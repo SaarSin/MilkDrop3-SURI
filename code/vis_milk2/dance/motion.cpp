@@ -96,3 +96,119 @@ void ClipPlayer::Advance(float dtSec, float bpmS, float clipBpm, float rateMin, 
 }
 
 } // namespace dance
+
+// ---- keyframe tracks (spec 4.4, 6.3, 6.6, 8.3) ----
+
+namespace dance {
+
+namespace {
+
+enum class Interp { Step, Linear, Cubic };
+
+Interp ParseInterp(const std::string& s)
+{
+    if (s == "step") return Interp::Step;
+    if (s == "linear") return Interp::Linear;
+    return Interp::Cubic;
+}
+
+// key index for a neighbour offset: loops wrap over the n-1 distinct keys (first == last), others clamp
+int NeighbourIndex(int i, int n, bool loop)
+{
+    if (loop && n > 2) {
+        const int u = n - 1;
+        i %= u;
+        if (i < 0) i += u;
+        return i;
+    }
+    return std::min(std::max(i, 0), n - 1);
+}
+
+float CatmullRomF(float p0, float p1, float p2, float p3, float t)
+{
+    const float t2 = t * t, t3 = t2 * t;
+    return 0.5f * ((2.0f * p1) + (-p0 + p2) * t + (2.0f * p0 - 5.0f * p1 + 4.0f * p2 - p3) * t2
+                   + (-p0 + 3.0f * p1 - 3.0f * p2 + p3) * t3);
+}
+
+Vec3 Lerp3(const Vec3& a, const Vec3& b, float t)
+{
+    return Vec3{ a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t };
+}
+
+Quat KeyQuat(const Key& k) { return FromEulerDeg(k.value.x, k.value.y, k.value.z); }
+
+// segment k (keys k..k+1) and fraction f at local count c; keys are non-empty
+void FindSegment(const std::vector<Key>& keys, double c, int* k, float* f)
+{
+    const int n = (int)keys.size();
+    if (n < 2 || c <= (double)keys[0].count) { *k = 0; *f = 0; return; }
+    if (c >= (double)keys[n - 1].count) { *k = n - 2; *f = 1; return; }
+    int lo = 0, hi = n - 1;   // keys[lo] <= c < keys[hi]
+    while (hi - lo > 1) {
+        const int mid = (lo + hi) / 2;
+        if ((double)keys[mid].count <= c) lo = mid; else hi = mid;
+    }
+    const double a = keys[lo].count, b = keys[lo + 1].count;
+    *k = lo;
+    *f = b > a ? (float)((c - a) / (b - a)) : 0.0f;
+}
+
+}  // namespace
+
+void EvaluateTracks(const Motion& m, double countInLayer, float span, bool stretch, MotionDeltas* out)
+{
+    if (!out) return;
+    for (int j = 0; j < (int)Joint::Count; j++) {
+        out->joint[j].hasRot = false;  out->joint[j].rot = QuatIdentity();
+        out->joint[j].hasTrans = false; out->joint[j].transH = Vec3{ 0, 0, 0 };
+    }
+    const double dur = m.durationCounts;
+    if (!(dur > 0) || !std::isfinite(countInLayer)) return;
+
+    double c = countInLayer;
+    if (stretch && span > 0) c = c * dur / (double)span;
+    if (m.loop) { c = std::fmod(c, dur); if (c < 0) c += dur; }
+    else c = std::min(std::max(c, 0.0), dur);
+
+    for (const Track& tr : m.tracks) {
+        const int ji = (int)tr.joint;
+        const int n = (int)tr.keyframes.size();
+        if (ji < 0 || ji >= (int)Joint::Count || n == 0) continue;
+        const bool rotation = tr.property == "rotationDeg";
+        if (!rotation && tr.property != "translationH") continue;
+        const Interp mode = ParseInterp(tr.interpolation);
+        const std::vector<Key>& ks = tr.keyframes;
+
+        int k; float f;
+        FindSegment(ks, c, &k, &f);
+        const int k1 = std::min(k + 1, n - 1);
+        if (n == 1) { k = 0; f = 0; }
+        if (mode == Interp::Step) f = 0;   // hold the key at or before c (end key once reached)
+        if (mode == Interp::Step && n > 1 && c >= (double)ks[n - 1].count) { k = n - 1; }
+
+        const int i0 = NeighbourIndex(k - 1, n, m.loop), i1 = NeighbourIndex(k, n, m.loop);
+        const int i2 = NeighbourIndex(k + 1, n, m.loop), i3 = NeighbourIndex(k + 2, n, m.loop);
+        (void)k1;
+        JointDelta& d = out->joint[ji];
+        if (rotation) {
+            Quat q;
+            if (mode == Interp::Step || n == 1) q = KeyQuat(ks[mode == Interp::Step ? std::min(k, n - 1) : 0]);
+            else if (mode == Interp::Linear) q = Slerp(KeyQuat(ks[k]), KeyQuat(ks[k + 1]), f);
+            else q = CatmullRom(KeyQuat(ks[i0]), KeyQuat(ks[i1]), KeyQuat(ks[i2]), KeyQuat(ks[i3]), f);
+            d.hasRot = true;  d.rot = q;
+        } else {
+            Vec3 v;
+            if (mode == Interp::Step || n == 1) v = ks[mode == Interp::Step ? std::min(k, n - 1) : 0].value;
+            else if (mode == Interp::Linear) v = Lerp3(ks[k].value, ks[k + 1].value, f);
+            else {
+                const Vec3 &a = ks[i0].value, &b = ks[i1].value, &cc = ks[i2].value, &e = ks[i3].value;
+                v = Vec3{ CatmullRomF(a.x, b.x, cc.x, e.x, f), CatmullRomF(a.y, b.y, cc.y, e.y, f),
+                          CatmullRomF(a.z, b.z, cc.z, e.z, f) };
+            }
+            d.hasTrans = true;  d.transH = v;
+        }
+    }
+}
+
+}  // namespace dance

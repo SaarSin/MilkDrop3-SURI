@@ -4,6 +4,7 @@
 // Per-frame code: no heap allocation, no exceptions.
 #pragma once
 
+#include "dance/content.h"
 #include "dance/pose.h"
 #include "dance/rig.h"
 
@@ -29,5 +30,17 @@ private:
     float rate_;
     bool first_;
 };
+
+// ---- keyframe tracks (spec 4.4, 6.3, 6.6, 8.3) ----
+
+struct JointDelta { bool hasRot; Quat rot; bool hasTrans; Vec3 transH; };   // character-space delta from neutral
+struct MotionDeltas { JointDelta joint[(int)Joint::Count]; };
+
+// countInLayer: counts since the layer started; span = end - start. Loop: cycle = durationCounts, or span when stretch.
+// Non-loop: holds the last key after one cycle. Rotation keys -> quaternions (FromEulerDeg), then step / slerp / Catmull-Rom
+// (neighbours wrap for loops, end keys repeated otherwise); translation component-wise the same way.
+// Joints without a track get hasRot = hasTrans = false. No allocation.
+void EvaluateTracks(const Motion& m, double countInLayer, float span, bool stretch, MotionDeltas* out);
+
 
 } // namespace dance
