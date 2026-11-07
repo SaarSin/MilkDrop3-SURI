@@ -28,7 +28,9 @@ public:
     void Update(const MusicSnapshot& m, float dtSec);
 
     double     BeatPosition() const { return m_beat; }       // monotonic
-    float      SmoothedBpm() const { return (float)m_bpmS; } // free-run: approaches freeRunBpm
+    // Low-pass (tau 2 s) of the tracker's tempo in locked/soft; held keeps it; free-run approaches
+    // freeRunBpm. Leaving free-run (or held with no tempo yet) for locked/soft snaps it to the tracker's tempo.
+    float      SmoothedBpm() const { return (float)m_bpmS; }
     TimingMode Mode() const { return m_mode; }
     float      IntensityFactor() const;     // 1 locked, 0.8 soft, 0.8 held, 0.5 free-run (spec 10.4 modeFactor)
     float      PllGain() const;             // 2.0 locked, 0.5 soft, 0 held/free-run

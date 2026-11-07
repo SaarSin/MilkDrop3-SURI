@@ -261,3 +261,25 @@ TEST(TestFrame_SanitizeDt) {
     CHECK(SanitizeDt(INFINITY) == 0.f);
     CHECK(SanitizeDt(-INFINITY) == 0.f);
 }
+
+// Leaving free-run for locked/soft takes the tracker's tempo at once (no ramp up from the synthetic 90 BPM).
+TEST(TestClock_RecoverSnapsTempo) {
+    MusicalClock c;
+    Feed(c, 0.9f, 5.0, 128.f);
+    CHECK(c.Mode() == TimingMode::Locked);
+    MusicSnapshot s = Snap(128.f, 0.5f, 0.9f);
+    s.silent = true;
+    for (int i = 0; i < 60 * 10; i++) c.Update(s, 1.f / 60.f);
+    CHECK(c.Mode() == TimingMode::FreeRun);
+    CHECK(fabsf(c.SmoothedBpm() - 90.f) < 5.f);
+    bool seen = false;
+    for (int i = 0; i < 60 * 5 && !seen; i++) {
+        c.Update(Snap(128.f, 0.5f, 0.9f), 1.f / 60.f);
+        if (c.Mode() == TimingMode::Locked || c.Mode() == TimingMode::Soft) {
+            seen = true;
+            printf("  first locked/soft frame after free-run: bpmS %.2f\n", c.SmoothedBpm());
+            CHECK(fabsf(c.SmoothedBpm() - 128.f) <= 0.5f);
+        }
+    }
+    CHECK(seen);
+}

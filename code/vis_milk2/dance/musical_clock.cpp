@@ -62,6 +62,7 @@ void MusicalClock::Update(const MusicSnapshot& m, float dtSec) {
     bool phaseOk = std::isfinite(m.beatPhase) && m.beatPhase >= 0.0f && m.beatPhase <= 1.0f;
 
     // Timing mode (spec 8.2).
+    const TimingMode prevMode = m_mode;
     if (m_mode == TimingMode::FreeRun) {
         if (conf >= m_tune.recoverConf) m_recoverSec += dt; else m_recoverSec = 0.0;
         if (m_recoverSec >= m_tune.recoverSec) {
@@ -83,8 +84,11 @@ void MusicalClock::Update(const MusicSnapshot& m, float dtSec) {
     // Smoothed tempo (spec 8.1).
     double alpha = 1.0 - std::exp(-dt / kTempoTau);
     if (m_mode == TimingMode::Locked || m_mode == TimingMode::Soft) {
+        // Leaving free-run (or held with no tempo yet) takes the tracker's tempo at once: the
+        // synthetic free-run tempo must not ramp back over seconds.
+        const bool recovering = prevMode == TimingMode::FreeRun || (prevMode == TimingMode::Held && m_bpmS <= 0.0);
         if (bpm > 0.0) {
-            if (m_bpmS <= 0.0) m_bpmS = bpm;
+            if (m_bpmS <= 0.0 || recovering) m_bpmS = bpm;
             else m_bpmS += (bpm - m_bpmS) * alpha;
         }
     } else if (m_mode == TimingMode::FreeRun) {
