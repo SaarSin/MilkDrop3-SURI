@@ -100,6 +100,8 @@
     <ClCompile Include="test_desktop_mode.cpp" />
     <ClCompile Include="..\vis_milk2\features\desktop_mode.cpp" />
     <ClCompile Include="dance\test_vendor.cpp" />
+    <ClCompile Include="dance\test_random.cpp" />
+    <ClCompile Include="..\vis_milk2\dance\seeded_random.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="mini_test.h" />
