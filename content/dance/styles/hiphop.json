@@ -1,0 +1,14 @@
+{
+  "schemaVersion": "3.1.0",
+  "id": "hiphop.style",
+  "name": "Hip-Hop",
+  "bpmRange": {"min": 70, "max": 110},
+  "countRates": [1, 0.5],
+  "energy": {"target": 0.55, "width": 0.6},
+  "minConfidence": 0.5,
+  "phrasePool": [
+    {"phrase": "hiphop.bounce-eight", "weight": 4},
+    {"phrase": "hiphop.groove", "weight": 2},
+    {"phrase": "hiphop.bounce-and-wave", "weight": 2}
+  ]
+}

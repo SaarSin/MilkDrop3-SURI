@@ -1,0 +1,13 @@
+{
+  "schemaVersion": "3.1.0",
+  "id": "chillout.style",
+  "name": "Chillout",
+  "bpmRange": {"min": 60, "max": 100},
+  "energy": {"target": 0.3, "width": 0.5},
+  "minConfidence": 0.4,
+  "phrasePool": [
+    {"phrase": "chillout.slow-wave-eight", "weight": 4},
+    {"phrase": "chillout.hand-sway", "weight": 2},
+    {"phrase": "chillout.sway-and-float", "weight": 3}
+  ]
+}

@@ -302,17 +302,9 @@ TEST(TestContentFiles_SpecC1)
     if (d2.HasErrors()) printf("  content-good: %s", d2.ToText().c_str());
     CHECK(d2.items.empty());
 
-    std::vector<std::string> a = RelFiles(shipped), b = RelFiles(good);
-    CHECK(!b.empty());
-    if (a != b) printf("  content/dance and content-good list different files\n");
-    CHECK(a == b);
-    for (const std::string& f : b) {
-        if (!fs::exists(shipped / f)) continue;
-        if (ReadAll(shipped / f) != ReadAll(good / f)) {
-            printf("  content/dance/%s differs from content-good\n", f.c_str());
-            CHECK(false);
-        }
-    }
+    // M3a: the shipped library is no longer a copy of the spec 4.9 examples (content-good keeps those)
+    CHECK(!RelFiles(shipped).empty());
+    CHECK(!RelFiles(good).empty());
 }
 
 TEST(TestContentFiles_SpecC2)

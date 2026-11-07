@@ -1,6 +1,37 @@
-{ "schemaVersion": "3.1.0", "tuning": "tuning.json",
-  "styles": ["styles/core.json", "styles/house.json"],
-  "phrases": ["phrases/core/idle-breathe.json", "phrases/house/basic-eight.json"],
-  "motions": ["motions/core/knee-bounce.json", "motions/core/sway.json",
-              "motions/core/head-nod.json", "motions/house/jacking.json", "motions/core/idle-clip.json"],
-  "characters": ["characters/dog-head.json"] }
+{
+  "schemaVersion": "3.1.0",
+  "tuning": "tuning.json",
+  "styles": ["styles/core.json", "styles/house.json", "styles/hiphop.json", "styles/chillout.json"],
+  "phrases": [
+    "phrases/core/idle.json",
+    "phrases/core/warmup.json",
+    "phrases/core/peak.json",
+    "phrases/core/free-run.json",
+    "phrases/house/basic-eight.json",
+    "phrases/house/hand-sway.json",
+    "phrases/house/jack-and-wave.json",
+    "phrases/hiphop/bounce-eight.json",
+    "phrases/hiphop/groove.json",
+    "phrases/hiphop/bounce-and-wave.json",
+    "phrases/chillout/slow-wave-eight.json",
+    "phrases/chillout/hand-sway.json",
+    "phrases/chillout/sway-and-float.json"
+  ],
+  "motions": [
+    "motions/core/knee-bounce.json",
+    "motions/core/sway.json",
+    "motions/core/head-nod.json",
+    "motions/core/arm-wave.json",
+    "motions/core/body-wave.json",
+    "motions/house/jacking.json",
+    "motions/hiphop/bounce.json",
+    "motions/chillout/slow-wave.json",
+    "motions/clips/idle.json",
+    "motions/clips/walk.json",
+    "motions/clips/hiphop.json",
+    "motions/clips/house.json",
+    "motions/clips/peak.json",
+    "motions/clips/run.json"
+  ],
+  "characters": ["characters/dog-head.json"]
+}

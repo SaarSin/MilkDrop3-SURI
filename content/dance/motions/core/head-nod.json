@@ -1,7 +1,35 @@
-{ "schemaVersion": "3.1.0", "id": "core.head-nod", "kind": "tracks", "category": "accent",
-  "durationCounts": 1, "loop": true, "requiredJoints": ["Head"], "optionalJoints": ["Neck"],
+{
+  "schemaVersion": "3.1.0",
+  "id": "core.head-nod",
+  "kind": "tracks",
+  "category": "accent",
+  "tags": ["nod", "head"],
+  "durationCounts": 1,
+  "loop": true,
+  "requiredJoints": ["Head"],
+  "optionalJoints": ["Neck"],
+  "intensity": {"min": 0.3, "max": 1.0},
+  "fallback": ["clip.idle"],
   "tracks": [
-    { "joint": "Head", "property": "rotationDeg",
-      "keyframes": [ {"count": 0, "value": [10,0,0]}, {"count": 0.5, "value": [0,0,0]}, {"count": 1, "value": [10,0,0]} ] },
-    { "joint": "Neck", "property": "rotationDeg",
-      "keyframes": [ {"count": 0, "value": [5,0,0]}, {"count": 0.5, "value": [0,0,0]}, {"count": 1, "value": [5,0,0]} ] } ] }
+    {
+      "joint": "Head",
+      "property": "rotationDeg",
+      "interpolation": "cubic",
+      "keyframes": [
+        {"count": 0, "value": [7, 0, 0]},
+        {"count": 0.5, "value": [0, 0, 0]},
+        {"count": 1, "value": [7, 0, 0]}
+      ]
+    },
+    {
+      "joint": "Neck",
+      "property": "rotationDeg",
+      "interpolation": "cubic",
+      "keyframes": [
+        {"count": 0, "value": [3, 0, 0]},
+        {"count": 0.5, "value": [0, 0, 0]},
+        {"count": 1, "value": [3, 0, 0]}
+      ]
+    }
+  ]
+}
