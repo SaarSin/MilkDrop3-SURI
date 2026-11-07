@@ -42,4 +42,5 @@ The build downloads D3DX9 from NuGet automatically. See [docs/PROJECT_STATUS.md]
 
 - **Code:** BSD licenses. MilkDrop 2 is © Nullsoft, MilkDrop3 / BeatDrop is © Maxim Volskiy and contributors, and the changes in this build are © SaarSin. See [LICENSE.txt](LICENSE.txt).
 - **Presets and textures:** from the projectM community packs and Milkwave. They are credited to their authors by file name. See [content/PROVENANCE.md](content/PROVENANCE.md). If you are a preset author and want your work removed, please open an issue.
+- **3D character model:** generated with [Meshy AI](https://www.meshy.ai) (paid plan), with animations from Meshy's library. For non-commercial use only; see [content/MODELS-LICENSE.md](content/MODELS-LICENSE.md).
 - **D3DX9 runtime DLLs:** redistributed under Microsoft's terms, which are included in the package.

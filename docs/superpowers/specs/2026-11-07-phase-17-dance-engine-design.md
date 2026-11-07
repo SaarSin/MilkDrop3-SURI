@@ -849,7 +849,7 @@ code/tests/dance/               tests; fixtures/{rigs,snapshots,content-good,con
 
 - **Unsupported:** Draco and meshopt compression, and file URIs.
 - **Bad files:** a crafted file must not crash the program. Use the caps and a `try/catch` around the loader.
-- **Licence:** models are for non-commercial use only and stay local (`content/models/` is ignored by git, not packaged) until the third-party terms are confirmed; see `content/MODELS-LICENSE.md`.
+- **Licence:** non-commercial use only. The slimmed model `content/models/skeleton/skeleton-30k-slim.glb` is **committed and shipped**. It is Meshy Pro output; its rig and animations are Meshy Service Assets, distributed only inside the model. The build copies `content/models/` to `plugins\Milkdrop2\models\`, and `-Package` includes it together with `content/MODELS-LICENSE.md`.
 
 **Model preparation (manual, on request):**
 - **Never in the build:** a new model is slimmed by hand with `tools/slim-glb.py <in.glb> <out.glb>`. The tool is standard-library Python and is never part of the build or of `-Package`.
@@ -1054,7 +1054,7 @@ Each milestone gets its own plan and review. A milestone starts only after the p
 4. **Model licence.** The rules are in `content/MODELS-LICENSE.md`:
    - **Non-commercial only:** the models and their clips are used for non-commercial, non-profit purposes only.
    - **Not ours to relicense:** they are not under the BSD terms.
-   - **Kept out:** they are not committed and not packaged until the Meshy and Mixamo terms are confirmed for redistribution.
+   - **Shipped:** the terms were checked on 2026-11-07, so the slimmed model is committed and packaged. Its animations go only inside the model.
    - **Ours:** everything in `content/dance/` is our own content under `LICENSE.txt`.
 5. **Open:** whether `-Package` ships `content/dance/`. Assumed yes: it is our own content and holds no model files.
 
