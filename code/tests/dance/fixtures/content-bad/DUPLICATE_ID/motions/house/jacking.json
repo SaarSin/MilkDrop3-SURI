@@ -1,0 +1,9 @@
+{ "schemaVersion": "3.1.0", "id": "house.jacking", "kind": "tracks", "category": "groove",
+  "durationCounts": 2, "loop": true, "requiredJoints": ["Hips", "Spine", "Chest"],
+  "tracks": [
+    { "joint": "Hips", "property": "rotationDeg",
+      "keyframes": [ {"count": 0, "value": [-6,0,0]}, {"count": 1, "value": [6,0,0]}, {"count": 2, "value": [-6,0,0]} ] },
+    { "joint": "Spine", "property": "rotationDeg",
+      "keyframes": [ {"count": 0, "value": [8,0,0]}, {"count": 1, "value": [-8,0,0]}, {"count": 2, "value": [8,0,0]} ] },
+    { "joint": "Chest", "property": "rotationDeg",
+      "keyframes": [ {"count": 0, "value": [6,0,0]}, {"count": 1, "value": [-6,0,0]}, {"count": 2, "value": [6,0,0]} ] } ] }

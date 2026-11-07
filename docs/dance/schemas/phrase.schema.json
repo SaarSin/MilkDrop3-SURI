@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://milkdrop3.invalid/dance/schemas/3.1/phrase.schema.json",
+  "title": "Dance phrase",
+  "description": "Spec 4.6 and 7.2. Documentation only: the C++ validator is the authority and a test (C4) keeps this file in step with it. The layer rules (a primary on every count, at most one accent, no region shared by two primaries, a tracks cycle must divide end - start unless stretch) are checked at load as LAYER_CONFLICT and LAYER_RANGE and cannot be expressed here.",
+  "type": "object",
+  "$defs": {
+    "id": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*\\.[a-z0-9]+(-[a-z0-9]+)*$"
+    },
+    "tag": { "type": "string", "pattern": "^[a-z0-9-]{1,32}$" },
+    "region": { "type": "string", "enum": ["core", "head", "leftArm", "rightArm", "leftLeg", "rightLeg"] }
+  },
+  "properties": {
+    "schemaVersion": { "type": "string", "pattern": "^3\\.[01]\\.[0-9]+$" },
+    "id": { "$ref": "#/$defs/id" },
+    "lengthCounts": { "type": "integer", "enum": [4, 8, 16, 32] },
+    "tags": {
+      "type": "array",
+      "maxItems": 16,
+      "description": "idle, warmup, peak and free-run are reserved for the core style.",
+      "items": { "$ref": "#/$defs/tag" }
+    },
+    "intensity": { "type": "number", "minimum": 0, "maximum": 1, "default": 0.5 },
+    "energy": {
+      "type": "object",
+      "properties": {
+        "target": { "type": "number", "minimum": 0, "maximum": 1, "default": 0.5 },
+        "width": { "type": "number", "minimum": 0.05, "maximum": 2, "default": 1.0 }
+      },
+      "additionalProperties": false
+    },
+    "repeat": {
+      "type": "object",
+      "description": "1 <= min <= max <= 8. Default { 1, 2 }.",
+      "properties": {
+        "min": { "type": "integer", "minimum": 1, "maximum": 8 },
+        "max": { "type": "integer", "minimum": 1, "maximum": 8 }
+      },
+      "additionalProperties": false
+    },
+    "crossfadeCounts": { "type": "number", "minimum": 0.5, "maximum": 8, "default": 2 },
+    "layers": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 4,
+      "items": {
+        "type": "object",
+        "properties": {
+          "motion": { "$ref": "#/$defs/id" },
+          "role": { "type": "string", "enum": ["primary", "accent"] },
+          "start": { "type": "number", "minimum": 0, "multipleOf": 0.25, "description": "0 <= start < end <= lengthCounts. Default 0." },
+          "end": { "type": "number", "minimum": 0, "multipleOf": 0.25, "description": "Default lengthCounts." },
+          "weight": { "type": "number", "minimum": 0.05, "maximum": 1, "description": "primary 0.1..1 (default 1.0), accent 0.05..0.5 (default 0.3)." },
+          "regions": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "#/$defs/region" } },
+          "stretch": { "type": "boolean", "default": false }
+        },
+        "required": ["motion", "role"],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": ["schemaVersion", "id", "lengthCounts", "layers"],
+  "additionalProperties": false
+}

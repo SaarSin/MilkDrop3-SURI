@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://milkdrop3.invalid/dance/schemas/3.1/style.schema.json",
+  "title": "Dance style",
+  "description": "Spec 4.3. Documentation only: the C++ validator is the authority and a test (C4) keeps this file in step with it. Exactly one style in the content has role core.",
+  "type": "object",
+  "$defs": {
+    "id": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*\\.[a-z0-9]+(-[a-z0-9]+)*$",
+      "description": "namespace.slug, unique across all entity types."
+    }
+  },
+  "properties": {
+    "schemaVersion": { "type": "string", "pattern": "^3\\.[01]\\.[0-9]+$" },
+    "id": { "$ref": "#/$defs/id" },
+    "name": { "type": "string", "minLength": 1, "maxLength": 32, "description": "Shown in the menu and card." },
+    "bpmRange": {
+      "type": "object",
+      "description": "40 <= min < max <= 220.",
+      "properties": {
+        "min": { "type": "number", "minimum": 40, "maximum": 220 },
+        "max": { "type": "number", "minimum": 40, "maximum": 220 }
+      },
+      "required": ["min", "max"],
+      "additionalProperties": false
+    },
+    "countRates": {
+      "type": "array",
+      "default": [1],
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "type": "number", "enum": [0.5, 1, 2] }
+    },
+    "energy": {
+      "type": "object",
+      "properties": {
+        "target": { "type": "number", "minimum": 0, "maximum": 1, "default": 0.5 },
+        "width": { "type": "number", "minimum": 0.05, "maximum": 2, "default": 1.0 }
+      },
+      "additionalProperties": false
+    },
+    "minConfidence": { "type": "number", "minimum": 0, "maximum": 1, "default": 0 },
+    "phrasePool": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 64,
+      "description": "Phrase ids are unique within the pool.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "phrase": { "$ref": "#/$defs/id" },
+          "weight": { "type": "number", "minimum": 0.01, "maximum": 100 }
+        },
+        "required": ["phrase", "weight"],
+        "additionalProperties": false
+      }
+    },
+    "fallbackStyle": { "$ref": "#/$defs/id", "description": "The id of a dance style (never core). The chain must not cycle." },
+    "role": { "type": "string", "enum": ["dance", "core"], "default": "dance" }
+  },
+  "required": ["schemaVersion", "id", "name", "bpmRange", "phrasePool"],
+  "additionalProperties": false
+}

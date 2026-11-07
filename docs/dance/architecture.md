@@ -56,3 +56,22 @@ project-wide).
 
 The engine joins `plugin.vcxproj` in M5. Until then it is built and tested only by the
 unit test project.
+
+## Content
+
+- **Location:** the dance content lives in `content/dance/` (`index.json` plus the files it lists). The
+  files there are draft content, byte-identical to `code/tests/dance/fixtures/content-good/`; milestone M3a
+  replaces them with the real library.
+- **Index rule:** `index.json` lists every other `.json` file under the content root exactly once. An
+  unlisted or duplicated file is an `INDEX_MISMATCH`. List order is the content order.
+- **Reading `dance-errors.txt`:** each line is `CODE file#pointer message`. `CODE` is one of the
+  codes in spec 13.5, `file` is the path relative to the content root and `pointer` is a JSON pointer inside
+  that file (empty for the whole file), for example
+  `UNKNOWN_REFERENCE motions/core/idle-clip.json#/fallback/0 unknown motion "core.swayy"`.
+  A load with any error changes nothing.
+- **Schemas:** `docs/dance/schemas/*.schema.json` (JSON Schema Draft 2020-12) document the file formats for
+  authors and editors. They are documentation, not the validator: the C++ tables (`KnownFields`) are the
+  truth, and test C4 fails when a schema and the tables disagree.
+- **Tests:** C1 loads the shipped content, C2 uses one folder per error code in
+  `code/tests/dance/fixtures/content-bad/` (`TOO_LARGE` is generated in a temporary copy, `NONFINITE`
+  cannot be written in a file and is checked in memory), C3 checks the index rule.

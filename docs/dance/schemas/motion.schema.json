@@ -1,0 +1,113 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://milkdrop3.invalid/dance/schemas/3.1/motion.schema.json",
+  "title": "Dance motion (kind tracks or clip)",
+  "description": "Spec 4.4 and 4.5. Documentation only: the C++ validator is the authority and a test (C4) keeps this file in step with it. One file format with two kinds. Top-level 'required' lists the members required for every kind; allOf adds the members required for one kind. Keyframe rules (count strictly increasing from 0 to durationCounts, first value equals last for a looping motion) and the rule that a track joint must be required or optional are checked at load as BAD_KEYFRAMES and OUT_OF_RANGE. rotationDeg components are within 90 degrees, translationH components within 0.1 and only on Hips.",
+  "type": "object",
+  "$defs": {
+    "id": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*\\.[a-z0-9]+(-[a-z0-9]+)*$"
+    },
+    "tag": { "type": "string", "pattern": "^[a-z0-9-]{1,32}$" },
+    "joint": {
+      "type": "string",
+      "enum": ["Hips", "Spine", "Chest", "Neck", "Head",
+               "LeftShoulder", "LeftUpperArm", "LeftLowerArm", "LeftHand",
+               "RightShoulder", "RightUpperArm", "RightLowerArm", "RightHand",
+               "LeftUpperLeg", "LeftLowerLeg", "LeftFoot", "RightUpperLeg", "RightLowerLeg", "RightFoot"]
+    },
+    "region": { "type": "string", "enum": ["core", "head", "leftArm", "rightArm", "leftLeg", "rightLeg"] }
+  },
+  "properties": {
+    "schemaVersion": { "type": "string", "pattern": "^3\\.[01]\\.[0-9]+$" },
+    "id": { "$ref": "#/$defs/id" },
+    "kind": { "type": "string", "enum": ["tracks", "clip"] },
+    "category": { "type": "string", "enum": ["groove", "isolation", "step", "wave", "accent", "idle"] },
+    "tags": { "type": "array", "maxItems": 16, "items": { "$ref": "#/$defs/tag" } },
+    "intensity": {
+      "type": "object",
+      "description": "0 <= min <= max <= 1. Default { 0.3, 1.0 }.",
+      "properties": {
+        "min": { "type": "number", "minimum": 0, "maximum": 1 },
+        "max": { "type": "number", "minimum": 0, "maximum": 1 }
+      },
+      "additionalProperties": false
+    },
+    "fallback": { "type": "array", "maxItems": 4, "default": [], "items": { "$ref": "#/$defs/id" } },
+
+    "durationCounts": { "type": "number", "minimum": 0.25, "maximum": 64, "description": "kind tracks: one cycle." },
+    "loop": { "type": "boolean", "default": true, "description": "kind tracks: false holds the last key until the layer ends." },
+    "requiredJoints": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "$ref": "#/$defs/joint" },
+      "description": "kind tracks: at least one, and every joint of a track is required or optional. kind clip: optional, default [Hips]."
+    },
+    "optionalJoints": { "type": "array", "default": [], "uniqueItems": true, "items": { "$ref": "#/$defs/joint" }, "description": "kind tracks: disjoint from requiredJoints." },
+    "tracks": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 64,
+      "description": "kind tracks: at most one track per joint and property.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "joint": { "$ref": "#/$defs/joint" },
+          "property": { "type": "string", "enum": ["rotationDeg", "translationH"] },
+          "interpolation": { "type": "string", "enum": ["step", "linear", "cubic"], "default": "cubic" },
+          "keyframes": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 256,
+            "items": {
+              "type": "object",
+              "properties": {
+                "count": { "type": "number", "minimum": 0, "maximum": 64 },
+                "value": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number", "minimum": -90, "maximum": 90 } }
+              },
+              "required": ["count", "value"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": ["joint", "property", "keyframes"],
+        "additionalProperties": false
+      }
+    },
+
+    "clip": { "type": "string", "minLength": 1, "maxLength": 128, "description": "kind clip: the animation name in the model file, case-sensitive." },
+    "clipBpm": { "type": "number", "minimum": 0, "maximum": 220, "description": "kind clip: 0 plays at the clip's own speed, else 40..220." },
+    "rateRange": {
+      "type": "object",
+      "description": "kind clip: 0.25 <= min <= 1 <= max <= 4. Default { 0.8, 1.25 }.",
+      "properties": {
+        "min": { "type": "number", "minimum": 0.25, "maximum": 1 },
+        "max": { "type": "number", "minimum": 1, "maximum": 4 }
+      },
+      "additionalProperties": false
+    },
+    "regions": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "#/$defs/region" }, "description": "kind clip: default all six." },
+    "inPlace": { "type": "boolean", "default": true, "description": "kind clip: removes horizontal Hips travel." }
+  },
+  "required": ["schemaVersion", "id", "kind", "category"],
+  "allOf": [
+    {
+      "if": { "properties": { "kind": { "const": "tracks" } } },
+      "then": {
+        "required": ["durationCounts", "requiredJoints", "tracks"],
+        "properties": { "clip": false, "clipBpm": false, "rateRange": false, "regions": false, "inPlace": false }
+      }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "clip" } } },
+      "then": {
+        "required": ["clip", "clipBpm"],
+        "properties": { "durationCounts": false, "loop": false, "optionalJoints": false, "tracks": false }
+      }
+    }
+  ],
+  "additionalProperties": false
+}

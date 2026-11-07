@@ -1,0 +1,1 @@
+BAD_KEYFRAMES motions/core/sway.json#/tracks/0/keyframes

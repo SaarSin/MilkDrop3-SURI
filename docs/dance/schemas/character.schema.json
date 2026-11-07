@@ -1,0 +1,89 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://milkdrop3.invalid/dance/schemas/3.1/character.schema.json",
+  "title": "Dance character descriptor",
+  "description": "Spec 4.7 and 5.2. Documentation only: the C++ validator is the authority and a test (C4) keeps this file in step with it. The descriptor selects and binds a rig; match.file and match.jointPrefix are used for automatic selection.",
+  "type": "object",
+  "$defs": {
+    "id": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*\\.[a-z0-9]+(-[a-z0-9]+)*$"
+    },
+    "tag": { "type": "string", "pattern": "^[a-z0-9-]{1,32}$" },
+    "joint": {
+      "type": "string",
+      "enum": ["Hips", "Spine", "Chest", "Neck", "Head",
+               "LeftShoulder", "LeftUpperArm", "LeftLowerArm", "LeftHand",
+               "RightShoulder", "RightUpperArm", "RightLowerArm", "RightHand",
+               "LeftUpperLeg", "LeftLowerLeg", "LeftFoot", "RightUpperLeg", "RightLowerLeg", "RightFoot"]
+    },
+    "limit": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "items": { "type": "number", "minimum": -180, "maximum": 180 },
+      "description": "[lo, hi] with -180 <= lo <= 0 <= hi <= 180, in character-space Euler degrees."
+    },
+    "eulerDeg": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number" } }
+  },
+  "properties": {
+    "schemaVersion": { "type": "string", "pattern": "^3\\.[01]\\.[0-9]+$" },
+    "id": { "$ref": "#/$defs/id" },
+    "match": {
+      "type": "object",
+      "properties": {
+        "jointPrefix": { "type": "string", "description": "For example mixamorig:" },
+        "file": { "type": "string", "description": "The model file name, for example dog.glb." }
+      },
+      "additionalProperties": false
+    },
+    "joints": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": { "$ref": "#/$defs/joint" },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "bone": { "type": "string", "minLength": 1, "description": "The exact model joint name, case-sensitive." },
+          "limitsDeg": {
+            "type": "object",
+            "properties": {
+              "x": { "$ref": "#/$defs/limit" },
+              "y": { "$ref": "#/$defs/limit" },
+              "z": { "$ref": "#/$defs/limit" }
+            },
+            "additionalProperties": false
+          },
+          "rotationCorrection": {
+            "type": "array",
+            "minItems": 4,
+            "maxItems": 4,
+            "items": { "type": "number" },
+            "description": "[x, y, z, w], a unit quaternion within 1e-3. Default identity."
+          }
+        },
+        "required": ["bone"],
+        "additionalProperties": false
+      }
+    },
+    "neutral": {
+      "type": "object",
+      "description": "A clip pose and/or per-joint Euler offsets applied after it.",
+      "properties": {
+        "clip": { "type": "string" },
+        "time": { "type": "number", "minimum": 0 },
+        "offsets": {
+          "type": "object",
+          "propertyNames": { "$ref": "#/$defs/joint" },
+          "additionalProperties": { "$ref": "#/$defs/eulerDeg" }
+        }
+      },
+      "additionalProperties": false
+    },
+    "capabilities": { "type": "array", "maxItems": 16, "default": [], "items": { "$ref": "#/$defs/tag" } },
+    "fallback": { "type": "array", "default": [], "items": { "$ref": "#/$defs/id" }, "description": "Motion ids used when nothing else fits." }
+  },
+  "required": ["schemaVersion", "id", "joints"],
+  "additionalProperties": false
+}
