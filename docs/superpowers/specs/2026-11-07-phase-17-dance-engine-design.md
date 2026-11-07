@@ -849,7 +849,7 @@ code/tests/dance/               tests; fixtures/{rigs,snapshots,content-good,con
 
 - **Unsupported:** Draco and meshopt compression, and file URIs.
 - **Bad files:** a crafted file must not crash the program. Use the caps and a `try/catch` around the loader.
-- **Licence:** models stay local (`content/models/` is ignored by git) until their licence is checked.
+- **Licence:** models are for non-commercial use only and stay local (`content/models/` is ignored by git, not packaged) until the third-party terms are confirmed; see `content/MODELS-LICENSE.md`.
 
 **Skinning:** CPU skinning in parent-first order, including the root's ancestors, with no allocation per frame.
 
@@ -1035,13 +1035,17 @@ Each milestone gets its own plan and review. A milestone starts only after the p
 | Hue smoothing | 1.5 s |
 | Facing | ±17.5° over 10 s, a full turn every 75 s |
 
-## 23. Decisions that need the user
+## 23. Decisions (answered by the user, 2026-11-07)
 
-1. **Disjoint primaries.** Section 7.2 rule 1 lets two primary moves run at the same time on different body regions, for example a knee bounce on the legs while the right arm waves. The alternative is **one primary motion per phrase at any moment**, which is stricter and calmer, but makes combinations impossible. The shipped phrases will use one primary either way; the question is only what the format allows.
-2. **Style lock and the states.** Section 12: the style lock still lets Silence, Warm-up and Peak take over. The alternative is that a lock freezes everything except Silence.
-3. **Clips are tempo-matched, not beat-locked.** Section 9.2: their internal beats may drift against the music. Beat-locking would need beat markers added by hand to each clip (a new `beatOffsetSec` field).
-4. **The model licence** (Meshy/Mixamo), before anything model-related is committed or packaged.
-5. **Whether `-Package` ships `content/dance/`.** Assumed yes: it is our own content and holds no model files.
+1. **Disjoint primaries: allowed.** Section 7.2 rule 1 stands: two primary moves may run at once on different body regions (for example a knee bounce on the legs while the right arm waves). The shipped phrases still keep to one main move unless a combination is authored on purpose.
+2. **Style lock and the states: as specified.** A style lock (Ctrl+6) affects `Normal` only; `Silence`, `WarmUp` and `Peak` still take over (section 12).
+3. **Clips: tempo-matched, not beat-locked.** As in section 9.2. There is no `beatOffsetSec` field.
+4. **Model licence.** The rules are in `content/MODELS-LICENSE.md`:
+   - **Non-commercial only:** the models and their clips are used for non-commercial, non-profit purposes only.
+   - **Not ours to relicense:** they are not under the BSD terms.
+   - **Kept out:** they are not committed and not packaged until the Meshy and Mixamo terms are confirmed for redistribution.
+   - **Ours:** everything in `content/dance/` is our own content under `LICENSE.txt`.
+5. **Open:** whether `-Package` ships `content/dance/`. Assumed yes: it is our own content and holds no model files.
 
 ---
 

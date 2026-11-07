@@ -14,6 +14,10 @@ Third-party files that are not covered by the licenses below:
   \textures in the package) come from the public projectM community packs.
   Their sources and projectM's notice about them are in content/PROVENANCE.md.
 
+* 3D character models and their animation clips (content/models/ and
+  plugins\Milkdrop2\models\) are for non-commercial use only and are not
+  covered by the licenses below; see content/MODELS-LICENSE.md.
+
 * D3DX9_43.dll and D3DCompiler_43.dll are Microsoft runtime files from the
   Microsoft.DXSDK.D3DX NuGet package. They are redistributed unmodified, as
   that package's license allows, and remain under Microsoft's terms, included
