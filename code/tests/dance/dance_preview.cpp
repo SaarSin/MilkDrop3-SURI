@@ -12,7 +12,8 @@
 //     "clips": [ {
 //        "style": "house.style", "styleName": "House",      // registry id and display name
 //        "phrase": "house.basic-eight",                     // registry phrase id
-//        "bpm": 122.5, "counts": 16,                        // tempo; length in counts (the phrase repeats inside)
+//        "bpm": 122.5, "counts": 16,                        // tempo; length in counts: max(16, phrase length) rounded up
+//                                                           // to a whole number of phrases
 //        "frames": 245, "fps": 30.0,                        // duration = frames/fps = counts*60/bpm, so the clip
 //                                                           // loops seamlessly (fps is ~30, not exactly 30)
 //        "joints": ["mixamorig:Hips", ...],                 // model joint names, listed once per clip: only the
@@ -31,6 +32,7 @@
 #include "dance/musical_clock.h"
 #include "figure/figure_model.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -108,7 +110,9 @@ struct Exporter {
     void ExportPhrase(const Style& st, const Phrase& ph, std::string* json) const
     {
         const float bpm = 0.5f * (st.bpmMin + st.bpmMax);
-        const int counts = 16;
+        // whole phrases: at least 16 counts, rounded up to a multiple of the phrase length (the loop seam is a phrase boundary)
+        const int len = ph.lengthCounts;
+        const int counts = len >= 16 ? len : ((16 + len - 1) / len) * len;
         const int frames = (int)std::lround(counts * 60.0 / bpm * 30.0);
         const double dt = counts * 60.0 / bpm / frames;      // the recorded frames span exactly 16 counts
         const int n = (int)rig.joints.size();
@@ -148,7 +152,7 @@ struct Exporter {
 
         auto step = [&](double stepDt, bool record) {
             beats += bpm / 60.0 * stepDt;
-            MusicSnapshot snap;
+            MusicSnapshot snap{};
             snap.bpm = bpm; snap.confidence = 0.9f; snap.energy = 0.65f; snap.silent = false; snap.drop = false;
             snap.beatPhase = (float)(beats - std::floor(beats));
             clock.Update(snap, (float)stepDt);
@@ -170,8 +174,8 @@ struct Exporter {
             if (record) rec.push_back(out.local);
         };
 
-        while (beats < prerollBeats) step(frameDt, false);
-        beats = prerollBeats;                              // record from exactly a 16-count boundary
+        while (beats < prerollBeats - 1e-9)                // end the pre-roll exactly on the block boundary
+            step(std::min(frameDt, (prerollBeats - beats) * 60.0 / bpm), false);
         for (int f = 0; f < frames; f++) step(dt, true);
 
         std::vector<int> moving;                           // joints whose rotation ever leaves the rest pose
@@ -187,7 +191,7 @@ struct Exporter {
         json->append(",\"styleName\":"); AppendStr(json, st.name);
         json->append(",\"phrase\":"); AppendStr(json, ph.id);
         json->append(",\"bpm\":"); AppendNum(json, bpm);
-        json->append(",\"counts\":16,\"frames\":" + std::to_string(frames) + ",\"fps\":");
+        json->append(",\"counts\":" + std::to_string(counts) + ",\"frames\":" + std::to_string(frames) + ",\"fps\":");
         AppendNum(json, (float)(frames / (counts * 60.0 / bpm)));
         json->append(",\"joints\":[");
         for (size_t k = 0; k < moving.size(); k++) { if (k) json->push_back(','); AppendStr(json, rig.joints[moving[k]].name); }
@@ -225,6 +229,7 @@ int ExportDancePreview(const std::string& outPath, const std::string& onlyPhrase
             if (!onlyPhrase.empty() && pe.phrase != onlyPhrase) continue;
             int pi = ex.reg.FindPhrase(pe.phrase);
             if (pi < 0 || !ex.bc.phraseUsable[pi]) continue;
+            if (ex.reg.phrases[pi].lengthCounts <= 0) { fprintf(stderr, "dance-preview: skipping %s (lengthCounts <= 0)\n", pe.phrase.c_str()); continue; }
             if (clips++) json.push_back(',');
             ex.ExportPhrase(st, ex.reg.phrases[pi], &json);
         }
@@ -263,10 +268,11 @@ TEST(TestPreview_ExportSmall)
     if (!j["clips"].is_array() || j["clips"].size() != 1) return;
     const nlohmann::json& c = j["clips"][0];
     CHECK(c["phrase"] == "house.basic-eight");
+    CHECK(c["counts"] == 16);
     const double bpm = c["bpm"].get<double>();
     CHECK(bpm > 100 && bpm < 140);
     const int frames = c["frames"].get<int>();
-    const double expect = 16.0 / (bpm / 60.0) * 30.0;
+    const double expect = c["counts"].get<double>() / (bpm / 60.0) * 30.0;
     CHECK(std::fabs(frames - expect) <= 1.0);
     const size_t jn = c["joints"].size();
     CHECK(jn > 0);
@@ -279,4 +285,25 @@ TEST(TestPreview_ExportSmall)
         if (!std::isfinite(len) || std::fabs(len - 1.0) > 1e-3) allUnit = false;
     }
     CHECK(allUnit);
+}
+
+TEST(TestPreview_LongPhrase)
+{
+    Exporter ex;
+    CHECK(ex.Init());
+    if (!ex.error.empty()) return;
+    int si = ex.reg.FindStyle("house.style");
+    int pi = ex.reg.FindPhrase("house.basic-eight");
+    CHECK(si >= 0 && pi >= 0);
+    if (si < 0 || pi < 0) return;
+    Phrase ph = ex.reg.phrases[pi];
+    ph.lengthCounts = 32;
+    std::string json;
+    ex.ExportPhrase(ex.reg.styles[si], ph, &json);
+    nlohmann::json c = nlohmann::json::parse(json, nullptr, false);
+    CHECK(!c.is_discarded());
+    if (c.is_discarded()) return;
+    CHECK(c["counts"] == 32);
+    const double bpm = c["bpm"].get<double>();
+    CHECK(std::fabs(c["frames"].get<int>() - 32.0 / (bpm / 60.0) * 30.0) <= 1.0);
 }

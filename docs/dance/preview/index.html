@@ -246,7 +246,7 @@ function loop(now) {
     t = (t + dt * speed) % dur;
     pose(t);
     const period = 60 / clip.bpm, idx = Math.floor(t / period);
-    if (idx !== lastIdx) { click(idx % 8 === 0); lastIdx = idx; $('count').textContent = (idx % 16) + 1; }
+    if (idx !== lastIdx) { click(idx % 8 === 0); lastIdx = idx; $('count').textContent = (idx % clip.counts) + 1; }
   }
   renderer.render(scene, camera);
 }
