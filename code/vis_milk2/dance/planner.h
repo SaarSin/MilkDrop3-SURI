@@ -60,17 +60,13 @@ bool ShouldSwitchStyle(float sBest, float sCurrent, double countsInStyle, double
 int ChooseStyle(const Registry& reg, int current, double countsInStyle, double secondsInStyle, float bpmS, float energy,
                 float confidence, const Tuning& t);
 
-// 13.2 step 3: the first usable motion of character.fallback, then the fallback lists of those motions (breadth first,
-// each motion visited once; ids not in the registry are skipped). Returns a registry motion index or -1.
-int FindSafeMotion(const Registry& reg, const BoundCharacter& bc, const Character& character);
-
 // 13.2: style pool -> fallbackStyle chain (cycle-safe) -> safe motion -> neutral.
 enum class PlanSource { Pool, FallbackStyle, SafeMotion, Neutral };
-// style may be -1 (then the pool steps are skipped). `tag` restricts every pool step. Inputs as PickPhrase plus the
-// Character the rig was bound with. Pool / FallbackStyle: *out as PickPhrase. SafeMotion: out->phrase = -1,
+// style may be -1 (then the pool steps are skipped). `tag` restricts every pool step. Inputs as PickPhrase; the safe
+// motion is bc.safeMotion (resolved at bind time, so this allocates nothing). Pool / FallbackStyle: *out as PickPhrase. SafeMotion: out->phrase = -1,
 // out->safeMotion = the motion, plays = 1, countRate = 1. Neutral (NO_ELIGIBLE_CONTENT): phrase = safeMotion = -1,
 // plays = 1, countRate = 1.
-PlanSource PlanRun(const Registry& reg, const BoundCharacter& bc, const Character& character, int style, const char* tag,
+PlanSource PlanRun(const Registry& reg, const BoundCharacter& bc, int style, const char* tag,
                    float bpmS, float energy, float activity, const RunHistory& h, SeededRandom* rng, RunPlan* out);
 
 } // namespace dance

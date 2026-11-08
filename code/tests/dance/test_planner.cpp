@@ -6,14 +6,24 @@
 #include "dance/bind.h"
 #include "dance/content_json.h"
 #include "dance/planner.h"
+#include "figure/figure_model.h"
 
 #include <cmath>
 #include <filesystem>
 #include <string>
 #include <vector>
 
+#include <new>
+#include <cstdlib>
+
 using namespace dance;
 namespace fs = std::filesystem;
+
+// counts every heap allocation of the test process (single-threaded tests; read as a difference around a call)
+static long g_newCount = 0;
+void* operator new(size_t n) { ++g_newCount; if (void* p = std::malloc(n ? n : 1)) return p; throw std::bad_alloc(); }
+void operator delete(void* p) noexcept { std::free(p); }
+void operator delete(void* p, size_t) noexcept { std::free(p); }
 
 namespace {
 
@@ -131,8 +141,8 @@ TEST(TestPlanner_PL1_Formulas)
     CHECK(h.Novelty(20) == 1.0f);
 
     Phrase p = MakePhrase("s", 0.6f, 0.6f, 0.5f, 1, 1);
-    const float expect = 4.0f * 0.8f * std::exp(-0.36f) * 0.96f * 0.6f;
-    CHECK(Near(PhraseScore(p, 4.0f, 0.8f, 0.9f, 0.65f, 0.6f), expect));
+    // 4 * 0.8 * exp(-0.36) * 0.96 * 0.6, written out by hand
+    CHECK(Near(PhraseScore(p, 4.0f, 0.8f, 0.9f, 0.65f, 0.6f), 1.285957f));
 }
 
 // PL3: novelty weights (0.3 / 0.6) plus the hard rule: a phrase that was both of the last 2 runs scores 0 unless it
@@ -149,7 +159,7 @@ TEST(TestPlanner_PL3_Novelty)
         int prev = -1, streak = 0;
         for (int run = 0; run < 50; run++) {
             RunPlan plan;
-            CHECK(PlanRun(reg, bc, ch, 0, nullptr, 120, 0.5f, 0.5f, h, &rng, &plan) == PlanSource::Pool);
+            CHECK(PlanRun(reg, bc, 0, nullptr, 120, 0.5f, 0.5f, h, &rng, &plan) == PlanSource::Pool);
             h.Push(plan.phrase);
             runs++; perPhrase[plan.phrase]++;
             if (plan.phrase == prev) repeats++;
@@ -203,7 +213,7 @@ TEST(TestPlanner_SinglePhraseStillRepeats)
     RunHistory h;
     for (int i = 0; i < 10; i++) {
         RunPlan plan;
-        CHECK(PlanRun(reg, bc, ch, 0, nullptr, 120, 0.5f, 0.5f, h, &rng, &plan) == PlanSource::Pool);
+        CHECK(PlanRun(reg, bc, 0, nullptr, 120, 0.5f, 0.5f, h, &rng, &plan) == PlanSource::Pool);
         CHECK(plan.phrase == 0);
         h.Push(plan.phrase);
     }
@@ -227,10 +237,10 @@ TEST(TestPlanner_StyleAtStart)
     const int house = reg.FindStyle("house.style"), hiphop = reg.FindStyle("hiphop.style");
     CHECK(house >= 0 && hiphop >= 0);
     CHECK(ChooseStyle(reg, -1, 0, 0, 124, 0.6f, 1.0f, reg.tuning) == house);
-    CHECK(ChooseStyle(reg, -1, 0, 0, 90, 0.55f, 1.0f, reg.tuning) == hiphop);
+    CHECK(ChooseStyle(reg, -1, 0, 0, 90, 0.6f, 1.0f, reg.tuning) == hiphop);
     // hysteresis once running: 90 BPM while House has run only 4 counts keeps House
-    CHECK(ChooseStyle(reg, house, 4, 2, 90, 0.55f, 1.0f, reg.tuning) == house);
-    CHECK(ChooseStyle(reg, house, 32, 16, 90, 0.55f, 1.0f, reg.tuning) == hiphop);
+    CHECK(ChooseStyle(reg, house, 4, 2, 90, 0.6f, 1.0f, reg.tuning) == house);
+    CHECK(ChooseStyle(reg, house, 32, 16, 90, 0.6f, 1.0f, reg.tuning) == hiphop);
 }
 
 TEST(TestPlanner_StyleTieGoesToEarlier)
@@ -257,26 +267,30 @@ TEST(TestPlanner_E2_Chain)
     bc.motionUsable = { false, true };
     Character ch;
     ch.fallback = { "m.nothere", "m.bad" };
+    bc.safeMotion = FindSafeMotion(reg, ch, bc.motionUsable);
+    CHECK(bc.safeMotion == 1);   // via m.bad's fallback list (one level)
     SeededRandom rng(7);
     RunHistory h;
     RunPlan plan;
 
-    CHECK(PlanRun(reg, bc, ch, 0, nullptr, 120, 0.5f, 0.5f, h, &rng, &plan) == PlanSource::FallbackStyle);
+    CHECK(PlanRun(reg, bc, 0, nullptr, 120, 0.5f, 0.5f, h, &rng, &plan) == PlanSource::FallbackStyle);
     CHECK(plan.phrase == 1 && plan.safeMotion == -1);
-    CHECK(PlanRun(reg, bc, ch, 1, nullptr, 120, 0.5f, 0.5f, h, &rng, &plan) == PlanSource::Pool);
+    CHECK(PlanRun(reg, bc, 1, nullptr, 120, 0.5f, 0.5f, h, &rng, &plan) == PlanSource::Pool);
 
     bc.phraseUsable = { false, false, false };
-    CHECK(PlanRun(reg, bc, ch, 0, nullptr, 120, 0.5f, 0.5f, h, &rng, &plan) == PlanSource::SafeMotion);
+    CHECK(PlanRun(reg, bc, 0, nullptr, 120, 0.5f, 0.5f, h, &rng, &plan) == PlanSource::SafeMotion);
     CHECK(plan.phrase == -1 && plan.safeMotion == 1 && plan.plays == 1 && plan.countRate == 1.0f);   // via m.bad's fallback
 
     ch.fallback.clear();
-    CHECK(PlanRun(reg, bc, ch, 0, nullptr, 120, 0.5f, 0.5f, h, &rng, &plan) == PlanSource::Neutral);
+    bc.safeMotion = FindSafeMotion(reg, ch, bc.motionUsable);
+    CHECK(PlanRun(reg, bc, 0, nullptr, 120, 0.5f, 0.5f, h, &rng, &plan) == PlanSource::Neutral);
     CHECK(plan.phrase == -1 && plan.safeMotion == -1);
 
     // no style at all: straight to the safe motion / neutral
-    CHECK(PlanRun(reg, bc, ch, -1, nullptr, 120, 0.5f, 0.5f, h, &rng, &plan) == PlanSource::Neutral);
+    CHECK(PlanRun(reg, bc, -1, nullptr, 120, 0.5f, 0.5f, h, &rng, &plan) == PlanSource::Neutral);
     ch.fallback = { "m.safe" };
-    CHECK(PlanRun(reg, bc, ch, -1, nullptr, 120, 0.5f, 0.5f, h, &rng, &plan) == PlanSource::SafeMotion);
+    bc.safeMotion = FindSafeMotion(reg, ch, bc.motionUsable);
+    CHECK(PlanRun(reg, bc, -1, nullptr, 120, 0.5f, 0.5f, h, &rng, &plan) == PlanSource::SafeMotion);
 }
 
 TEST(TestPlanner_TagFilter)
@@ -312,11 +326,35 @@ TEST(TestPlanner_DogFallsBackToSafeMotion)
     SeededRandom rng(1);
     RunHistory h;
     RunPlan plan;
-    PlanSource src = PlanRun(reg, bc, reg.characters[ci], house, nullptr, 124, 0.6f, 0.5f, h, &rng, &plan);
+    PlanSource src = PlanRun(reg, bc, house, nullptr, 124, 0.6f, 0.5f, h, &rng, &plan);
     CHECK(src == PlanSource::SafeMotion);
     CHECK(plan.phrase == -1);
     CHECK(plan.safeMotion == reg.FindMotion("core.head-nod"));
     CHECK(plan.safeMotion >= 0);
+    CHECK(bc.safeMotion == plan.safeMotion);   // resolved once, at bind time
+    // the run-end path allocates nothing
+    const long before = g_newCount;
+    for (int i = 0; i < 1000; i++) {
+        CHECK(PlanRun(reg, bc, house, nullptr, 124, 0.6f, 0.5f, h, &rng, &plan) == PlanSource::SafeMotion);
+        CHECK(PlanRun(reg, bc, house, "peak", 124, 0.6f, 0.5f, h, &rng, &plan) == PlanSource::SafeMotion);
+    }
+    CHECK(g_newCount == before);
+}
+
+TEST(TestPlanner_ShippedModelHasSafeMotion)
+{
+    Registry reg;
+    CHECK(LoadLibrary(&reg));
+    FigureModel m; std::string err;
+    fs::path path = Repo() / "content" / "models" / "skeleton" / "skeleton-30k-slim.glb";
+    if (!LoadFigureFile(path.wstring(), &m, &err)) { printf("  model: %s\n", err.c_str()); CHECK(false); return; }
+    RigModel rig;
+    MakeRigModel(m, &rig);
+    DescriptorChoice ch = ChooseDescriptor(rig, "skeleton-30k-slim.glb", nullptr, reg);
+    BoundCharacter bc;
+    BindCharacter(rig, ch.desc, reg, &bc);
+    CHECK(bc.safeMotion >= 0);
+    if (bc.safeMotion >= 0) CHECK(bc.motionUsable[bc.safeMotion]);
 }
 
 TEST(TestPlanner_BuiltInDescriptorsHaveSafeMotion)
@@ -353,7 +391,7 @@ TEST(TestPlanner_ZeroBpm)
     RunHistory h;
     RunPlan plan;
     Character ch;
-    CHECK(PlanRun(reg, bc, ch, house, nullptr, 0, 0.5f, 0.5f, h, &rng, &plan) == PlanSource::Pool);
+    CHECK(PlanRun(reg, bc, house, nullptr, 0, 0.5f, 0.5f, h, &rng, &plan) == PlanSource::Pool);
     CHECK(plan.countRate == 1.0f && plan.plays >= 1 && plan.phrase >= 0);
 }
 
@@ -368,7 +406,7 @@ TEST(TestPlanner_Deterministic)
         std::vector<int> seq;
         for (int i = 0; i < 30; i++) {
             RunPlan plan;
-            PlanRun(reg, bc, ch, 0, nullptr, 120, 0.5f, 0.5f, h, &rng, &plan);
+            PlanRun(reg, bc, 0, nullptr, 120, 0.5f, 0.5f, h, &rng, &plan);
             h.Push(plan.phrase);
             seq.push_back(plan.phrase);
         }

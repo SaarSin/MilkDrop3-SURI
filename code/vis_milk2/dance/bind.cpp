@@ -196,6 +196,24 @@ DescriptorChoice ChooseDescriptor(const RigModel& rig, const std::string& modelF
     return ch;
 }
 
+int FindSafeMotion(const Registry& reg, const Character& desc, const std::vector<bool>& motionUsable)
+{
+    auto usable = [&](int mi) { return mi >= 0 && mi < (int)motionUsable.size() && motionUsable[mi]; };
+    for (const std::string& id : desc.fallback) {
+        const int mi = reg.FindMotion(id);
+        if (usable(mi)) return mi;
+    }
+    for (const std::string& id : desc.fallback) {
+        const int mi = reg.FindMotion(id);
+        if (mi < 0) continue;
+        for (const std::string& f : reg.motions[mi].fallback) {
+            const int fi = reg.FindMotion(f);
+            if (usable(fi)) return fi;
+        }
+    }
+    return -1;
+}
+
 CompatibilityReport BindCharacter(const RigModel& rig, const Character& desc, const Registry& reg, BoundCharacter* out)
 {
     CompatibilityReport rep;
@@ -358,6 +376,8 @@ CompatibilityReport BindCharacter(const RigModel& rig, const Character& desc, co
     for (int c : bc.motionClip) if (c >= 0) anyClip = true;
     if (n == 0 || (rep.mapped.empty() && !anyClip)) rep.status = "RIG_UNSUPPORTED";
     else rep.status = "OK";
+
+    bc.safeMotion = FindSafeMotion(reg, desc, bc.motionUsable);
 
     if (out) *out = bc;
     return rep;

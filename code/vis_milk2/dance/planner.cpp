@@ -100,7 +100,7 @@ bool PickPhrase(const Registry& reg, const BoundCharacter& bc, int style, const 
         const int pi = reg.FindPhrase(s.phrasePool[i].phrase);
         if (pi < 0 || pi >= (int)bc.phraseUsable.size() || !bc.phraseUsable[pi]) return 0.0f;
         const Phrase& p = reg.phrases[pi];
-        if (tag && std::find(p.tags.begin(), p.tags.end(), std::string(tag)) == p.tags.end()) return 0.0f;
+        if (tag && std::find_if(p.tags.begin(), p.tags.end(), [&](const std::string& t) { return t.compare(tag) == 0; }) == p.tags.end()) return 0.0f;
         if (ban && h.RepeatedTwice(pi)) return 0.0f;
         *phraseIdx = pi;
         const float sc = PhraseScore(p, s.phrasePool[i].weight, fit.value, energy, activity, h.Novelty(pi));
@@ -159,21 +159,7 @@ int ChooseStyle(const Registry& reg, int current, double countsInStyle, double s
     return ShouldSwitchStyle(bestS, curS, countsInStyle, secondsInStyle, t) ? best : current;
 }
 
-int FindSafeMotion(const Registry& reg, const BoundCharacter& bc, const Character& character)
-{
-    std::vector<std::string> queue = character.fallback;
-    std::vector<int> seen;
-    for (size_t q = 0; q < queue.size() && q < 256; q++) {
-        const int mi = reg.FindMotion(queue[q]);
-        if (mi < 0 || std::find(seen.begin(), seen.end(), mi) != seen.end()) continue;
-        seen.push_back(mi);
-        if (mi < (int)bc.motionUsable.size() && bc.motionUsable[mi]) return mi;
-        for (const std::string& f : reg.motions[mi].fallback) queue.push_back(f);
-    }
-    return -1;
-}
-
-PlanSource PlanRun(const Registry& reg, const BoundCharacter& bc, const Character& character, int style, const char* tag,
+PlanSource PlanRun(const Registry& reg, const BoundCharacter& bc, int style, const char* tag,
                    float bpmS, float energy, float activity, const RunHistory& h, SeededRandom* rng, RunPlan* out)
 {
     int cur = style;
@@ -183,7 +169,7 @@ PlanSource PlanRun(const Registry& reg, const BoundCharacter& bc, const Characte
         cur = reg.FindStyle(reg.styles[cur].fallbackStyle);   // "" -> -1 ends the chain; a cycle ends by the hop bound
     }
     out->phrase = -1; out->countRate = 1.0f; out->plays = 1;
-    out->safeMotion = FindSafeMotion(reg, bc, character);
+    out->safeMotion = bc.safeMotion;
     return out->safeMotion >= 0 ? PlanSource::SafeMotion : PlanSource::Neutral;
 }
 
