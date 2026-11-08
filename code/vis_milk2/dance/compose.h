@@ -42,7 +42,8 @@ public:
     // intensityFactor: MusicalClock::IntensityFactorSmoothed(). Steps (7.4, 7.5): neutral -> primary (tracks: delta
     // applied to N; clip: sampled pose, own regions only, in-place Hips X/Z) -> accent (delta*weight, Euler components
     // clamped +-accentMaxDeg, translation +-accentMaxH) -> intensity, per layer: i = lerp(min, max, activity) *
-    // intensityFactor -> joint limits (own rotation) -> speed limit -> smoothing. Non-finite joint -> neutral.
+    // intensityFactor -> joint limits (own rotation) -> speed limit -> smoothing. Non-finite joint -> neutral. The output
+    // and the filter state are always finite, even for a non-finite bc.neutral or rig.height (13.1).
     // The layers are applied in a canonical order (primaries, then accents; then by motion, regions, ...), so the
     // order of the array does not change the result. *out is resized to the joint count when it differs.
     void Compose(const Registry& reg, const ActiveLayer* layers, int count, float activity, float intensityFactor,
@@ -64,6 +65,7 @@ private:
     int hips_;                                 // model joint of Hips, -1 if unmapped
     std::vector<int> sweep_;                   // regions in 5.1 order, parents first
     std::vector<int> canon_;                   // per model joint: canonical joint mapped to it, -1
+    Pose neutral_;                             // bc.neutral, every non-finite joint replaced (rest, else identity)
     Pose pose_;                                // the composed (unfiltered) pose
     std::vector<Mat4> g_;                      // its globals
     Pose clipPose_[kMaxComposeLayers];         // per layer slot: the sampled clip pose

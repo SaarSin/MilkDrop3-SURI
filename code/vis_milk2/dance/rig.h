@@ -33,6 +33,10 @@ struct RigModel {
     std::vector<RigClip> clips;
 };
 
+// H for the pose maths: rig.height when finite and positive, else 1 model unit (13.1), so a flat or broken model
+// still moves its Hips and never turns a translation into NaN.
+inline float RigHeight(const RigModel& rig) { return (rig.height > 0.0f && rig.height < 3.0e38f) ? rig.height : 1.0f; }
+
 std::vector<int> ParentFirstOrder(const RigModel& rig);   // every parent before its children; stable for ties
 
 } // namespace dance

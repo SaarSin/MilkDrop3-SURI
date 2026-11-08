@@ -123,7 +123,17 @@ void PoseComposer::Bind(const RigModel& rig, const BoundCharacter& bc, const Tun
         for (int k : bc.order) if (k >= 0 && k < n) sweep_.push_back(k);
     }
 
-    pose_.local.assign(bc.neutral.local.begin(), bc.neutral.local.begin() + n);
+    // 13.1: the neutral every "revert" copies must itself be finite (BindCharacter already guarantees it for its
+    // own output; a hand-made BoundCharacter may not)
+    neutral_.local.assign(bc.neutral.local.begin(), bc.neutral.local.begin() + n);
+    for (int k = 0; k < n; k++) {
+        if (FiniteJ(neutral_.local[k])) continue;
+        const RigJoint& rj = rig.joints[k];
+        JointPose rest = { rj.restT, rj.restR, rj.restS };
+        if (!FiniteJ(rest)) rest = JointPose{ Vec3{ 0, 0, 0 }, QuatIdentity(), Vec3{ 1, 1, 1 } };
+        neutral_.local[k] = rest;
+    }
+    pose_.local = neutral_.local;
     g_.assign(un, Mat4Identity());
     for (int k = 0; k < kMaxComposeLayers; k++) clipPose_[k].local = pose_.local;
     lim_.local = pose_.local;
@@ -138,6 +148,7 @@ size_t PoseComposer::CapacitySignature() const
     HashIn(&h, (size_t)n_ + 1);
     HashIn(&h, sweep_.capacity()); HashIn(&h, (size_t)sweep_.data());
     HashIn(&h, canon_.capacity()); HashIn(&h, (size_t)canon_.data());
+    HashIn(&h, neutral_.local.capacity()); HashIn(&h, (size_t)neutral_.local.data());
     HashIn(&h, pose_.local.capacity()); HashIn(&h, (size_t)pose_.local.data());
     HashIn(&h, g_.capacity()); HashIn(&h, (size_t)g_.data());
     for (int k = 0; k < kMaxComposeLayers; k++) {
@@ -156,7 +167,7 @@ void PoseComposer::Compose(const Registry& reg, const ActiveLayer* layers, int c
     const RigModel& rig = *rig_;
     const BoundCharacter& bc = *bc_;
     const int n = n_;
-    const Pose& N = bc.neutral;
+    const Pose& N = neutral_;
 
     // ---- inputs (13.1) ----
     const float dt = SanitizeDt(dtSec);
@@ -164,7 +175,7 @@ void PoseComposer::Compose(const Registry& reg, const ActiveLayer* layers, int c
     const float factor = std::isfinite(intensityFactor) ? Clamp01(intensityFactor) : 1.f;
     if (!layers || count < 0) count = 0;
     if (count > kMaxComposeLayers) count = kMaxComposeLayers;
-    const float H = rig.height;
+    const float H = RigHeight(rig);   // 1 when rig.height is not finite or <= 0
     const float accMaxDeg = (float)t_.accentMaxDeg, accMaxH = (float)t_.accentMaxH;
 
     // ---- usable layers in canonical order ----
@@ -311,6 +322,10 @@ void PoseComposer::Compose(const Registry& reg, const ActiveLayer* layers, int c
             }
         }
 
+        if (!FiniteJ(jp)) {   // 13.1, after the limit as well (a non-finite parent global can still reach it)
+            jp = nj;
+            nonFinite_++;
+        }
         pose_.local[j] = jp;
         g_[j] = Mat4Mul(gp, Mat4FromTRS(jp.t, jp.r, jp.s));
     }

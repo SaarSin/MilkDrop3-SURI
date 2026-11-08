@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 
 namespace dance {
 
@@ -62,6 +63,31 @@ std::string Lower(std::string s)
 bool StartsWith(const std::string& s, const std::string& prefix)
 {
     return s.size() >= prefix.size() && s.compare(0, prefix.size(), prefix) == 0;
+}
+
+bool FiniteJoint(const JointPose& j)
+{
+    const float v[10] = { j.t.x, j.t.y, j.t.z, j.r.x, j.r.y, j.r.z, j.r.w, j.s.x, j.s.y, j.s.z };
+    for (float f : v) if (!std::isfinite(f)) return false;
+    return true;
+}
+
+// 13.1: every non-finite joint of the neutral pose falls back to its rest pose (identity if that is bad too).
+// Returns the model joints that were replaced.
+std::vector<int> SanitizeNeutral(const RigModel& rig, Pose* p)
+{
+    std::vector<int> bad;
+    const size_t n = rig.joints.size() < p->local.size() ? rig.joints.size() : p->local.size();
+    for (size_t k = 0; k < n; k++) {
+        if (FiniteJoint(p->local[k])) continue;
+        const RigJoint& rj = rig.joints[k];
+        JointPose rest;
+        rest.t = rj.restT; rest.r = rj.restR; rest.s = rj.restS;
+        if (!FiniteJoint(rest)) { rest.t = Vec3{ 0, 0, 0 }; rest.r = QuatIdentity(); rest.s = Vec3{ 1, 1, 1 }; }
+        p->local[k] = rest;
+        bad.push_back((int)k);
+    }
+    return bad;
 }
 
 bool Contains(const std::vector<Region>& v, Region r)
@@ -231,6 +257,7 @@ CompatibilityReport BindCharacter(const RigModel& rig, const Character& desc, co
         const int nci = FindClipByName(rig, desc.neutralClip);   // a missing clip is skipped: only some rigs have it
         if (nci >= 0) SampleClip(rig, nci, (double)desc.neutralTime, &bc.neutral);
     }
+    std::vector<int> badNeutral = SanitizeNeutral(rig, &bc.neutral);   // before the offsets: they read the parents
     {
         std::vector<Quat> delta(n, QuatIdentity());
         for (int i = 0; i < (int)Joint::Count; i++) {
@@ -245,6 +272,14 @@ CompatibilityReport BindCharacter(const RigModel& rig, const Character& desc, co
             ApplyCharacterDeltas(rig, bc.order, delta.data(), nullptr, bc.correction.data(), &bc.neutral, &scratch);
         }
     }
+    {
+        const std::vector<int> more = SanitizeNeutral(rig, &bc.neutral);   // defensive: offsets on a broken rest
+        badNeutral.insert(badNeutral.end(), more.begin(), more.end());
+        std::sort(badNeutral.begin(), badNeutral.end());
+        badNeutral.erase(std::unique(badNeutral.begin(), badNeutral.end()), badNeutral.end());
+        for (int k : badNeutral) rep.warnings.push_back("NONFINITE_NEUTRAL " + rig.joints[k].name);
+    }
+    if (!(rig.height > 0.0f && rig.height < 3.0e38f)) rep.warnings.push_back("BAD_HEIGHT");   // RigHeight uses 1
 
     // non-uniform scale warnings (6.4), from the rest pose
     if (n > 0) {

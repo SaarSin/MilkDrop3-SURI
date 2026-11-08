@@ -530,3 +530,47 @@ TEST(TestCompose_NoAllocation)
     CHECK(pc.CapacitySignature() == sig);
     CHECK(out.local.capacity() == outCap);
 }
+
+// 13.1 (review I1): even a hand-made BoundCharacter whose neutral pose is non-finite, on a rig whose height is NaN,
+// composes to a finite pose: the bad joints use their rest pose, H falls back to 1 and the Hips still translate.
+TEST(TestCompose_NonFiniteNeutralAndHeight)
+{
+    Fx f;
+    CHECK(f.Load());
+    if (!f.ok) return;
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    Motion m = TracksMotion("dip", 1);
+    m.tracks.push_back(MakeTrack(Joint::Hips, "translationH", "linear", { K(0, 0, -0.05f, 0), K(1, 0, -0.05f, 0) }));
+    m.tracks.push_back(MakeTrack(Joint::Spine, "rotationDeg", "linear", { K(0, 20, 0, 0), K(1, 20, 0, 0) }));
+    m.requiredJoints = { Joint::Hips, Joint::Spine };
+    f.reg.motions.push_back(m);
+    f.Bind();
+    const int hips = f.J(Joint::Hips), chest = f.J(Joint::Chest);
+    BoundCharacter bad = f.bc;
+    bad.neutral.local[hips].r.x = nan;
+    bad.neutral.local[chest].t.y = std::numeric_limits<float>::infinity();
+    f.rig.height = nan;
+    PoseComposer pc;
+    pc.Bind(f.rig, bad, Tuning());
+    const ActiveLayer layer = L(0, false, 1.f, kAllRegions, 0.3);
+    Pose out;
+    for (int fr = 0; fr < 120; fr++) pc.Compose(f.reg, &layer, 1, 1.f, 1.f, 1.f / 60.f, &out);
+    if ((int)out.local.size() != f.n) { CHECK(false); return; }
+    bool allFinite = true;
+    for (int k = 0; k < f.n; k++) if (!Finite(out.local[k])) allFinite = false;
+    CHECK(allFinite);
+    // the Hips moved down by about 0.05 * 1 (H = 1) in character space
+    std::vector<Mat4> go(f.n, Mat4Identity()), gr(f.n, Mat4Identity());
+    ComputeGlobals(f.rig, f.bc.order, out, &go);
+    Pose ref = out;
+    ref.local[hips].t = f.rig.joints[hips].restT;
+    ComputeGlobals(f.rig, f.bc.order, ref, &gr);
+    const float dy = f.Pos(go, hips).y - f.Pos(gr, hips).y;
+    CHECK(Near(dy, -0.05f, 0.005f));
+    // the composer's filter state stays finite too: a reset frame and an idle frame are finite
+    pc.ResetFilter();
+    pc.Compose(f.reg, nullptr, 0, 1.f, 1.f, 1.f / 60.f, &out);
+    for (int k = 0; k < f.n; k++) if (!Finite(out.local[k])) allFinite = false;
+    CHECK(allFinite);
+    CHECK(SameJoint(out.local[hips], JointPose{ f.rig.joints[hips].restT, f.rig.joints[hips].restR, f.rig.joints[hips].restS }));
+}

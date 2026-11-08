@@ -29,7 +29,9 @@ struct MotionCheck { std::string id; bool usable; std::string reason; };   // ""
 struct CompatibilityReport {
     std::string status;                             // "OK" | "RIG_UNSUPPORTED"
     std::vector<Joint> mapped, missing;
-    std::vector<std::string> warnings;              // "MISSING_BONE <Joint> <bone>", "NONUNIFORM_SCALE <joint name>"
+    std::vector<std::string> warnings;              // "MISSING_BONE <Joint> <bone>", "NONUNIFORM_SCALE <joint name>",
+                                                    // "NONFINITE_NEUTRAL <joint name>" (that joint uses its rest pose),
+                                                    // "BAD_HEIGHT" (rig.height not finite or <= 0; RigHeight uses 1)
     std::vector<MotionCheck> motions;               // registry order
     std::vector<std::pair<std::string, std::vector<std::string>>> phrasesPerStyle;   // style id -> usable phrase ids (pool order)
 };

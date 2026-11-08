@@ -7,6 +7,8 @@
 #include "dance/content_json.h"
 
 #include <algorithm>
+#include <cmath>
+#include <limits>
 #include <filesystem>
 #include <fstream>
 
@@ -323,4 +325,66 @@ TEST(TestBind_DuplicateBoneIgnored)
     bool headMissing = false;
     for (Joint j : rep.missing) if (j == Joint::Head) headMissing = true;
     CHECK(headMissing);
+}
+
+// 13.1 (review I1): a non-finite neutral-clip sample must never reach the neutral pose. That joint keeps its rest
+// pose (a NaN Hips key would otherwise take the whole figure), and a bad rig height is reported.
+TEST(TestBind_NonFiniteNeutralFallsBackToRest)
+{
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    const float inf = std::numeric_limits<float>::infinity();
+    RigModel rig = MakeRig();
+    rig.height = nan;
+    rig.joints.push_back(MakeJoint("mixamorig:Hips", -1, { 0, 1, 0 }));
+    rig.joints.push_back(MakeJoint("mixamorig:Spine", 0, { 0, 0.1f, 0 }));
+    rig.joints.push_back(MakeJoint("mixamorig:Spine2", 1, { 0, 0.1f, 0 }));
+    RigClip idle;
+    idle.name = "Idle_02";
+    idle.duration = 1.0f;
+    RigTrack hr;   // Hips rotation: NaN at time 0
+    hr.joint = 0; hr.path = RigTrack::R; hr.step = false;
+    hr.times = { 0.0f, 1.0f };
+    hr.values = { nan, 0, 0, 1,   0, 0, 0, 1 };
+    RigTrack st;   // Spine translation: Inf at time 0
+    st.joint = 1; st.path = RigTrack::T; st.step = false;
+    st.times = { 0.0f, 1.0f };
+    st.values = { 0, inf, 0,   0, 0.1f, 0 };
+    RigTrack cr;   // Chest rotation: a finite key, kept
+    cr.joint = 2; cr.path = RigTrack::R; cr.step = false;
+    cr.times = { 0.0f, 1.0f };
+    cr.values = { 0, 0, 0.38268343f, 0.92387953f,   0, 0, 0.38268343f, 0.92387953f };
+    idle.tracks = { hr, st, cr };
+    idle.animatedJoints = { 0, 1, 2 };
+    rig.clips.push_back(idle);
+
+    Character c;
+    c.id = "char.nan";
+    c.hasJoint[(int)Joint::Hips] = true;  c.joints[(int)Joint::Hips].bone = "mixamorig:Hips";
+    c.hasJoint[(int)Joint::Spine] = true; c.joints[(int)Joint::Spine].bone = "mixamorig:Spine";
+    c.hasJoint[(int)Joint::Chest] = true; c.joints[(int)Joint::Chest].bone = "mixamorig:Spine2";
+    c.neutralClip = "Idle_02";
+    c.neutralTime = 0;
+    Registry reg;
+    BoundCharacter bc;
+    CompatibilityReport rep = BindCharacter(rig, c, reg, &bc);
+    CHECK(bc.neutral.local.size() == 3);
+    if (bc.neutral.local.size() != 3) return;
+    for (const JointPose& j : bc.neutral.local) {
+        const float v[10] = { j.t.x, j.t.y, j.t.z, j.r.x, j.r.y, j.r.z, j.r.w, j.s.x, j.s.y, j.s.z };
+        for (float f : v) CHECK(std::isfinite(f));
+    }
+    CHECK(bc.neutral.local[0].r.w == 1.0f && bc.neutral.local[0].t.y == 1.0f);   // Hips: rest
+    CHECK(bc.neutral.local[1].t.y == 0.1f);                                       // Spine: rest
+    CHECK(std::fabs(bc.neutral.local[2].r.z - 0.38268343f) < 1e-6f);              // Chest: the clip's key
+    CHECK(Has(rep.warnings, "NONFINITE_NEUTRAL mixamorig:Hips"));
+    CHECK(Has(rep.warnings, "NONFINITE_NEUTRAL mixamorig:Spine"));
+    CHECK(!Has(rep.warnings, "NONFINITE_NEUTRAL mixamorig:Spine2"));
+    CHECK(Has(rep.warnings, "BAD_HEIGHT"));
+    CHECK(RigHeight(rig) == 1.0f);
+    rig.height = -2.0f;
+    CHECK(RigHeight(rig) == 1.0f);
+    rig.height = inf;
+    CHECK(RigHeight(rig) == 1.0f);
+    rig.height = 1.7f;
+    CHECK(RigHeight(rig) == 1.7f);
 }

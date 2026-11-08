@@ -54,7 +54,8 @@ void ApplyCharacterDeltas(const RigModel& rig, const std::vector<int>& order,
         if (transH && (transH[j].x != 0.0f || transH[j].y != 0.0f || transH[j].z != 0.0f)) {
             float inv[9];
             if (Mat3Inverse(gp, inv)) {
-                const Vec3 d = { transH[j].x * rig.height, transH[j].y * rig.height, transH[j].z * rig.height };
+                const float H = RigHeight(rig);
+                const Vec3 d = { transH[j].x * H, transH[j].y * H, transH[j].z * H };
                 jp.t.x += inv[0] * d.x + inv[1] * d.y + inv[2] * d.z;
                 jp.t.y += inv[3] * d.x + inv[4] * d.y + inv[5] * d.z;
                 jp.t.z += inv[6] * d.x + inv[7] * d.y + inv[8] * d.z;
