@@ -122,6 +122,7 @@ Character MixamoDescriptor(const RigModel& rig)
 {
     Character c;
     c.id = "builtin.mixamo";
+    c.fallback = { "clip.idle", "core.sway", "core.head-nod" };
     for (int i = 0; i < (int)Joint::Count; i++) {
         std::string base = MixamoName((Joint)i);
         int k = FindByName(rig, "mixamorig:" + base);
@@ -144,6 +145,7 @@ Character GenericDescriptor(const RigModel& rig)
 {
     Character c;
     c.id = "builtin.generic";
+    c.fallback = { "clip.idle", "core.sway", "core.head-nod" };
     for (int i = 0; i < (int)Joint::Count; i++) {
         const std::string id = Lower(JointName((Joint)i));
         for (size_t k = 0; k < rig.joints.size(); k++) {

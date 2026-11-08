@@ -1,0 +1,344 @@
+// test_planner.cpp
+//
+// Phase 17 M4 Task 5: the deterministic planner (spec 8.3, 10, 13.2; tests PL1, PL3, PL4, E2, Review Focus 3 and 4).
+
+#include "../mini_test.h"
+#include "dance/bind.h"
+#include "dance/content_json.h"
+#include "dance/planner.h"
+
+#include <cmath>
+#include <filesystem>
+#include <string>
+#include <vector>
+
+using namespace dance;
+namespace fs = std::filesystem;
+
+namespace {
+
+fs::path Repo() { return fs::path(__FILE__).parent_path().parent_path().parent_path().parent_path(); }
+
+bool LoadLibrary(Registry* reg)
+{
+    Diagnostics d;
+    bool ok = LoadContent(Repo() / "content" / "dance", reg, &d);
+    if (!ok || !d.items.empty()) printf("  content/dance: %s", d.ToText().c_str());
+    return ok && d.items.empty();
+}
+
+RigJoint MakeJoint(const char* name, int parent, Vec3 t)
+{
+    RigJoint j;
+    j.name = name; j.parent = parent; j.restT = t; j.restR = QuatIdentity(); j.restS = { 1, 1, 1 };
+    return j;
+}
+
+// the dog of test R3: an unmapped root, then the dog's neck and head
+RigModel DogRig()
+{
+    RigModel rig;
+    rig.rootAncestors = Mat4Identity();
+    rig.height = 1.0f;
+    rig.joints.push_back(MakeJoint("root", -1, { 0, 0, 0 }));
+    rig.joints.push_back(MakeJoint("dog_neck_01", 0, { 0, 1, 0 }));
+    rig.joints.push_back(MakeJoint("dog_head", 1, { 0, 0.2f, 0 }));
+    return rig;
+}
+
+Phrase MakePhrase(const char* id, float intensity, float energyTarget, float energyWidth, int repMin, int repMax)
+{
+    Phrase p;
+    p.id = id; p.lengthCounts = 8; p.intensity = intensity; p.energyTarget = energyTarget; p.energyWidth = energyWidth;
+    p.repeatMin = repMin; p.repeatMax = repMax; p.crossfadeCounts = 2;
+    return p;
+}
+
+Style MakeStyle(const char* id, const char* fallback, std::vector<PoolEntry> pool)
+{
+    Style s;
+    s.id = id; s.name = id; s.fallbackStyle = fallback; s.bpmMin = 100; s.bpmMax = 140;
+    s.phrasePool = pool;
+    return s;
+}
+
+Motion MakeMotion(const char* id, std::vector<std::string> fallback)
+{
+    Motion m;
+    m.id = id; m.kind = "tracks"; m.fallback = fallback;
+    return m;
+}
+
+// a registry of three equal phrases in one style "a" (phrases p0..p2)
+void ThreeEqual(Registry* reg, BoundCharacter* bc)
+{
+    for (const char* id : { "p0", "p1", "p2" }) reg->phrases.push_back(MakePhrase(id, 0.5f, 0.5f, 1.0f, 1, 1));
+    reg->styles.push_back(MakeStyle("a", "", { { "p0", 1 }, { "p1", 1 }, { "p2", 1 } }));
+    bc->phraseUsable.assign(3, true);
+}
+
+bool Near(float a, float b, float tol = 1e-6f) { return std::fabs(a - b) <= tol; }
+
+}  // namespace
+
+TEST(TestPlanner_RunPlays)
+{
+    Phrase p = MakePhrase("r", 0.5f, 0.5f, 1.0f, 2, 4);
+    CHECK(RunPlays(p, 0.0f) == 4);
+    CHECK(RunPlays(p, 1.0f) == 2);
+    CHECK(RunPlays(p, 0.5f) == 3);
+    CHECK(RunPlays(p, -3.0f) == 4);   // clamped
+    CHECK(RunPlays(p, 7.0f) == 2);
+    Phrase q = MakePhrase("q", 0.5f, 0.5f, 1.0f, 1, 2);
+    CHECK(RunPlays(q, 0.5f) == 2);    // 1 + round(0.5) = 2: half rounds away from zero
+}
+
+TEST(TestPlanner_PL1_Formulas)
+{
+    CHECK(Near(Fit(135, 115, 130), std::exp(-0.25f)));
+    CHECK(Fit(120, 115, 130) == 1.0f);
+
+    Registry reg;
+    CHECK(LoadLibrary(&reg));
+    const int hh = reg.FindStyle("hiphop.style");
+    CHECK(hh >= 0);
+    if (hh < 0) return;
+    BpmFit f = PhraseBpmFit(reg.styles[hh], 180);
+    CHECK(Near(f.countRate, 0.5f));
+    CHECK(Near(f.value, 0.8f));
+    BpmFit f2 = PhraseBpmFit(reg.styles[hh], 90);
+    CHECK(Near(f2.countRate, 1.0f));
+    CHECK(Near(f2.value, 1.0f));
+
+    CHECK(Near(EnergyFit(0.9f, 0.6f, 0.5f), std::exp(-0.36f)));
+    CHECK(Near(ActivityFit(0.6f, 0.65f), 0.96f));
+    CHECK(Near(ActivityFit(0, 1), 0.2f));
+
+    RunHistory h;
+    CHECK(h.Novelty(5) == 1.0f);
+    h.Push(5);
+    CHECK(Near(h.Novelty(5), 0.3f));
+    h.Push(6);
+    CHECK(Near(h.Novelty(5), 0.3f));
+    h.Push(7);
+    CHECK(Near(h.Novelty(5), 0.6f));    // third most recent
+    CHECK(Near(h.Novelty(7), 0.3f));
+    for (int i = 10; i < 15; i++) h.Push(i);
+    CHECK(Near(h.Novelty(5), 0.6f));    // run 8
+    h.Push(20);
+    CHECK(h.Novelty(5) == 1.0f);        // run 9: out of the ring
+    h.Clear();
+    CHECK(h.Novelty(20) == 1.0f);
+
+    Phrase p = MakePhrase("s", 0.6f, 0.6f, 0.5f, 1, 1);
+    const float expect = 4.0f * 0.8f * std::exp(-0.36f) * 0.96f * 0.6f;
+    CHECK(Near(PhraseScore(p, 4.0f, 0.8f, 0.9f, 0.65f, 0.6f), expect));
+}
+
+// Novelty is a weight (0.3), not a ban, so a repeat stays possible: with 3 equal phrases an immediate repeat has
+// probability 0.3 / 2.3 = 13% (33% without novelty) and a triple about 1.7% of the time. The test measures that.
+TEST(TestPlanner_PL3_Novelty)
+{
+    Registry reg; BoundCharacter bc;
+    ThreeEqual(&reg, &bc);
+    Character ch;
+    int runs = 0, repeats = 0, triples = 0, perPhrase[3] = { 0, 0, 0 };
+    for (uint64_t seed = 1; seed <= 20; seed++) {
+        SeededRandom rng(seed);
+        RunHistory h;
+        int prev = -1, prev2 = -1;
+        for (int run = 0; run < 50; run++) {
+            RunPlan plan;
+            CHECK(PlanRun(reg, bc, ch, 0, nullptr, 120, 0.5f, 0.5f, h, &rng, &plan) == PlanSource::Pool);
+            h.Push(plan.phrase);
+            runs++; perPhrase[plan.phrase]++;
+            if (plan.phrase == prev) repeats++;
+            if (plan.phrase == prev && prev == prev2) triples++;
+            prev2 = prev; prev = plan.phrase;
+        }
+    }
+    printf("  PL3: %d runs, %d immediate repeats, %d triples\n", runs, repeats, triples);
+    CHECK(repeats < runs * 27 / 100);    // about 21% here, 33% without novelty
+    CHECK(triples < runs * 8 / 100);     // about 5% here, 11% without novelty
+    for (int i = 0; i < 3; i++) CHECK(perPhrase[i] > runs / 5);   // all three still get played
+
+    // exact weights: after runs p0 then p1 (p1 the latest) the scores are 0.3, 0.3, 1, so p2 is drawn 1 / 1.6 = 62.5%
+    RunHistory h;
+    h.Push(0); h.Push(1);
+    SeededRandom rng(99);
+    int c = 0;
+    for (int i = 0; i < 4000; i++) {
+        RunPlan plan;
+        CHECK(PickPhrase(reg, bc, 0, nullptr, 120, 0.5f, 0.5f, h, &rng, &plan));
+        if (plan.phrase == 2) c++;
+    }
+    CHECK(c > 4000 * 0.60 && c < 4000 * 0.65);
+}
+
+TEST(TestPlanner_PL4_Hysteresis)
+{
+    Tuning t;
+    CHECK(!ShouldSwitchStyle(1.2f, 1.0f, 16, 8, t));
+    CHECK(ShouldSwitchStyle(1.31f, 1.0f, 16, 8, t));
+    CHECK(!ShouldSwitchStyle(1.31f, 1.0f, 15, 8, t));
+    CHECK(!ShouldSwitchStyle(1.31f, 1.0f, 16, 7.9, t));
+    CHECK(!ShouldSwitchStyle(1.31f, 1.05f, 16, 8, t));   // S < 1 style: the + 0.05 raises the bar (1.3625)
+}
+
+TEST(TestPlanner_StyleAtStart)
+{
+    Registry reg;
+    CHECK(LoadLibrary(&reg));
+    const int house = reg.FindStyle("house.style"), hiphop = reg.FindStyle("hiphop.style");
+    CHECK(house >= 0 && hiphop >= 0);
+    CHECK(ChooseStyle(reg, -1, 0, 0, 124, 0.6f, 1.0f, reg.tuning) == house);
+    CHECK(ChooseStyle(reg, -1, 0, 0, 90, 0.55f, 1.0f, reg.tuning) == hiphop);
+    // hysteresis once running: 90 BPM while House has run only 4 counts keeps House
+    CHECK(ChooseStyle(reg, house, 4, 2, 90, 0.55f, 1.0f, reg.tuning) == house);
+    CHECK(ChooseStyle(reg, house, 32, 16, 90, 0.55f, 1.0f, reg.tuning) == hiphop);
+}
+
+TEST(TestPlanner_StyleTieGoesToEarlier)
+{
+    Registry reg;
+    reg.styles.push_back(MakeStyle("a", "", {}));
+    reg.styles.push_back(MakeStyle("b", "", {}));
+    CHECK(ChooseStyle(reg, -1, 0, 0, 120, 0.5f, 1.0f, reg.tuning) == 0);
+}
+
+TEST(TestPlanner_E2_Chain)
+{
+    Registry reg; BoundCharacter bc;
+    // style "a": no usable phrase; falls back to "b" with p1; "c" has p2 but is not on the chain
+    reg.phrases.push_back(MakePhrase("p0", 0.5f, 0.5f, 1.0f, 1, 2));
+    reg.phrases.push_back(MakePhrase("p1", 0.5f, 0.5f, 1.0f, 1, 2));
+    reg.phrases.push_back(MakePhrase("p2", 0.5f, 0.5f, 1.0f, 1, 2));
+    reg.styles.push_back(MakeStyle("a", "b", { { "p0", 1 } }));
+    reg.styles.push_back(MakeStyle("b", "a", { { "p1", 1 } }));   // a <-> b is a cycle: must terminate
+    reg.styles.push_back(MakeStyle("c", "", { { "p2", 1 } }));
+    reg.motions.push_back(MakeMotion("m.bad", { "m.safe", "m.missing" }));
+    reg.motions.push_back(MakeMotion("m.safe", {}));
+    bc.phraseUsable = { false, true, true };
+    bc.motionUsable = { false, true };
+    Character ch;
+    ch.fallback = { "m.nothere", "m.bad" };
+    SeededRandom rng(7);
+    RunHistory h;
+    RunPlan plan;
+
+    CHECK(PlanRun(reg, bc, ch, 0, nullptr, 120, 0.5f, 0.5f, h, &rng, &plan) == PlanSource::FallbackStyle);
+    CHECK(plan.phrase == 1 && plan.safeMotion == -1);
+    CHECK(PlanRun(reg, bc, ch, 1, nullptr, 120, 0.5f, 0.5f, h, &rng, &plan) == PlanSource::Pool);
+
+    bc.phraseUsable = { false, false, false };
+    CHECK(PlanRun(reg, bc, ch, 0, nullptr, 120, 0.5f, 0.5f, h, &rng, &plan) == PlanSource::SafeMotion);
+    CHECK(plan.phrase == -1 && plan.safeMotion == 1 && plan.plays == 1 && plan.countRate == 1.0f);   // via m.bad's fallback
+
+    ch.fallback.clear();
+    CHECK(PlanRun(reg, bc, ch, 0, nullptr, 120, 0.5f, 0.5f, h, &rng, &plan) == PlanSource::Neutral);
+    CHECK(plan.phrase == -1 && plan.safeMotion == -1);
+
+    // no style at all: straight to the safe motion / neutral
+    CHECK(PlanRun(reg, bc, ch, -1, nullptr, 120, 0.5f, 0.5f, h, &rng, &plan) == PlanSource::Neutral);
+    ch.fallback = { "m.safe" };
+    CHECK(PlanRun(reg, bc, ch, -1, nullptr, 120, 0.5f, 0.5f, h, &rng, &plan) == PlanSource::SafeMotion);
+}
+
+TEST(TestPlanner_TagFilter)
+{
+    Registry reg; BoundCharacter bc;
+    Phrase a = MakePhrase("a", 0.5f, 0.5f, 1.0f, 1, 1); a.tags = { "idle" };
+    Phrase b = MakePhrase("b", 0.5f, 0.5f, 1.0f, 1, 1); b.tags = { "peak" };
+    reg.phrases = { a, b };
+    reg.styles.push_back(MakeStyle("s", "", { { "a", 1 }, { "b", 1 } }));
+    bc.phraseUsable = { true, true };
+    SeededRandom rng(3);
+    RunHistory h;
+    RunPlan plan;
+    for (int i = 0; i < 20; i++) {
+        CHECK(PickPhrase(reg, bc, 0, "peak", 120, 0.5f, 0.5f, h, &rng, &plan));
+        CHECK(plan.phrase == 1);
+    }
+    CHECK(!PickPhrase(reg, bc, 0, "warmup", 120, 0.5f, 0.5f, h, &rng, &plan));
+}
+
+TEST(TestPlanner_DogFallsBackToSafeMotion)
+{
+    Registry reg;
+    CHECK(LoadLibrary(&reg));
+    const int ci = reg.FindCharacter("char.dog-head");
+    const int house = reg.FindStyle("house.style");
+    CHECK(ci >= 0 && house >= 0);
+    if (ci < 0 || house < 0) return;
+    RigModel rig = DogRig();
+    BoundCharacter bc;
+    CompatibilityReport rep = BindCharacter(rig, reg.characters[ci], reg, &bc);
+    CHECK(rep.status == "OK");
+    SeededRandom rng(1);
+    RunHistory h;
+    RunPlan plan;
+    PlanSource src = PlanRun(reg, bc, reg.characters[ci], house, nullptr, 124, 0.6f, 0.5f, h, &rng, &plan);
+    CHECK(src == PlanSource::SafeMotion);
+    CHECK(plan.phrase == -1);
+    CHECK(plan.safeMotion == reg.FindMotion("core.head-nod"));
+    CHECK(plan.safeMotion >= 0);
+}
+
+TEST(TestPlanner_BuiltInDescriptorsHaveSafeMotion)
+{
+    RigModel rig = DogRig();
+    for (const Character& c : { MixamoDescriptor(rig), GenericDescriptor(rig) }) {
+        CHECK(c.fallback.size() == 3);
+        CHECK(c.fallback.size() == 3 && c.fallback[0] == "clip.idle" && c.fallback[1] == "core.sway" &&
+              c.fallback[2] == "core.head-nod");
+    }
+}
+
+TEST(TestPlanner_ZeroBpm)
+{
+    Registry reg;
+    CHECK(LoadLibrary(&reg));
+    const int house = reg.FindStyle("house.style");
+    CHECK(house >= 0);
+    if (house < 0) return;
+    BpmFit f = PhraseBpmFit(reg.styles[house], 0);
+    CHECK(f.value == 0.5f && f.countRate == 1.0f);
+    CHECK(PhraseBpmFit(reg.styles[house], -5).value == 0.5f);
+    // every style scores finite and positive with no tempo
+    for (const Style& s : reg.styles) {
+        float sc = StyleScore(s, 0, 0.5f, 0.0f);
+        CHECK(std::isfinite(sc) && sc > 0.0f);
+    }
+    CHECK(ChooseStyle(reg, -1, 0, 0, 0, 0.5f, 0.0f, reg.tuning) >= 0);
+    // a full-library bind (all usable) plans with bpmS 0
+    BoundCharacter bc;
+    bc.phraseUsable.assign(reg.phrases.size(), true);
+    bc.motionUsable.assign(reg.motions.size(), true);
+    SeededRandom rng(5);
+    RunHistory h;
+    RunPlan plan;
+    Character ch;
+    CHECK(PlanRun(reg, bc, ch, house, nullptr, 0, 0.5f, 0.5f, h, &rng, &plan) == PlanSource::Pool);
+    CHECK(plan.countRate == 1.0f && plan.plays >= 1 && plan.phrase >= 0);
+}
+
+TEST(TestPlanner_Deterministic)
+{
+    Registry reg; BoundCharacter bc;
+    ThreeEqual(&reg, &bc);
+    Character ch;
+    auto sequence = [&](uint64_t seed) {
+        SeededRandom rng(seed);
+        RunHistory h;
+        std::vector<int> seq;
+        for (int i = 0; i < 30; i++) {
+            RunPlan plan;
+            PlanRun(reg, bc, ch, 0, nullptr, 120, 0.5f, 0.5f, h, &rng, &plan);
+            h.Push(plan.phrase);
+            seq.push_back(plan.phrase);
+        }
+        return seq;
+    };
+    CHECK(sequence(11) == sequence(11));
+    CHECK(sequence(11) != sequence(12));
+}
