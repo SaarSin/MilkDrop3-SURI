@@ -16,7 +16,7 @@
   },
   "warmup": {"seconds": 6, "lowEnergy": 0.35, "maxSeconds": 20},
   "peakSeconds": 6,
-  "smoothingSec": 0.12,
+  "smoothingSec": 0.09,
   "maxJointSpeedDegPerSec": 720,
   "accentMaxDeg": 15,
   "accentMaxH": 0.02,
