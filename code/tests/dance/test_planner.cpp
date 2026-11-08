@@ -13,17 +13,10 @@
 #include <string>
 #include <vector>
 
-#include <new>
-#include <cstdlib>
+#include "alloc_count.h"
 
 using namespace dance;
 namespace fs = std::filesystem;
-
-// counts every heap allocation of the test process (single-threaded tests; read as a difference around a call)
-static long g_newCount = 0;
-void* operator new(size_t n) { ++g_newCount; if (void* p = std::malloc(n ? n : 1)) return p; throw std::bad_alloc(); }
-void operator delete(void* p) noexcept { std::free(p); }
-void operator delete(void* p, size_t) noexcept { std::free(p); }
 
 namespace {
 
@@ -333,12 +326,16 @@ TEST(TestPlanner_DogFallsBackToSafeMotion)
     CHECK(plan.safeMotion >= 0);
     CHECK(bc.safeMotion == plan.safeMotion);   // resolved once, at bind time
     // the run-end path allocates nothing
-    const long before = g_newCount;
+    const long before = g_testNewCount;
+    g_testCountNew = true;
+    bool allSafe = true;
     for (int i = 0; i < 1000; i++) {
-        CHECK(PlanRun(reg, bc, house, nullptr, 124, 0.6f, 0.5f, h, &rng, &plan) == PlanSource::SafeMotion);
-        CHECK(PlanRun(reg, bc, house, "peak", 124, 0.6f, 0.5f, h, &rng, &plan) == PlanSource::SafeMotion);
+        allSafe = allSafe && PlanRun(reg, bc, house, nullptr, 124, 0.6f, 0.5f, h, &rng, &plan) == PlanSource::SafeMotion;
+        allSafe = allSafe && PlanRun(reg, bc, house, "peak", 124, 0.6f, 0.5f, h, &rng, &plan) == PlanSource::SafeMotion;
     }
-    CHECK(g_newCount == before);
+    g_testCountNew = false;
+    CHECK(allSafe);
+    CHECK(g_testNewCount == before);
 }
 
 TEST(TestPlanner_ShippedModelHasSafeMotion)
