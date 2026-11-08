@@ -49,8 +49,13 @@ struct BoundCharacter {
     float neutralTime;
     std::vector<int> motionClip;                    // per registry motion: model clip index, or -1
     std::vector<bool> motionUsable, phraseUsable;   // per registry motion / phrase
+    int safeMotion = -1;                            // 13.2 step 3, resolved at bind time (FindSafeMotion); -1 = none
     BoundCharacter();
 };
+
+// 13.2 step 3: the first usable motion of desc.fallback, then the first usable one among the fallback lists of those
+// motions (one level). Ids not in the registry are skipped. Returns a registry motion index or -1. Allocates: bind time only.
+int FindSafeMotion(const Registry& reg, const Character& desc, const std::vector<bool>& motionUsable);
 
 CompatibilityReport BindCharacter(const RigModel& rig, const Character& desc, const Registry& reg, BoundCharacter* out);
 

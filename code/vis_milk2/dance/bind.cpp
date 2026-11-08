@@ -122,6 +122,7 @@ Character MixamoDescriptor(const RigModel& rig)
 {
     Character c;
     c.id = "builtin.mixamo";
+    c.fallback = { "clip.idle", "core.sway", "core.head-nod" };
     for (int i = 0; i < (int)Joint::Count; i++) {
         std::string base = MixamoName((Joint)i);
         int k = FindByName(rig, "mixamorig:" + base);
@@ -144,6 +145,7 @@ Character GenericDescriptor(const RigModel& rig)
 {
     Character c;
     c.id = "builtin.generic";
+    c.fallback = { "clip.idle", "core.sway", "core.head-nod" };
     for (int i = 0; i < (int)Joint::Count; i++) {
         const std::string id = Lower(JointName((Joint)i));
         for (size_t k = 0; k < rig.joints.size(); k++) {
@@ -192,6 +194,24 @@ DescriptorChoice ChooseDescriptor(const RigModel& rig, const std::string& modelF
     ch.source = "generic";
     ch.desc = GenericDescriptor(rig);
     return ch;
+}
+
+int FindSafeMotion(const Registry& reg, const Character& desc, const std::vector<bool>& motionUsable)
+{
+    auto usable = [&](int mi) { return mi >= 0 && mi < (int)motionUsable.size() && motionUsable[mi]; };
+    for (const std::string& id : desc.fallback) {
+        const int mi = reg.FindMotion(id);
+        if (usable(mi)) return mi;
+    }
+    for (const std::string& id : desc.fallback) {
+        const int mi = reg.FindMotion(id);
+        if (mi < 0) continue;
+        for (const std::string& f : reg.motions[mi].fallback) {
+            const int fi = reg.FindMotion(f);
+            if (usable(fi)) return fi;
+        }
+    }
+    return -1;
 }
 
 CompatibilityReport BindCharacter(const RigModel& rig, const Character& desc, const Registry& reg, BoundCharacter* out)
@@ -356,6 +376,8 @@ CompatibilityReport BindCharacter(const RigModel& rig, const Character& desc, co
     for (int c : bc.motionClip) if (c >= 0) anyClip = true;
     if (n == 0 || (rep.mapped.empty() && !anyClip)) rep.status = "RIG_UNSUPPORTED";
     else rep.status = "OK";
+
+    bc.safeMotion = FindSafeMotion(reg, desc, bc.motionUsable);
 
     if (out) *out = bc;
     return rep;
