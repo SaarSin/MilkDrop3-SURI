@@ -22,10 +22,28 @@ static const size_t kMaxJoints = 128;
 static const size_t kMaxTriangles = 200000;
 static const size_t kMaxVertices = 1000000 < kMaxTriangles * 3 ? 1000000 : kMaxTriangles * 3;   // crafted-file limit
 static const size_t kMaxKeys = 100000;   // per animation sampler
+// all joint channels of all clips together, in floats (times + values): 2M floats = 8 MB, i.e. four full-size
+// rotation samplers; the shipped model needs about 0.2M. Checked before each channel is allocated.
+static const size_t kMaxKeyFloatsTotal = 2000000;
 
 static bool Fail(std::string* error, const char* msg) {
     if (error) *error = msg;
     return false;
+}
+
+static bool FiniteN(const float* v, int n) {
+    for (int i = 0; i < n; i++)
+        if (!isfinite(v[i])) return false;
+    return true;
+}
+
+// Normalises a quaternion in place; false when it is not finite or has (near) zero length.
+static bool NormalizeQ(float* q) {
+    if (!FiniteN(q, 4)) return false;
+    float len = sqrtf(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
+    if (!(len > 1e-6f) || !isfinite(len)) return false;
+    for (int k = 0; k < 4; k++) q[k] /= len;
+    return true;
 }
 
 static int JointOf(const cgltf_skin* skin, const cgltf_node* n) {
@@ -129,8 +147,11 @@ static bool LoadInto(const cgltf_data* d, FigureModel* m, std::string* error) {
             FigureVertex fv;
             memset(&fv, 0, sizeof(fv));
             if (!cgltf_accessor_read_float(pos, v, fv.pos, 3)) return Fail(error, "cannot read vertex positions");
+            if (!FiniteN(fv.pos, 3)) return Fail(error, "model has non-finite vertex positions");
             if (nrm && nrm->type == cgltf_type_vec3 && nrm->count == pos->count) cgltf_accessor_read_float(nrm, v, fv.nrm, 3);
+            if (!FiniteN(fv.nrm, 3)) { fv.nrm[0] = 0.0f; fv.nrm[1] = 1.0f; fv.nrm[2] = 0.0f; }
             if (uv && uv->type == cgltf_type_vec2 && uv->count == pos->count) cgltf_accessor_read_float(uv, v, fv.uv, 2);
+            if (!FiniteN(fv.uv, 2)) fv.uv[0] = fv.uv[1] = 0.0f;
             cgltf_uint j[4] = { 0, 0, 0, 0 };
             if (!cgltf_accessor_read_uint(jnt, v, j, 4)) return Fail(error, "cannot read joint indices");
             if (!cgltf_accessor_read_float(wgt, v, fv.weight, 4)) return Fail(error, "cannot read joint weights");
@@ -207,19 +228,25 @@ static bool LoadInto(const cgltf_data* d, FigureModel* m, std::string* error) {
         for (int k = 0; k < 16; k++) j.rootParent[k] = (k % 5 == 0) ? 1.0f : 0.0f;
         if (n->parent && j.parent < 0)   // root joint under a non-joint node (e.g. "Armature")
             cgltf_node_transform_world(n->parent, j.rootParent);   // column-major
+        if (!FiniteN(j.rootParent, 16)) return Fail(error, "model has a non-finite armature transform");
         for (int k = 0; k < 16; k++) j.inverseBind[k] = (k % 5 == 0) ? 1.0f : 0.0f;
         if (skin->inverse_bind_matrices && i < skin->inverse_bind_matrices->count)
             cgltf_accessor_read_float(skin->inverse_bind_matrices, i, j.inverseBind, 16);
+        if (!FiniteN(j.inverseBind, 16)) return Fail(error, "model has non-finite inverse bind matrices");
         j.restT[0] = j.restT[1] = j.restT[2] = 0.0f;
         j.restR[0] = j.restR[1] = j.restR[2] = 0.0f; j.restR[3] = 1.0f;
         j.restS[0] = j.restS[1] = j.restS[2] = 1.0f;
         if (n->has_matrix) {
+            if (!FiniteN(n->matrix, 16)) return Fail(error, "model has a non-finite joint transform");
             Decompose(n->matrix, j.restT, j.restR, j.restS);
         } else {
             if (n->has_translation) memcpy(j.restT, n->translation, sizeof(j.restT));
             if (n->has_rotation) memcpy(j.restR, n->rotation, sizeof(j.restR));
             if (n->has_scale) memcpy(j.restS, n->scale, sizeof(j.restS));
         }
+        // 13.1: nothing non-finite may reach the pose; a zero-length rest rotation has no meaning either
+        if (!FiniteN(j.restT, 3) || !FiniteN(j.restS, 3) || !NormalizeQ(j.restR))
+            return Fail(error, "model has a non-finite joint transform");
     }
 
     // RigModel has one rootAncestors: every root joint must sit under the same non-joint ancestors.
@@ -235,7 +262,9 @@ static bool LoadInto(const cgltf_data* d, FigureModel* m, std::string* error) {
         }
     }
 
-    // Animation clips: only channels that drive skin joints.
+    // Animation clips: only channels that drive skin joints. A non-finite key time or value (or a zero-length
+    // rotation key) rejects the whole file, like a non-finite rest transform: the file is corrupt.
+    size_t keyFloats = 0;
     for (cgltf_size a = 0; a < d->animations_count; a++) {
         const cgltf_animation& an = d->animations[a];
         FigureClip clip;
@@ -245,8 +274,8 @@ static bool LoadInto(const cgltf_data* d, FigureModel* m, std::string* error) {
             const cgltf_accessor* in = an.samplers[s].input;
             if (!in || in->count == 0) continue;
             float t = 0.0f;
-            if (cgltf_accessor_read_float(in, in->count - 1, &t, 1) && t > clip.duration) clip.duration = t;
-            if (in->has_max && in->max[0] > clip.duration) clip.duration = in->max[0];
+            if (cgltf_accessor_read_float(in, in->count - 1, &t, 1) && isfinite(t) && t > clip.duration) clip.duration = t;
+            if (in->has_max && isfinite(in->max[0]) && in->max[0] > clip.duration) clip.duration = in->max[0];
         }
         for (cgltf_size c = 0; c < an.channels_count; c++) {
             const cgltf_animation_channel& ch = an.channels[c];
@@ -265,6 +294,8 @@ static bool LoadInto(const cgltf_data* d, FigureModel* m, std::string* error) {
             size_t keys = sm.input->count;
             if (keys > kMaxKeys) return Fail(error, "model has too many keyframes");
             if (sm.output->count < (cubic ? keys * 3 : keys)) continue;
+            keyFloats += keys * (size_t)(1 + comps);
+            if (keyFloats > kMaxKeyFloatsTotal) return Fail(error, "model has too many keyframes in total");
             tr.joint = joint;
             tr.step = sm.interpolation == cgltf_interpolation_type_step;
             tr.times.resize(keys);
@@ -274,6 +305,9 @@ static bool LoadInto(const cgltf_data* d, FigureModel* m, std::string* error) {
                 ok = cgltf_accessor_read_float(sm.input, k, &tr.times[k], 1) != 0;
                 size_t oi = cubic ? k * 3 + 1 : k;   // cubic: (in-tangent, value, out-tangent)
                 ok = ok && cgltf_accessor_read_float(sm.output, oi, &tr.values[k * comps], comps) != 0;
+                if (ok && (!isfinite(tr.times[k]) || !FiniteN(&tr.values[k * comps], comps) ||
+                           (comps == 4 && !NormalizeQ(&tr.values[k * comps]))))
+                    return Fail(error, "model has non-finite keyframes");
             }
             if (!ok) continue;
             clip.tracks.push_back(tr);
@@ -369,6 +403,7 @@ void MakeRigModel(const FigureModel& m, RigModel* out) {
     *out = RigModel();
     out->rootAncestors = Mat4Identity();
     out->height = m.boundsMax[1] - m.boundsMin[1];
+    if (!isfinite(out->height) || !(out->height > 0.0f)) out->height = 1.0f;   // flat or bad bounds: 1 unit (13.1)
     out->joints.reserve(m.joints.size());
     bool haveRoot = false;
     for (size_t i = 0; i < m.joints.size(); i++) {

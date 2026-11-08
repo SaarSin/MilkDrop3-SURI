@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <limits>
 #include <vector>
 #include <math.h>
 #include <string.h>
@@ -52,13 +53,17 @@ struct Opts {
     bool cubic = false;      // CUBICSPLINE sampler
     bool required = false;   // extensionsRequired
     bool armature = false;   // root joint hangs under a non-joint node (scale 2, translation 1,0,0)
+    int poison = 0;          // 1 NaN rotation key value, 2 Inf key time, 3 NaN inverse bind matrix,
+                             // 4 NaN vertex position, 5 zero-length rotation key
 };
 
 // Layout of the buffer (offsets are 4-aligned): 0 pos(36) 36 joints(12) 48 weights(48) 96 indices(8)
 // 104 ibm(192) 296 times(8) 304 values(32) [cubic: 3 x 32 -> values at 304, 96 bytes]
 std::string MakeGltf(const Opts& o, Bytes* bin) {
     Bytes b;
+    const float nan = std::numeric_limits<float>::quiet_NaN();
     float pos[9] = { 0, 0, 0, 1, 0, 0, 0, 1, 0 };
+    if (o.poison == 4) pos[4] = nan;
     for (float f : pos) PutF(b, f);                       // 0..36
     unsigned char jn[12] = { 0, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0 };
     if (o.jointIndexBad) jn[0] = 7;
@@ -68,10 +73,13 @@ std::string MakeGltf(const Opts& o, Bytes* bin) {
     for (float f : w) PutF(b, f);                         // 48..96
     PutU16(b, 0); PutU16(b, 1); PutU16(b, 2); PutU16(b, 0);   // 96..104 (last is padding)
     for (int j = 0; j < 3; j++)                           // 104..296
-        for (int k = 0; k < 16; k++) PutF(b, (k % 5 == 0) ? 1.0f : (k == 13 ? -(float)j : 0.0f));
-    PutF(b, 0.0f); PutF(b, 1.5f);                         // times 296..304
+        for (int k = 0; k < 16; k++)
+            PutF(b, (o.poison == 3 && j == 1 && k == 0) ? nan : (k % 5 == 0) ? 1.0f : (k == 13 ? -(float)j : 0.0f));
+    PutF(b, 0.0f); PutF(b, o.poison == 2 ? std::numeric_limits<float>::infinity() : 1.5f);   // times 296..304
     size_t keys = 2;
     float rot[2][4] = { { 0, 0, 0, 1 }, { 0, 0.70710678f, 0, 0.70710678f } };
+    if (o.poison == 1) rot[0][1] = nan;
+    if (o.poison == 5) rot[1][0] = rot[1][1] = rot[1][2] = rot[1][3] = 0.0f;
     if (o.cubic) {
         for (size_t k = 0; k < keys; k++) {
             for (int c = 0; c < 4; c++) PutF(b, 9.0f);    // in tangent (must be ignored)
@@ -476,4 +484,87 @@ TEST(TestFigure_RejectsTwoArmatures)
     CHECK(!LoadFigureGlb(j.data(), j.size(), &m, &err));
     CHECK(err == "model has joints under more than one armature");
     CHECK(m.vertices.empty());
+}
+
+// 13.1 (review I1): non-finite data in the file is corrupt data; the whole model is rejected so nothing non-finite
+// can reach the neutral pose, the composer or the skinning. Binary accessors (NaN/Inf bytes) and JSON (1e999 = Inf).
+TEST(TestFigure_RejectsNonFiniteData)
+{
+    const char* want[6] = { nullptr, "model has non-finite keyframes", "model has non-finite keyframes",
+                            "model has non-finite inverse bind matrices", "model has non-finite vertex positions",
+                            "model has non-finite keyframes" };
+    for (int poison = 1; poison <= 5; poison++) {
+        Opts o; o.poison = poison;
+        FigureModel m; std::string err;
+        CHECK(!LoadJson(o, &m, &err));
+        CHECK(err == want[poison]);
+        CHECK(m.vertices.empty() && m.joints.empty() && m.clips.empty());
+    }
+    const char* restCases[3][2] = {
+        { "{\"name\":\"mid\",\"children\":[2],\"translation\":[0,1,0]}", "{\"name\":\"mid\",\"children\":[2],\"translation\":[0,1e999,0]}" },
+        { "{\"name\":\"mid\",\"children\":[2],\"translation\":[0,1,0]}", "{\"name\":\"mid\",\"children\":[2],\"rotation\":[0,0,0,0]}" },
+        { "{\"name\":\"tip\",\"translation\":[0,1,0]}", "{\"name\":\"tip\",\"matrix\":[1,0,0,0,0,1,0,0,0,0,1,0,0,-1e999,0,1]}" } };
+    for (int c = 0; c < 3; c++) {
+        std::string j = MakeGltf(Opts(), nullptr);
+        size_t p = j.find(restCases[c][0]);
+        CHECK(p != std::string::npos);
+        if (p == std::string::npos) continue;
+        j.replace(p, strlen(restCases[c][0]), restCases[c][1]);
+        FigureModel m; std::string err;
+        CHECK(!LoadFigureGlb(j.data(), j.size(), &m, &err));
+        CHECK(err == "model has a non-finite joint transform");
+        CHECK(m.joints.empty());
+    }
+    // a non-unit rest rotation is normalised, not rejected
+    {
+        std::string j = MakeGltf(Opts(), nullptr);
+        const char* a = "{\"name\":\"mid\",\"children\":[2],\"translation\":[0,1,0]}";
+        size_t p = j.find(a);
+        CHECK(p != std::string::npos);
+        if (p == std::string::npos) return;
+        j.replace(p, strlen(a), "{\"name\":\"mid\",\"children\":[2],\"rotation\":[0,0,0,2]}");
+        FigureModel m; std::string err;
+        CHECK(LoadFigureGlb(j.data(), j.size(), &m, &err));
+        CHECK(m.joints.size() == 3 && Near(m.joints[1].restR[3], 1.0f));
+    }
+}
+
+// Review M8: keyframe memory is capped over all channels of the file (2M floats), not only per sampler. Every
+// channel below shares one 100,000-key accessor (no bufferView: reads as zeros), 4 floats per key: five channels
+// are exactly at the cap and load, six are over it and are rejected before the sixth is allocated.
+TEST(TestFigure_RejectsHugeTotalKeyCount)
+{
+    const char* paths[6][2] = { { "0", "translation" }, { "1", "translation" }, { "2", "translation" },
+                                { "0", "scale" }, { "1", "scale" }, { "2", "scale" } };
+    for (int channels = 5; channels <= 6; channels++) {
+        std::string j = MakeGltf(Opts(), nullptr);
+        const char* lastAcc = "{\"bufferView\":6,\"componentType\":5126,\"count\":2,\"type\":\"VEC4\"}";
+        size_t p = j.find(lastAcc);
+        CHECK(p != std::string::npos);
+        if (p == std::string::npos) return;
+        j.insert(p + strlen(lastAcc), ",{\"componentType\":5126,\"count\":100000,\"type\":\"SCALAR\",\"min\":[0],\"max\":[0]}"
+                                      ",{\"componentType\":5126,\"count\":100000,\"type\":\"VEC3\"}");
+        const char* anim = "\"samplers\":[{\"input\":5,\"output\":6,\"interpolation\":\"LINEAR\"}],"
+                           "\"channels\":[{\"sampler\":0,\"target\":{\"node\":1,\"path\":\"rotation\"}}]";
+        size_t q = j.find(anim);
+        CHECK(q != std::string::npos);
+        if (q == std::string::npos) return;
+        std::string a = "\"samplers\":[{\"input\":7,\"output\":8,\"interpolation\":\"LINEAR\"}],\"channels\":[";
+        for (int c = 0; c < channels; c++) {
+            if (c) a += ",";
+            a += std::string("{\"sampler\":0,\"target\":{\"node\":") + paths[c][0] + ",\"path\":\"" + paths[c][1] + "\"}}";
+        }
+        a += "]";
+        j.replace(q, strlen(anim), a);
+        FigureModel m; std::string err;
+        const bool ok = LoadFigureGlb(j.data(), j.size(), &m, &err);
+        if (channels == 5) {
+            CHECK(ok);
+            CHECK(m.clips.size() == 1 && m.clips[0].tracks.size() == 5);
+        } else {
+            CHECK(!ok);
+            CHECK(err == "model has too many keyframes in total");
+            CHECK(m.clips.empty());
+        }
+    }
 }
