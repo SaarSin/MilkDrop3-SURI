@@ -3,9 +3,9 @@
 const fs = require('fs'), path = require('path'), assert = require('assert');
 const root = path.resolve(__dirname, '..', '..', '..');
 const html = fs.readFileSync(path.join(root, 'docs/dance/preview/index.html'), 'utf8');
-const m = html.match(/function timelineAt[\s\S]*?\n\}\n/);
+const m = html.match(/\/\/ BEGIN timelineAt\r?\n([\s\S]*?)\/\/ END timelineAt/);
 assert(m, 'timelineAt not found');
-const timelineAt = new Function(m[0] + '; return timelineAt;')();
+const timelineAt = new Function(m[1] + '; return timelineAt;')();
 const d = JSON.parse(fs.readFileSync(path.join(root, 'code/tests/dance/fixtures/preview/format2-sample.json'), 'utf8'));
 assert.strictEqual(d.format, 2);
 for (const c of d.clips) {
