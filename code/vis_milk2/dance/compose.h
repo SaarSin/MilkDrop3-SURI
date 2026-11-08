@@ -1,7 +1,10 @@
 // compose.h
 //
 // Phase 17 M3a: layer composition and global post-processing (spec 7.3-7.5, 6.7, 9.3, 10.4, 13.1).
-// Per-frame code: Compose allocates nothing (every buffer is sized in Bind) and throws nothing.
+// Phase 17 M4: the composer is split (ruling I4) into a stateless layer pass (ComposeLayers), a pose blend
+// (BlendPoses) and a stateful post-process (PostProcess), so a crossfade (8.5) blends two raw poses and
+// post-processes the visible result once. Compose = ComposeLayers + PostProcess.
+// Per-frame code: none of these allocates (every buffer is sized in Bind) or throws.
 #pragma once
 
 #include "dance/bind.h"
@@ -30,6 +33,14 @@ struct ActiveLayer {
 inline unsigned RegionBit(Region r) { return 1u << (int)r; }
 const unsigned kAllRegions = (1u << (int)Region::Count) - 1u;
 
+// The regionMask of a phrase layer (7.1): l.regions when set; otherwise the regions m touches (tracks: the regions of
+// the joints it has tracks on; clips: m.regions, every region when a hand-made clip motion declares none).
+unsigned LayerRegionMask(const Registry& reg, const Motion& m, const Layer& l);
+
+// Per joint: slerp R, lerp T and S, with w clamped to 0..1 (NaN -> 0); w 0 gives a, w 1 gives b exactly.
+// a, b and *out must have the same joint count, else nothing is written. out may alias a or b.
+void BlendPoses(const Pose& a, const Pose& b, float w, Pose* out);
+
 class PoseComposer {
 public:
     PoseComposer();
@@ -38,37 +49,54 @@ public:
     // rig and bc must outlive the composer (or the next Bind).
     void Bind(const RigModel& rig, const BoundCharacter& bc, const Tuning& t);
 
-    // One frame. layers: at most 4 (extra ones are ignored), already filtered to usable motions.
-    // intensityFactor: MusicalClock::IntensityFactorSmoothed(). Steps (7.4, 7.5): neutral -> primary (tracks: delta
-    // applied to N; clip: sampled pose, own regions only, in-place Hips X/Z) -> accent (delta*weight, Euler components
-    // clamped +-accentMaxDeg, translation +-accentMaxH) -> intensity, per layer: i = lerp(min, max, activity) *
-    // intensityFactor -> joint limits (own rotation) -> speed limit -> smoothing. Non-finite joint -> neutral. The output
-    // and the filter state are always finite, even for a non-finite bc.neutral or rig.height (13.1). A clip motion
-    // in the accent role is rejected by the content validator; if one reaches Compose anyway it is skipped.
-    // The layers are applied in a canonical order (primaries, then accents; then by motion, regions, ...), so the
-    // order of the array does not change the result. *out is resized to the joint count when it differs.
+    // The layer pass of one frame (7.4 and 7.5 step 1), no filter state. layers: at most 4 (extra ones are ignored),
+    // already filtered to usable motions. intensityFactor: MusicalClock::IntensityFactorSmoothed(). Steps: neutral ->
+    // primary (tracks: delta applied to N; clip: sampled pose, in-place Hips X/Z, only for the joints of
+    // regionMask & the clip motion's declared regions) -> accent (delta*weight, Euler components clamped
+    // +-accentMaxDeg, translation +-accentMaxH) -> intensity, per layer: i = lerp(min, max, activity) *
+    // intensityFactor -> joint limits (own rotation). Non-finite joint -> neutral; *raw is always finite, even for a
+    // non-finite bc.neutral or rig.height (13.1). A clip motion in the accent role is rejected by the content
+    // validator; if one reaches here anyway it is skipped. The layers are applied in a canonical order (primaries,
+    // then accents; then by motion, regions, ...), so the order of the array does not change the result.
+    // *raw must already have the joint count, else nothing is written.
+    void ComposeLayers(const Registry& reg, const ActiveLayer* layers, int count, float activity, float intensityFactor,
+                       Pose* raw);
+
+    // The post-process of one frame (7.5 steps 2-3), stateful: speed limit (rotation maxJointSpeedDegPerSec * dt,
+    // Hips translation 1 h/s * dt, measured under the parent global of raw), then smoothing toward the limiter's
+    // output. A non-finite raw joint counts as its neutral. The output and the filter state are always finite.
+    // raw and *out must already have the joint count, else nothing is written (and the state is not advanced).
+    // out may alias raw.
+    void PostProcess(const Pose& raw, float dtSec, Pose* out);
+
+    // One frame = ComposeLayers into an internal raw pose, then PostProcess. *out is resized to the joint count when
+    // it differs.
     void Compose(const Registry& reg, const ActiveLayer* layers, int count, float activity, float intensityFactor,
                  float dtSec, Pose* out);
 
-    void ResetFilter();                        // next Compose output = its unfiltered result
+    void ResetFilter();                        // next PostProcess output = its raw input
 
     int NonFiniteCount() const { return nonFinite_; }   // debug counter (13.1)
     size_t CapacitySignature() const;          // test only: hash of every internal buffer's capacity and address
 
 private:
-    // one usable layer of this frame: its motion, model clip (-1 = tracks), sanitised weight and intensity
-    struct Slot { const Motion* m; const ActiveLayer* l; int clip; float w; float i; };
+    // one usable layer of this frame: its motion, model clip (-1 = tracks), effective region mask, sanitised
+    // weight and intensity
+    struct Slot { const Motion* m; const ActiveLayer* l; int clip; unsigned mask; float w; float i; };
+
+    Mat4 HipsParentGlobal(const Pose& p) const;   // the parent global of the Hips under p (finite joints; N otherwise)
 
     const RigModel* rig_;
     const BoundCharacter* bc_;
     Tuning t_;
     int n_;
     int hips_;                                 // model joint of Hips, -1 if unmapped
+    std::vector<int> hipsChain_;               // the Hips' ancestors, root first (PostProcess rebuilds their globals)
     std::vector<int> sweep_;                   // regions in 5.1 order, parents first
     std::vector<int> canon_;                   // per model joint: canonical joint mapped to it, -1
     Pose neutral_;                             // bc.neutral, every non-finite joint replaced (rest, else identity)
-    Pose pose_;                                // the composed (unfiltered) pose
-    std::vector<Mat4> g_;                      // its globals
+    Pose pose_;                                // Compose's raw pose (ComposeLayers -> PostProcess)
+    std::vector<Mat4> g_;                      // ComposeLayers: the globals of the pose being composed
     Pose clipPose_[kMaxComposeLayers];         // per layer slot: the sampled clip pose
     MotionDeltas deltas_[kMaxComposeLayers];   // per layer slot: the evaluated tracks
     Slot slots_[kMaxComposeLayers];

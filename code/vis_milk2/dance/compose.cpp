@@ -1,16 +1,18 @@
 // compose.cpp
 //
 // Phase 17 M3a: layer composition and global post-processing (spec 7.3-7.5, 6.7, 9.3, 10.4, 13.1).
+// Phase 17 M4: split into ComposeLayers, BlendPoses and PostProcess (ruling I4); Compose calls the two halves.
 //
-// One parent-first sweep over the model joints (regions in 5.1 order, parents first) builds the composed pose and
-// its globals together: each joint starts from neutral N, takes its layers (primaries, then accents, in a canonical
-// order) using its parent's FINAL global, then intensity (per layer), then its joint limit, and only then its own
-// global is computed. The speed limit and the smoothing then run per joint on the local poses, as a chain of two
-// filters: a rate limiter (its own state) followed by a low-pass toward the limiter's output.
+// ComposeLayers: one parent-first sweep over the model joints (regions in 5.1 order, parents first) builds the raw
+// pose and its globals together: each joint starts from neutral N, takes its layers (primaries, then accents, in a
+// canonical order) using its parent's FINAL global, then intensity (per layer), then its joint limit, and only then
+// its own global is computed. PostProcess: the speed limit and the smoothing run per joint on the local poses, as a
+// chain of two filters: a rate limiter (its own state) followed by a low-pass toward the limiter's output.
 
 #include "dance/compose.h"
 #include "dance/frame.h"
 #include <cmath>
+#include <utility>
 
 namespace dance {
 
@@ -69,12 +71,55 @@ bool Before(const ActiveLayer& a, const ActiveLayer& b)
 
 void HashIn(size_t* h, size_t v) { *h = (*h ^ v) * (size_t)16777619u + (size_t)0x9e3779b9u; }
 
+// the clip motion's declared regions as a mask; a hand-made clip motion without regions covers every region
+unsigned ClipRegionMask(const Motion& m)
+{
+    if (m.regions.empty()) return kAllRegions;
+    unsigned mask = 0;
+    for (Region r : m.regions)
+        if ((int)r >= 0 && (int)r < (int)Region::Count) mask |= RegionBit(r);
+    return mask;
+}
+
 }  // namespace
+
+unsigned LayerRegionMask(const Registry& reg, const Motion& m, const Layer& l)
+{
+    (void)reg;
+    unsigned mask = 0;
+    if (!l.regions.empty()) {
+        for (Region r : l.regions)
+            if ((int)r >= 0 && (int)r < (int)Region::Count) mask |= RegionBit(r);
+        return mask;
+    }
+    if (m.kind == "clip") return ClipRegionMask(m);
+    for (const Track& t : m.tracks) {
+        const int j = (int)t.joint;
+        if (j >= 0 && j < (int)Joint::Count) mask |= RegionBit(RegionOf(t.joint));
+    }
+    return mask;
+}
+
+void BlendPoses(const Pose& a, const Pose& b, float w, Pose* out)
+{
+    if (!out || a.local.size() != b.local.size() || out->local.size() != a.local.size()) return;
+    const float t = Clamp01(w);
+    const size_t n = a.local.size();
+    for (size_t k = 0; k < n; k++) {
+        const JointPose& ja = a.local[k];
+        const JointPose& jb = b.local[k];
+        JointPose r;
+        if (t <= 0.f) r = ja;
+        else if (t >= 1.f) r = jb;
+        else r = JointPose{ LerpV(ja.t, jb.t, t), BlendQ(ja.r, jb.r, t), LerpV(ja.s, jb.s, t) };
+        out->local[k] = r;   // after reading a[k] and b[k]: out may alias either
+    }
+}
 
 PoseComposer::PoseComposer()
     : rig_(nullptr), bc_(nullptr), n_(0), hips_(-1), hasState_(false), nonFinite_(0)
 {
-    for (int k = 0; k < kMaxComposeLayers; k++) slots_[k] = Slot{ nullptr, nullptr, -1, 0.f, 0.f };
+    for (int k = 0; k < kMaxComposeLayers; k++) slots_[k] = Slot{ nullptr, nullptr, -1, 0u, 0.f, 0.f };
 }
 
 void PoseComposer::Bind(const RigModel& rig, const BoundCharacter& bc, const Tuning& t)
@@ -89,6 +134,7 @@ void PoseComposer::Bind(const RigModel& rig, const BoundCharacter& bc, const Tun
     const bool ok = n > 0 && bc.neutral.local.size() >= un && bc.modelRegion.size() >= un &&
                     bc.hasLimits.size() >= un && bc.limits.size() >= un;
     n_ = ok ? n : 0;
+    hipsChain_.clear();
     if (!ok) {
         rig_ = nullptr;
         bc_ = nullptr;
@@ -123,6 +169,17 @@ void PoseComposer::Bind(const RigModel& rig, const BoundCharacter& bc, const Tun
         for (int k : bc.order) if (k >= 0 && k < n) sweep_.push_back(k);
     }
 
+    // the ancestors of the Hips, root first. An ancestor the sweep never visits keeps an identity global in g_; it
+    // is stored as -1 - k so that PostProcess rebuilds exactly the parent global ComposeLayers used.
+    if (hips_ >= 0) {
+        std::vector<char> swept(un, 0);
+        for (int k : sweep_) swept[k] = 1;
+        for (int p = rig.joints[hips_].parent, guard = 0; p >= 0 && p < n && guard < n; p = rig.joints[p].parent, guard++)
+            hipsChain_.push_back(swept[p] ? p : -1 - p);
+        if ((int)hipsChain_.size() >= n) hipsChain_.clear();   // a parent cycle: fall back to rootAncestors
+        for (size_t a = 0, b = hipsChain_.size(); a + 1 < b; a++, b--) std::swap(hipsChain_[a], hipsChain_[b - 1]);
+    }
+
     // 13.1: the neutral every "revert" copies must itself be finite (BindCharacter already guarantees it for its
     // own output; a hand-made BoundCharacter may not)
     neutral_.local.assign(bc.neutral.local.begin(), bc.neutral.local.begin() + n);
@@ -147,6 +204,7 @@ size_t PoseComposer::CapacitySignature() const
     size_t h = 2166136261u;
     HashIn(&h, (size_t)n_ + 1);
     HashIn(&h, sweep_.capacity()); HashIn(&h, (size_t)sweep_.data());
+    HashIn(&h, hipsChain_.capacity()); HashIn(&h, (size_t)hipsChain_.data());
     HashIn(&h, canon_.capacity()); HashIn(&h, (size_t)canon_.data());
     HashIn(&h, neutral_.local.capacity()); HashIn(&h, (size_t)neutral_.local.data());
     HashIn(&h, pose_.local.capacity()); HashIn(&h, (size_t)pose_.local.data());
@@ -160,17 +218,28 @@ size_t PoseComposer::CapacitySignature() const
     return h ? h : 1;
 }
 
-void PoseComposer::Compose(const Registry& reg, const ActiveLayer* layers, int count, float activity,
-                           float intensityFactor, float dtSec, Pose* out)
+Mat4 PoseComposer::HipsParentGlobal(const Pose& p) const
 {
-    if (!out || !rig_ || !bc_ || n_ <= 0) return;
+    // the same products, in the same order, as the ComposeLayers sweep: bit-identical to its g_[parent]
+    Mat4 g = rig_->rootAncestors;
+    for (int a : hipsChain_) {
+        if (a < 0) { g = Mat4Identity(); continue; }
+        const JointPose& jp = FiniteJ(p.local[a]) ? p.local[a] : neutral_.local[a];
+        g = Mat4Mul(g, Mat4FromTRS(jp.t, jp.r, jp.s));
+    }
+    return g;
+}
+
+void PoseComposer::ComposeLayers(const Registry& reg, const ActiveLayer* layers, int count, float activity,
+                                 float intensityFactor, Pose* raw)
+{
+    if (!raw || !rig_ || !bc_ || n_ <= 0 || (int)raw->local.size() != n_) return;
     const RigModel& rig = *rig_;
     const BoundCharacter& bc = *bc_;
     const int n = n_;
     const Pose& N = neutral_;
 
     // ---- inputs (13.1) ----
-    const float dt = SanitizeDt(dtSec);
     const float act = Clamp01(activity);
     const float factor = std::isfinite(intensityFactor) ? Clamp01(intensityFactor) : 1.f;
     if (!layers || count < 0) count = 0;
@@ -198,7 +267,9 @@ void PoseComposer::Compose(const Registry& reg, const ActiveLayer* layers, int c
         const float lo = std::isfinite(m.intensityMin) ? m.intensityMin : 1.f;
         const float hi = std::isfinite(m.intensityMax) ? m.intensityMax : 1.f;
         const float i = Clamp01((lo + (hi - lo) * act) * factor);   // 10.4
-        Slot s = { &m, &L, clip, w, i };
+        // 7.3: a clip writes only the joints of its declared regions, whatever mask the layer carries (M3a review M2)
+        const unsigned mask = clip >= 0 ? (L.regionMask & ClipRegionMask(m)) : L.regionMask;
+        Slot s = { &m, &L, clip, mask, w, i };
         int at = ns++;
         while (at > 0 && Before(*s.l, *slots_[at - 1].l)) { slots_[at] = slots_[at - 1]; at--; }
         slots_[at] = s;
@@ -216,6 +287,7 @@ void PoseComposer::Compose(const Registry& reg, const ActiveLayer* layers, int c
     }
 
     // ---- the sweep: composition (7.4) and joint limits (6.7), parents first ----
+    if ((int)sweep_.size() != n) CopyPose(N, raw, n);   // joints the sweep never visits stay neutral
     for (size_t q = 0; q < sweep_.size(); q++) {
         const int j = sweep_[q];
         const int par = rig.joints[j].parent;
@@ -230,7 +302,7 @@ void PoseComposer::Compose(const Registry& reg, const ActiveLayer* layers, int c
 
         for (int s = 0; s < ns; s++) {
             const Slot& sl = slots_[s];
-            if (!(sl.l->regionMask & bit)) continue;
+            if (!(sl.mask & bit)) continue;
             const bool accent = sl.l->accent;
             const float e = sl.w * sl.i;
             if (sl.clip >= 0) {
@@ -327,14 +399,28 @@ void PoseComposer::Compose(const Registry& reg, const ActiveLayer* layers, int c
             jp = nj;
             nonFinite_++;
         }
-        pose_.local[j] = jp;
+        raw->local[j] = jp;
         g_[j] = Mat4Mul(gp, Mat4FromTRS(jp.t, jp.r, jp.s));
     }
+}
+
+void PoseComposer::PostProcess(const Pose& raw, float dtSec, Pose* out)
+{
+    if (!out || !rig_ || n_ <= 0) return;
+    const int n = n_;
+    if ((int)raw.local.size() != n || (int)out->local.size() != n) return;
+    const Pose& N = neutral_;
+    const float dt = SanitizeDt(dtSec);
+    const float H = RigHeight(*rig_);   // 1 when rig.height is not finite or <= 0
 
     // ---- 7.5: speed limit, then smoothing ----
     if (!hasState_) {
-        CopyPose(pose_, &lim_, n);
-        CopyPose(pose_, &out_, n);
+        for (int j = 0; j < n; j++) {
+            const bool ok = FiniteJ(raw.local[j]);   // 13.1: a caller's (blended) raw pose may not be finite
+            if (!ok) nonFinite_++;
+            lim_.local[j] = ok ? raw.local[j] : N.local[j];
+            out_.local[j] = lim_.local[j];
+        }
         hasState_ = true;
     } else {
         const double speed = t_.maxJointSpeedDegPerSec;
@@ -345,7 +431,9 @@ void PoseComposer::Compose(const Registry& reg, const ActiveLayer* layers, int c
         float k = 1.f;
         if (std::isfinite(tau) && tau > 0) k = (float)(1.0 - std::exp(-(double)dt / tau));
         for (int j = 0; j < n; j++) {
-            const JointPose& tgt = pose_.local[j];
+            const bool ok = FiniteJ(raw.local[j]);
+            if (!ok) nonFinite_++;
+            const JointPose& tgt = ok ? raw.local[j] : N.local[j];
             JointPose& L = lim_.local[j];
             JointPose& O = out_.local[j];
             if (!SameQ(L.r, tgt.r)) {
@@ -354,8 +442,7 @@ void PoseComposer::Compose(const Registry& reg, const ActiveLayer* layers, int c
                 else if (maxStep > 0.f) L.r = Slerp(L.r, tgt.r, maxStep / a);
             }
             if (j == hips_ && !SameV(L.t, tgt.t)) {
-                const int par = rig.joints[j].parent;
-                const Mat4& gp = (par >= 0 && par < n) ? g_[par] : rig.rootAncestors;
+                const Mat4 gp = HipsParentGlobal(raw);
                 const Vec3 diff = { tgt.t.x - L.t.x, tgt.t.y - L.t.y, tgt.t.z - L.t.z };
                 const Vec3 w = Mat4TransformDir(gp, diff);
                 const float len = std::sqrt(w.x * w.x + w.y * w.y + w.z * w.z);
@@ -384,8 +471,16 @@ void PoseComposer::Compose(const Registry& reg, const ActiveLayer* layers, int c
         }
     }
 
-    if ((int)out->local.size() != n) out->local.resize((size_t)n);   // the caller's pose, sized once
     CopyPose(out_, out, n);
+}
+
+void PoseComposer::Compose(const Registry& reg, const ActiveLayer* layers, int count, float activity,
+                           float intensityFactor, float dtSec, Pose* out)
+{
+    if (!out || !rig_ || !bc_ || n_ <= 0) return;
+    ComposeLayers(reg, layers, count, activity, intensityFactor, &pose_);
+    if ((int)out->local.size() != n_) out->local.resize((size_t)n_);   // the caller's pose, sized once
+    PostProcess(pose_, dtSec, out);
 }
 
 } // namespace dance

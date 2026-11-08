@@ -2,13 +2,17 @@
 //
 // Phase 17 M3a Task 4: layer composition, joint limits, speed limit and smoothing
 // (dance/compose.*; spec 6.7, 7.3-7.5, 9.3, 10.4, 13.1). Runs on the shipped model with the Mixamo descriptor.
+// Phase 17 M4 Task 2: the composer split (ComposeLayers, BlendPoses, PostProcess, LayerRegionMask; spec 7.1, 7.4,
+// 7.5, 8.5), partly on the shipped library (content/dance).
 
 #include "../mini_test.h"
 #include "dance/bind.h"
 #include "dance/compose.h"
+#include "dance/content_json.h"
 #include "dance/motion.h"
 #include "figure/figure_model.h"
 #include <cmath>
+#include <cstring>
 #include <filesystem>
 #include <limits>
 #include <string>
@@ -596,4 +600,308 @@ TEST(TestCompose_ClipAccentSkipped)
     bool neutral = true;
     for (int k = 0; k < f.n; k++) if (!SameJoint(out.local[k], f.bc.neutral.local[k])) neutral = false;
     CHECK(neutral);
+}
+
+// ---- M4 Task 2: the composer split ------------------------------------------------------------
+
+namespace {
+
+fs::path RepoRoot() { return fs::path(__FILE__).parent_path().parent_path().parent_path().parent_path(); }
+
+// the shipped library and model, bound with the descriptor ChooseDescriptor picks (Mixamo)
+struct Lib {
+    Registry reg;
+    RigModel rig;
+    BoundCharacter bc;
+    int n = 0;
+    bool ok = false;
+
+    bool Load() {
+        Diagnostics d;
+        const bool content = LoadContent(RepoRoot() / "content" / "dance", &reg, &d) && d.items.empty();
+        if (!content) printf("  content/dance: %s", d.ToText().c_str());
+        ok = content && LoadShippedRig(&rig) && !rig.joints.empty();
+        if (!ok) return false;
+        DescriptorChoice ch = ChooseDescriptor(rig, "skeleton-30k-slim.glb", nullptr, reg);
+        ok = BindCharacter(rig, ch.desc, reg, &bc).status == "OK";
+        n = (int)rig.joints.size();
+        return ok;
+    }
+};
+
+Pose SizedPose(int n)
+{
+    Pose p;
+    p.local.assign((size_t)n, JointPose{ Vec3{ 0, 0, 0 }, QuatIdentity(), Vec3{ 1, 1, 1 } });
+    return p;
+}
+
+bool NearJoint(const JointPose& a, const JointPose& b, float eps)
+{
+    return Near(a.t.x, b.t.x, eps) && Near(a.t.y, b.t.y, eps) && Near(a.t.z, b.t.z, eps) && Near(a.s.x, b.s.x, eps) &&
+           Near(a.s.y, b.s.y, eps) && Near(a.s.z, b.s.z, eps) && std::fabs(std::fabs(Dot(a.r, b.r)) - 1.f) <= eps;
+}
+
+}  // namespace
+
+// For 3 shipped phrases (tracks + accent, layer regions, an in-place clip) over 120 frames, ComposeLayers followed by
+// PostProcess gives exactly (memcmp) what Compose gives, a ResetFilter in the middle included.
+TEST(TestCompose_SplitEqualsCompose)
+{
+    Lib lib;
+    CHECK(lib.Load());
+    if (!lib.ok) return;
+    const Registry& reg = lib.reg;
+    const char* ids[3] = { "house.basic-eight", "chillout.sway-and-float", "core.warmup" };
+    for (const char* id : ids) {
+        const int pi = reg.FindPhrase(id);
+        CHECK(pi >= 0);
+        if (pi < 0) continue;
+        const Phrase& ph = reg.phrases[pi];
+        PoseComposer whole, split;
+        whole.Bind(lib.rig, lib.bc, reg.tuning);
+        split.Bind(lib.rig, lib.bc, reg.tuning);
+        ClipPlayer pw[kMaxComposeLayers], ps[kMaxComposeLayers];
+        ActiveLayer aw[kMaxComposeLayers], as[kMaxComposeLayers];
+        const Layer* src[kMaxComposeLayers];
+        float dur[kMaxComposeLayers];
+        bool on[kMaxComposeLayers];
+        int nl = 0;
+        for (const Layer& l : ph.layers) {
+            const int mi = reg.FindMotion(l.motion);
+            if (mi < 0 || !lib.bc.motionUsable[mi] || nl >= kMaxComposeLayers) continue;
+            const Motion& m = reg.motions[mi];
+            ActiveLayer a{};
+            a.motion = mi; a.accent = l.role == "accent"; a.weight = l.weight;
+            a.regionMask = LayerRegionMask(reg, m, l);
+            a.count = 0; a.clip = nullptr; a.span = l.end - l.start; a.stretch = l.stretch;
+            dur[nl] = (m.kind == "clip" && lib.bc.motionClip[mi] >= 0) ? lib.rig.clips[lib.bc.motionClip[mi]].duration : 0.f;
+            aw[nl] = a; as[nl] = a;
+            if (dur[nl] > 0) { aw[nl].clip = &pw[nl]; as[nl].clip = &ps[nl]; }
+            src[nl] = &l;
+            on[nl] = false;
+            nl++;
+        }
+        CHECK(nl == (int)ph.layers.size());
+        const double bpm = 120, dt = 1.0 / 60.0;
+        Pose ow, os = SizedPose(lib.n), raw = SizedPose(lib.n);
+        bool same = true, moved = false;
+        for (int fr = 0; fr < 120; fr++) {
+            if (fr == 60) { whole.ResetFilter(); split.ResetFilter(); }
+            const double c = std::fmod(bpm / 60.0 * (fr * dt), (double)ph.lengthCounts);
+            ActiveLayer lw[kMaxComposeLayers], ls[kMaxComposeLayers];
+            int k = 0;
+            for (int i = 0; i < nl; i++) {
+                const bool now = c >= src[i]->start && c < src[i]->end;
+                if (now && !on[i] && dur[i] > 0) { pw[i].Start(); ps[i].Start(); }
+                on[i] = now;
+                if (!now) continue;
+                if (dur[i] > 0) {
+                    const Motion& m = reg.motions[aw[i].motion];
+                    pw[i].Advance((float)dt, (float)bpm, m.clipBpm, m.rateMin, m.rateMax, dur[i]);
+                    ps[i].Advance((float)dt, (float)bpm, m.clipBpm, m.rateMin, m.rateMax, dur[i]);
+                }
+                aw[i].count = as[i].count = c - src[i]->start;
+                lw[k] = aw[i]; ls[k] = as[i];
+                k++;
+            }
+            const float act = 0.5f + 0.4f * (float)std::sin(fr * 0.1), factor = 0.8f + 0.2f * (float)std::cos(fr * 0.07);
+            whole.Compose(reg, lw, k, act, factor, (float)dt, &ow);
+            split.ComposeLayers(reg, ls, k, act, factor, &raw);
+            split.PostProcess(raw, (float)dt, &os);
+            if ((int)ow.local.size() != lib.n || (int)os.local.size() != lib.n ||
+                std::memcmp(ow.local.data(), os.local.data(), sizeof(JointPose) * (size_t)lib.n) != 0) {
+                printf("  %s: frame %d differs\n", id, fr);
+                same = false;
+                break;
+            }
+            for (int j = 0; j < lib.n; j++)
+                if (AngleBetweenDeg(ow.local[j].r, lib.bc.neutral.local[j].r) > 1.f) moved = true;
+        }
+        CHECK(same);
+        CHECK(moved);
+        CHECK(whole.NonFiniteCount() == split.NonFiniteCount());
+    }
+}
+
+TEST(TestCompose_BlendEndpoints)
+{
+    const float pi = 3.14159265f;
+    const int n = 3;
+    Pose a = SizedPose(n), b = SizedPose(n), o = SizedPose(n);
+    a.local[0] = JointPose{ Vec3{ 0.1f, -0.2f, 0.3f }, FromEulerDeg(10, 20, 30), Vec3{ 1, 1, 1 } };
+    b.local[0] = JointPose{ Vec3{ -0.4f, 0.5f, 0.6f }, FromEulerDeg(-40, 5, 70), Vec3{ 2, 0.5f, 1 } };
+    a.local[1] = JointPose{ Vec3{ 1, 2, 3 }, QuatIdentity(), Vec3{ 1, 1, 1 } };
+    b.local[1] = JointPose{ Vec3{ 3, 2, 1 }, FromAxisAngle(Vec3{ 1, 0, 0 }, pi / 2), Vec3{ 3, 3, 3 } };
+    a.local[2].r = FromAxisAngle(Vec3{ 1, 0, 0 }, pi / 2);
+    b.local[2].r = FromAxisAngle(Vec3{ 0, 1, 0 }, pi / 2);
+
+    BlendPoses(a, b, 0.f, &o);
+    for (int k = 0; k < n; k++) CHECK(NearJoint(o.local[k], a.local[k], 1e-6f));
+    BlendPoses(a, b, 1.f, &o);
+    for (int k = 0; k < n; k++) CHECK(NearJoint(o.local[k], b.local[k], 1e-6f));
+    // w is clamped to 0..1 (NaN -> 0)
+    BlendPoses(a, b, -3.f, &o);
+    for (int k = 0; k < n; k++) CHECK(NearJoint(o.local[k], a.local[k], 1e-6f));
+    BlendPoses(a, b, 7.f, &o);
+    for (int k = 0; k < n; k++) CHECK(NearJoint(o.local[k], b.local[k], 1e-6f));
+    BlendPoses(a, b, std::numeric_limits<float>::quiet_NaN(), &o);
+    for (int k = 0; k < n; k++) CHECK(NearJoint(o.local[k], a.local[k], 1e-6f));
+
+    BlendPoses(a, b, 0.5f, &o);
+    // identity and a 90 degree rotation: 45 degrees from each end; T and S lerped
+    CHECK(Near(AngleBetweenDeg(o.local[1].r, a.local[1].r), 45.f, 1e-3f));
+    CHECK(Near(AngleBetweenDeg(o.local[1].r, b.local[1].r), 45.f, 1e-3f));
+    CHECK(Near(o.local[1].t.x, 2.f, 1e-6f) && Near(o.local[1].t.z, 2.f, 1e-6f) && Near(o.local[1].s.y, 2.f, 1e-6f));
+    // 90 degrees about X and 90 degrees about Y: the midpoint of their arc
+    const float half = 0.5f * AngleBetweenDeg(a.local[2].r, b.local[2].r);
+    CHECK(Near(AngleBetweenDeg(o.local[2].r, a.local[2].r), half, 1e-3f));
+    CHECK(Near(AngleBetweenDeg(o.local[2].r, b.local[2].r), half, 1e-3f));
+    // two 90 degree rotations about X (90 and 180): 45 degrees from each, 135 from the identity
+    const Quat x90 = FromAxisAngle(Vec3{ 1, 0, 0 }, pi / 2), x180 = FromAxisAngle(Vec3{ 1, 0, 0 }, pi);
+    Pose c = SizedPose(1), d = SizedPose(1), e = SizedPose(1);
+    c.local[0].r = x90; d.local[0].r = x180;
+    BlendPoses(c, d, 0.5f, &e);
+    CHECK(Near(AngleBetweenDeg(e.local[0].r, x90), 45.f, 1e-3f));
+    CHECK(Near(AngleBetweenDeg(e.local[0].r, x180), 45.f, 1e-3f));
+    CHECK(Near(AngleBetweenDeg(e.local[0].r, QuatIdentity()), 135.f, 1e-3f));
+
+    // aliasing out == &a is allowed
+    Pose al = a;
+    BlendPoses(al, b, 0.5f, &al);
+    for (int k = 0; k < n; k++) CHECK(SameJoint(al.local[k], o.local[k]));
+    // a size mismatch writes nothing
+    Pose small = SizedPose(2);
+    const Pose before = small;
+    BlendPoses(a, b, 0.5f, &small);
+    for (int k = 0; k < 2; k++) CHECK(SameJoint(small.local[k], before.local[k]));
+    const Pose keep = o;
+    BlendPoses(a, SizedPose(2), 0.5f, &o);
+    CHECK(o.local.size() == 3);
+    for (int k = 0; k < n; k++) CHECK(SameJoint(o.local[k], keep.local[k]));
+}
+
+// L3 on the blended path: a 180 degree step between two raw poses, blended at w 0 -> 1 in one frame, moves at most
+// 12 degrees in that frame at 60 fps.
+TEST(TestCompose_PostProcessAfterBlend)
+{
+    Fx f;
+    CHECK(f.Load());
+    if (!f.ok) return;
+    f.reg.motions.push_back(ConstRot("a", Joint::Spine, 90, 0, 0));
+    f.reg.motions.push_back(ConstRot("b", Joint::Spine, -90, 0, 0));
+    f.Bind();
+    const int spine = f.J(Joint::Spine), hips = f.J(Joint::Hips);
+    const ActiveLayer la = L(0, false, 1.f, kAllRegions), lb = L(1, false, 1.f, kAllRegions);
+    for (int smooth = 0; smooth < 2; smooth++) {
+        Tuning t;
+        if (!smooth) t.smoothingSec = 0;
+        PoseComposer pc;
+        pc.Bind(f.rig, f.bc, t);
+        Pose ra = SizedPose(f.n), rb = SizedPose(f.n), vis = SizedPose(f.n), o1 = SizedPose(f.n), o2 = SizedPose(f.n);
+        pc.ComposeLayers(f.reg, &la, 1, 1.f, 1.f, &ra);
+        pc.ComposeLayers(f.reg, &lb, 1, 1.f, 1.f, &rb);
+        CHECK(Near(AngleBetweenDeg(ra.local[spine].r, rb.local[spine].r), 180.f, 0.01f));
+        pc.ResetFilter();
+        BlendPoses(ra, rb, 0.f, &vis);
+        pc.PostProcess(vis, 1.f / 60.f, &o1);
+        BlendPoses(ra, rb, 1.f, &vis);
+        pc.PostProcess(vis, 1.f / 60.f, &o2);
+        const float moved = AngleBetweenDeg(o1.local[spine].r, o2.local[spine].r);
+        CHECK(moved <= 12.f + 1e-3f);
+        if (!smooth) CHECK(moved > 11.9f);   // the speed limit, not something else, holds it back
+        else CHECK(moved > 0.1f);
+        for (int k = 0; k < f.n; k++) CHECK(AngleBetweenDeg(o1.local[k].r, o2.local[k].r) <= 12.f + 1e-3f);
+    }
+    // a size mismatch writes nothing
+    PoseComposer pc;
+    pc.Bind(f.rig, f.bc, Tuning());
+    const Pose blank = SizedPose(f.n);
+    Pose wrong = SizedPose(f.n - 1), out = SizedPose(f.n);
+    pc.ComposeLayers(f.reg, &la, 1, 1.f, 1.f, &wrong);
+    for (int k = 0; k < f.n - 1; k++) CHECK(SameJoint(wrong.local[k], blank.local[k]));
+    pc.PostProcess(wrong, 1.f / 60.f, &out);
+    for (int k = 0; k < f.n; k++) CHECK(SameJoint(out.local[k], blank.local[k]));
+    Pose raw = SizedPose(f.n);
+    pc.ComposeLayers(f.reg, &la, 1, 1.f, 1.f, &raw);
+    pc.PostProcess(raw, 1.f / 60.f, &wrong);
+    for (int k = 0; k < f.n - 1; k++) CHECK(SameJoint(wrong.local[k], blank.local[k]));
+    // a non-finite raw joint (a caller's blend) never reaches the output or the filter state (13.1)
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    raw.local[spine].r.x = nan;
+    raw.local[hips].t.y = nan;
+    const int before = pc.NonFiniteCount();
+    pc.ResetFilter();
+    pc.PostProcess(raw, 1.f / 60.f, &out);
+    pc.PostProcess(raw, 1.f / 60.f, &out);
+    bool allFinite = true;
+    for (int k = 0; k < f.n; k++) if (!Finite(out.local[k])) allFinite = false;
+    CHECK(allFinite);
+    CHECK(SameJoint(out.local[spine], f.bc.neutral.local[spine]));
+    CHECK(SameJoint(out.local[hips], f.bc.neutral.local[hips]));
+    CHECK(pc.NonFiniteCount() > before);
+}
+
+// A clip layer passed kAllRegions writes only the clip motion's declared regions (M3a review M2).
+TEST(TestCompose_ClipMaskIntersect)
+{
+    Fx f;
+    CHECK(f.Load());
+    if (!f.ok) return;
+    Motion c = ClipMotion("walk", "Walking", true);
+    c.regions = { Region::RightArm, Region::RightLeg };
+    f.reg.motions.push_back(c);
+    f.Bind();
+    const float dur = f.rig.clips[ClipIndex(f.rig, "Walking")].duration;
+    PoseComposer pc;
+    pc.Bind(f.rig, f.bc, NoSmoothing());
+    ClipPlayer cp;
+    cp.Start();
+    Pose raw = SizedPose(f.n), out;
+    bool outsideSame = true, rightMoved = false;
+    for (int fr = 0; fr < 60; fr++) {
+        cp.Advance(1.f / 60.f, 0, 0, 0.8f, 1.25f, dur);
+        const ActiveLayer layer = L(0, false, 1.f, kAllRegions, 0, &cp);
+        pc.ComposeLayers(f.reg, &layer, 1, 1.f, 1.f, &raw);
+        pc.Compose(f.reg, &layer, 1, 1.f, 1.f, 1.f / 60.f, &out);
+        if ((int)out.local.size() != f.n) { CHECK(false); return; }
+        for (int k = 0; k < f.n; k++) {
+            const Region r = f.bc.modelRegion[k];
+            if (r == Region::RightArm || r == Region::RightLeg) {
+                if (AngleBetweenDeg(raw.local[k].r, f.bc.neutral.local[k].r) > 0.5f) rightMoved = true;
+            } else if (!SameJoint(raw.local[k], f.bc.neutral.local[k]) || !SameJoint(out.local[k], f.bc.neutral.local[k])) {
+                outsideSame = false;
+            }
+        }
+    }
+    CHECK(outsideSame);
+    CHECK(rightMoved);
+}
+
+TEST(TestCompose_RegionMaskHelper)
+{
+    Registry reg;
+    Diagnostics d;
+    CHECK(LoadContent(RepoRoot() / "content" / "dance", &reg, &d) && d.items.empty());
+    const int wave = reg.FindMotion("core.arm-wave"), jack = reg.FindMotion("house.jacking");
+    CHECK(wave >= 0 && jack >= 0);
+    if (wave < 0 || jack < 0) return;
+    Layer l;
+    l.motion = "x"; l.role = "primary"; l.start = 0; l.end = 8; l.weight = 1; l.stretch = false;
+    CHECK(LayerRegionMask(reg, reg.motions[wave], l) == RegionBit(Region::RightArm));
+    CHECK(LayerRegionMask(reg, reg.motions[jack], l) ==
+          (RegionBit(Region::Core) | RegionBit(Region::Head) | RegionBit(Region::LeftLeg) | RegionBit(Region::RightLeg)));
+    // the layer's regions win when they are set
+    l.regions = { Region::LeftLeg };
+    CHECK(LayerRegionMask(reg, reg.motions[jack], l) == RegionBit(Region::LeftLeg));
+    l.regions = { Region::Head, Region::LeftArm };
+    CHECK(LayerRegionMask(reg, reg.motions[wave], l) == (RegionBit(Region::Head) | RegionBit(Region::LeftArm)));
+    // clips: their declared regions; a hand-made clip motion without regions covers every region
+    l.regions.clear();
+    Motion clip = ClipMotion("c", "Walking", true);
+    CHECK(LayerRegionMask(reg, clip, l) == kAllRegions);
+    clip.regions = { Region::Core, Region::RightLeg };
+    CHECK(LayerRegionMask(reg, clip, l) == (RegionBit(Region::Core) | RegionBit(Region::RightLeg)));
+    const int walk = reg.FindMotion("clip.walk");
+    CHECK(walk >= 0 && LayerRegionMask(reg, reg.motions[walk], l) != 0u);
 }
