@@ -623,7 +623,7 @@ With `inPlace: true` (the default), the X and Z components of the Hips translati
 
 **An unusable clip motion:**
 - is skipped by the planner;
-- its phrase is unusable if it is a primary layer, or that layer is dropped if it is an accent;
+- its phrase is unusable if it is a primary layer. A clip motion is never an accent: the validator rejects a clip motion with role `accent` (`OUT_OF_RANGE` at `/layers/<i>/motion`), because an accent is an additive, clamped delta and a clip is an absolute pose (M3a ruling);
 - `fallback` lists motions to try **only** where a single motion is needed (the character's safe motion and the free-run groove; section 13.2).
 
 Phrases are never rewritten with fallback motions, because that would change the authored choreography.
@@ -977,7 +977,7 @@ All core tests run with `.\build.ps1 -Test` (it must print `0 failed`), without 
 | L2 | 7.4 | Accent clamp: a 40° accent at weight 0.5 gives 15° (P7); `accentMaxH` clamps the Hips accent |
 | L3 | 7.5 | A 180° step target at 60 fps moves at most 12° in one frame (720°/s) |
 | L4 | 7.3 | Determinism of region order: shuffling the layer order in the file gives identical poses |
-| K1 | 9.1 | Missing clip: `MISSING_CLIP`, the motion is unusable, its phrase as primary is unusable, and as accent the layer is dropped |
+| K1 | 9.1 | Missing clip: `MISSING_CLIP`, the motion is unusable, its phrase as primary is unusable, and a clip motion as accent is rejected by the validator (9.4) |
 | K2 | 9.2 | At bpmS 100 and `clipBpm` 95 the rate is 1.0526; at 160 it is 1.25 (clamped); the rate changes ≤ 0.5/s |
 | K3 | 9.2 | A clip writes no joint outside its regions |
 | K4 | 9.3 | `inPlace` keeps the Hips X/Z at neutral for `Walking`; Y varies |
