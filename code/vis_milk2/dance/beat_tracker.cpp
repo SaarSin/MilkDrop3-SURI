@@ -10,6 +10,8 @@
 //             by the time its frame started (sub-tick placement), and the lags are scored on r
 //             smoothed by a triangle about one frame wide (a beat that is not a whole number of
 //             frames smears over neighbouring lags; one that is would otherwise win on sharpness)
+//             Known limits (M4): 170-175 BPM with strong off-beats reads 2/3 of the tempo (above every
+//             style range); kick + triplet hats at 70 BPM reads ~1.5x at 30 fps (fine at 60 fps).
 //   phase   = period folding: at every tempo refresh the 8 s onset ring is folded at the current
 //             beat period into 32 phase bins (recent samples weigh more); the strongest bin, refined
 //             by the onset-weighted circular mean of the samples within +-3.5 bins of it, gives the
