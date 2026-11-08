@@ -219,4 +219,70 @@ size_t RunPlayer::CapacitySignature() const
     return h;
 }
 
+float CrossfadeSeconds(float crossfadeCounts, float bpmS, const FadeTuning& f)
+{
+    const double lo = (Finite(f.minSec) && f.minSec > 0) ? f.minSec : 0.0;
+    const double hi = (Finite(f.maxSec) && f.maxSec >= lo) ? f.maxSec : lo;
+    if (!Finite(bpmS) || bpmS <= 0.f || !Finite(crossfadeCounts)) return (float)hi;
+    double s = (double)crossfadeCounts * 60.0 / (double)bpmS;
+    if (!Finite(s)) return (float)hi;
+    if (s < lo) s = lo;
+    if (s > hi) s = hi;
+    return (float)s;
+}
+
+float Smoothstep01(float x)
+{
+    if (!(x > 0.f)) return 0.f;   // also NaN
+    if (x >= 1.f) return 1.f;
+    return x * x * (3.f - 2.f * x);
+}
+
+Crossfade::Crossfade() : seconds_(0), elapsed_(0), active_(false), fromFrozen_(false) {}
+
+void Crossfade::Bind(int jointCount)
+{
+    const JointPose identity = { { 0, 0, 0 }, { 0, 0, 0, 1 }, { 1, 1, 1 } };
+    frozen_.local.assign(jointCount > 0 ? (size_t)jointCount : 0u, identity);
+    seconds_ = 0;
+    elapsed_ = 0;
+    active_ = fromFrozen_ = false;
+}
+
+void Crossfade::Begin(float seconds, bool fromFrozen)
+{
+    elapsed_ = 0;
+    if (!Finite(seconds) || seconds <= 0.f) {
+        seconds_ = 0;
+        active_ = fromFrozen_ = false;
+        return;
+    }
+    seconds_ = seconds;
+    active_ = true;
+    fromFrozen_ = fromFrozen;
+}
+
+void Crossfade::Start(float seconds) { Begin(seconds, false); }
+
+void Crossfade::Retarget(const Pose& visible, float seconds)
+{
+    if (visible.local.size() != frozen_.local.size()) { Begin(seconds, fromFrozen_); return; }
+    if (&visible != &frozen_)
+        for (size_t j = 0; j < frozen_.local.size(); j++) frozen_.local[j] = visible.local[j];
+    Begin(seconds, true);
+}
+
+void Crossfade::Advance(float dtSec)
+{
+    if (!active_ || !Finite(dtSec) || dtSec <= 0.f) return;
+    elapsed_ += (double)dtSec;
+    if (elapsed_ >= (double)seconds_) { active_ = fromFrozen_ = false; }
+}
+
+float Crossfade::Weight() const
+{
+    if (!active_) return 1.f;
+    return Smoothstep01((float)(elapsed_ / (double)seconds_));
+}
+
 } // namespace dance

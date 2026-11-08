@@ -3,7 +3,9 @@
 // Phase 17 M4 Task 3: the run player (spec 8.1, 8.3, 8.4, 9.2, 13.2). One phrase played `plays` times in a row (a
 // run), held for at least tuning.minRunSec, with the layer spans, one ClipPlayer per layer and the track lead that
 // compensates the smoothing lag (planning ruling "Smoothing lag").
-// Per-frame code: Start, StartSafe and Update allocate nothing and throw nothing (every buffer is a fixed array).
+// Phase 17 M4 Task 4: the crossfade between runs and the frozen-pose retarget (spec 8.5, 13.3).
+// Per-frame code: RunPlayer Start, StartSafe and Update and every Crossfade call except Bind allocate nothing and
+// throw nothing (every buffer is a fixed array or sized in Bind).
 #pragma once
 
 #include "dance/bind.h"
@@ -100,6 +102,56 @@ private:
     int nSlots_;
     Slot slots_[kMaxComposeLayers];
     ClipPlayer players_[kMaxComposeLayers];
+};
+
+// 8.5: the length of a fade into a phrase, in seconds: crossfadeCounts * 60 / bpmS, clamped to f.minSec..f.maxSec.
+// bpmS <= 0 or non-finite (no tempo) and a non-finite crossfadeCounts give f.maxSec; crossfadeCounts <= 0 gives
+// f.minSec. A non-finite or negative f.minSec counts as 0, and an f.maxSec below it (or non-finite) as f.minSec.
+// The result is always finite. Called once when the fade starts: its length is then fixed (13.3).
+float CrossfadeSeconds(float crossfadeCounts, float bpmS, const FadeTuning& f);
+
+// 3x^2 - 2x^3 with x clamped to 0..1; NaN gives 0.
+float Smoothstep01(float x);
+
+// One fade between runs (8.5). At most one is active. The caller owns the poses: during a fade the visible raw pose
+// is BlendPoses(source, incoming raw, Weight()), where source is Frozen() when FromFrozen(), else the live outgoing
+// run's raw pose, and it is post-processed once. Start and Retarget set the elapsed time to 0, so the frame that
+// calls them blends with weight 0 (the source exactly); call Advance(dt) once per frame after the blend.
+class Crossfade {
+public:
+    Crossfade();
+
+    // Sizes the frozen pose to jointCount joints (identity rotation, zero translation, unit scale; < 0 counts as 0)
+    // and ends any fade. The only call that allocates.
+    void Bind(int jointCount);
+
+    // A fade from the live outgoing run, of `seconds` (fixed from now on, 13.3). seconds <= 0 or non-finite ends the
+    // fade at once (Active() false, Weight() 1).
+    void Start(float seconds);
+
+    // A retarget (a state change in the middle of a fade, or any change that must not jump): copies `visible` (the
+    // last post-processed pose) into the frozen pose and starts a new fade of `seconds` from it (FromFrozen() true).
+    // A `visible` whose size differs from Bind's leaves the frozen pose and the source as they were and only
+    // restarts the timing as Start does. visible may be Frozen() itself.
+    void Retarget(const Pose& visible, float seconds);
+
+    // Adds dtSec (NaN, Inf or <= 0: nothing). The fade ends (Active() false, FromFrozen() false) once the elapsed
+    // time reaches its length.
+    void Advance(float dtSec);
+
+    bool Active() const { return active_; }
+    float Weight() const;                          // Smoothstep01(elapsed / seconds) while active, else 1
+    bool FromFrozen() const { return fromFrozen_; } // the source is the frozen pose (only while active)
+    const Pose& Frozen() const { return frozen_; }
+    float Seconds() const { return seconds_; }     // the length of the last fade started (0 for one that ended at once)
+
+private:
+    void Begin(float seconds, bool fromFrozen);
+
+    Pose frozen_;
+    float seconds_;
+    double elapsed_;
+    bool active_, fromFrozen_;
 };
 
 } // namespace dance
