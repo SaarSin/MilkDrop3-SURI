@@ -72,6 +72,12 @@ float RunHistory::Novelty(int phrase) const
     return 1.0f;
 }
 
+bool RunHistory::RepeatedTwice(int phrase) const
+{
+    if (n_ < 2) return false;
+    return ring_[(head_ + 7) % 8] == phrase && ring_[(head_ + 6) % 8] == phrase;
+}
+
 float PhraseScore(const Phrase& p, float poolWeight, float bpmFit, float energy, float activity, float novelty)
 {
     return poolWeight * bpmFit * EnergyFit(energy, p.energyTarget, p.energyWidth) *
@@ -86,33 +92,38 @@ bool PickPhrase(const Registry& reg, const BoundCharacter& bc, int style, const 
     const BpmFit fit = PhraseBpmFit(s, bpmS);
     const size_t n = s.phrasePool.size();
 
-    // two passes over the pool: the score sum, then the draw
-    double sum = 0, u = 0;
-    int last = -1;
-    for (int pass = 0; pass < 2; pass++) {
-        double cum = 0;
-        for (size_t i = 0; i < n; i++) {
-            const int pi = reg.FindPhrase(s.phrasePool[i].phrase);
-            if (pi < 0 || pi >= (int)bc.phraseUsable.size() || !bc.phraseUsable[pi]) continue;
-            const Phrase& p = reg.phrases[pi];
-            if (tag && std::find(p.tags.begin(), p.tags.end(), std::string(tag)) == p.tags.end()) continue;
-            const float sc = PhraseScore(p, s.phrasePool[i].weight, fit.value, energy, activity, h.Novelty(pi));
-            if (!(sc > 0.0f)) continue;
-            if (pass == 0) { sum += sc; continue; }
-            cum += sc;
-            last = pi;
-            if (cum > u) {
-                out->phrase = pi; out->countRate = fit.countRate; out->plays = RunPlays(p, activity);
-                out->safeMotion = -1;
-                return true;
-            }
-        }
-        if (pass == 0) {
-            if (!(sum > 0.0)) return false;
-            u = rng->NextUnit() * sum;
-        }
+    // sum the scores (first with the "no third run in a row" rule; again without it when that leaves nothing),
+    // then draw
+    double sum = 0;
+    bool ban = true;
+    auto score = [&](size_t i, int* phraseIdx) -> float {
+        const int pi = reg.FindPhrase(s.phrasePool[i].phrase);
+        if (pi < 0 || pi >= (int)bc.phraseUsable.size() || !bc.phraseUsable[pi]) return 0.0f;
+        const Phrase& p = reg.phrases[pi];
+        if (tag && std::find(p.tags.begin(), p.tags.end(), std::string(tag)) == p.tags.end()) return 0.0f;
+        if (ban && h.RepeatedTwice(pi)) return 0.0f;
+        *phraseIdx = pi;
+        const float sc = PhraseScore(p, s.phrasePool[i].weight, fit.value, energy, activity, h.Novelty(pi));
+        return sc > 0.0f ? sc : 0.0f;
+    };
+    for (int attempt = 0; attempt < 2; attempt++) {
+        ban = attempt == 0;
+        sum = 0;
+        for (size_t i = 0; i < n; i++) { int pi; sum += score(i, &pi); }
+        if (sum > 0.0) break;
     }
-    // rounding left the cumulative sum at or below u: take the last positive candidate
+    if (!(sum > 0.0)) return false;
+    const double u = rng->NextUnit() * sum;
+    double cum = 0;
+    int last = -1;
+    for (size_t i = 0; i < n; i++) {
+        int pi = -1;
+        const float sc = score(i, &pi);
+        if (!(sc > 0.0f)) continue;
+        cum += sc;
+        last = pi;
+        if (cum > u) break;
+    }
     out->phrase = last; out->countRate = fit.countRate; out->plays = RunPlays(reg.phrases[last], activity);
     out->safeMotion = -1;
     return true;

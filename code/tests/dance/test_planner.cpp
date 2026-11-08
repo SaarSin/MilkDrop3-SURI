@@ -135,44 +135,79 @@ TEST(TestPlanner_PL1_Formulas)
     CHECK(Near(PhraseScore(p, 4.0f, 0.8f, 0.9f, 0.65f, 0.6f), expect));
 }
 
-// Novelty is a weight (0.3), not a ban, so a repeat stays possible: with 3 equal phrases an immediate repeat has
-// probability 0.3 / 2.3 = 13% (33% without novelty) and a triple about 1.7% of the time. The test measures that.
+// PL3: novelty weights (0.3 / 0.6) plus the hard rule: a phrase that was both of the last 2 runs scores 0 unless it
+// is the only phrase with a score.
 TEST(TestPlanner_PL3_Novelty)
 {
     Registry reg; BoundCharacter bc;
     ThreeEqual(&reg, &bc);
     Character ch;
-    int runs = 0, repeats = 0, triples = 0, perPhrase[3] = { 0, 0, 0 };
+    int worstStreak = 0, runs = 0, repeats = 0, perPhrase[3] = { 0, 0, 0 };
     for (uint64_t seed = 1; seed <= 20; seed++) {
         SeededRandom rng(seed);
         RunHistory h;
-        int prev = -1, prev2 = -1;
+        int prev = -1, streak = 0;
         for (int run = 0; run < 50; run++) {
             RunPlan plan;
             CHECK(PlanRun(reg, bc, ch, 0, nullptr, 120, 0.5f, 0.5f, h, &rng, &plan) == PlanSource::Pool);
             h.Push(plan.phrase);
             runs++; perPhrase[plan.phrase]++;
             if (plan.phrase == prev) repeats++;
-            if (plan.phrase == prev && prev == prev2) triples++;
-            prev2 = prev; prev = plan.phrase;
+            streak = plan.phrase == prev ? streak + 1 : 1;
+            prev = plan.phrase;
+            if (streak > worstStreak) worstStreak = streak;
         }
     }
-    printf("  PL3: %d runs, %d immediate repeats, %d triples\n", runs, repeats, triples);
-    CHECK(repeats < runs * 27 / 100);    // about 21% here, 33% without novelty
-    CHECK(triples < runs * 8 / 100);     // about 5% here, 11% without novelty
+    printf("  PL3: %d runs, %d immediate repeats, longest streak %d\n", runs, repeats, worstStreak);
+    CHECK(worstStreak < 3);
+    CHECK(repeats < runs * 27 / 100);    // weights alone give about 21%, 33% without novelty
     for (int i = 0; i < 3; i++) CHECK(perPhrase[i] > runs / 5);   // all three still get played
 
     // exact weights: after runs p0 then p1 (p1 the latest) the scores are 0.3, 0.3, 1, so p2 is drawn 1 / 1.6 = 62.5%
-    RunHistory h;
-    h.Push(0); h.Push(1);
-    SeededRandom rng(99);
-    int c = 0;
-    for (int i = 0; i < 4000; i++) {
-        RunPlan plan;
-        CHECK(PickPhrase(reg, bc, 0, nullptr, 120, 0.5f, 0.5f, h, &rng, &plan));
-        if (plan.phrase == 2) c++;
+    {
+        RunHistory h;
+        h.Push(0); h.Push(1);
+        SeededRandom rng(99);
+        int c = 0;
+        for (int i = 0; i < 4000; i++) {
+            RunPlan plan;
+            CHECK(PickPhrase(reg, bc, 0, nullptr, 120, 0.5f, 0.5f, h, &rng, &plan));
+            if (plan.phrase == 2) c++;
+        }
+        CHECK(c > 4000 * 0.60 && c < 4000 * 0.65);
     }
-    CHECK(c > 4000 * 0.60 && c < 4000 * 0.65);
+    // after p1, p1 the hard rule removes p1: p0 and p2 split 50/50 and p1 is never drawn
+    {
+        RunHistory h;
+        h.Push(1); h.Push(1);
+        SeededRandom rng(98);
+        int c[3] = { 0, 0, 0 };
+        for (int i = 0; i < 4000; i++) {
+            RunPlan plan;
+            CHECK(PickPhrase(reg, bc, 0, nullptr, 120, 0.5f, 0.5f, h, &rng, &plan));
+            c[plan.phrase]++;
+        }
+        CHECK(c[1] == 0);
+        CHECK(c[0] > 4000 * 0.46 && c[0] < 4000 * 0.54);
+    }
+}
+
+TEST(TestPlanner_SinglePhraseStillRepeats)
+{
+    Registry reg; BoundCharacter bc;
+    reg.phrases.push_back(MakePhrase("only", 0.5f, 0.5f, 1.0f, 1, 1));
+    reg.styles.push_back(MakeStyle("a", "", { { "only", 1 } }));
+    bc.phraseUsable.assign(1, true);
+    Character ch;
+    SeededRandom rng(1);
+    RunHistory h;
+    for (int i = 0; i < 10; i++) {
+        RunPlan plan;
+        CHECK(PlanRun(reg, bc, ch, 0, nullptr, 120, 0.5f, 0.5f, h, &rng, &plan) == PlanSource::Pool);
+        CHECK(plan.phrase == 0);
+        h.Push(plan.phrase);
+    }
+    CHECK(h.RepeatedTwice(0));
 }
 
 TEST(TestPlanner_PL4_Hysteresis)

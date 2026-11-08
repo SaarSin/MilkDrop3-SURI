@@ -34,6 +34,10 @@ public:
     RunHistory() : n_(0), head_(0) { for (int i = 0; i < 8; i++) ring_[i] = -1; }
     void Push(int phrase);
     float Novelty(int phrase) const;   // 0.3 if one of the last 2 runs, 0.6 if one of runs 3..8, else 1
+    // Hard rule on top of the weights (controller ruling, PL3): true when `phrase` was BOTH of the last 2 runs.
+    // PickPhrase then gives it novelty 0 (no third run in a row), unless it is the only phrase with a score > 0, so
+    // novelty alone never makes the planner fall back.
+    bool RepeatedTwice(int phrase) const;
     void Clear() { n_ = 0; head_ = 0; }
 private:
     int ring_[8];
