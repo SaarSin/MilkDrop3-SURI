@@ -188,6 +188,7 @@ void PoseComposer::Compose(const Registry& reg, const ActiveLayer* layers, int c
         if (w <= 0.f) continue;
         int clip = -1;
         if (m.kind == "clip") {
+            if (L.accent) continue;   // ruling I2: the validator rejects clip accents (no bounded clip delta exists)
             if (L.motion >= (int)bc.motionClip.size()) continue;
             clip = bc.motionClip[L.motion];
             if (clip < 0 || clip >= (int)rig.clips.size() || !L.clip) continue;

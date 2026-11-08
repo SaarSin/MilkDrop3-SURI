@@ -696,6 +696,13 @@ TEST(TestContent_LayerRules)
     d = PhraseDiag(PhraseOf(buf), reg);
     CHECK(!d.HasErrors());
 
+    // ruling I2 (M3a): a clip motion cannot be an accent; as a primary it is fine
+    d = PhraseDiag(PhraseOf("[{\"motion\":\"core.sway\",\"role\":\"primary\"},{\"motion\":\"core.idle-clip\",\"role\":\"accent\",\"weight\":0.3}]"), reg);
+    CHECK(Has(d, "OUT_OF_RANGE", "p.json", "/layers/1/motion") && CountCode(d, "OUT_OF_RANGE") == 1);
+    CHECK(d.ToText().find("clip motions cannot be accents") != std::string::npos);
+    d = PhraseDiag(PhraseOf("[{\"motion\":\"core.idle-clip\",\"role\":\"primary\"}]"), reg);
+    CHECK(!d.HasErrors());
+
     // an unknown motion in a layer is not a layer error here (LoadContent reports the reference)
     d = PhraseDiag(PhraseOf("[{\"motion\":\"core.nope\",\"role\":\"primary\"}]"), reg);
     CHECK(!d.HasErrors());
@@ -836,6 +843,16 @@ TEST(TestContent_CrossRefs)
         Registry r; Diagnostics d;
         CHECK(!LoadContent(t.dir, &r, &d));
         CHECK(Has(d, "UNKNOWN_REFERENCE", "phrases/house/basic-eight.json", "/layers/1/motion"));
+    }
+    {
+        TempTree t("xref-clip-accent");   // ruling I2, through LoadContent
+        t.CopyGood();
+        nlohmann::json p = t.Read("phrases/house/basic-eight.json");
+        p["layers"][1]["motion"] = "core.idle-clip";
+        t.Write("phrases/house/basic-eight.json", p);
+        Registry r; Diagnostics d;
+        CHECK(!LoadContent(t.dir, &r, &d));
+        CHECK(Has(d, "OUT_OF_RANGE", "phrases/house/basic-eight.json", "/layers/1/motion"));
     }
     {
         TempTree t("xref-layer-rules-in-load");

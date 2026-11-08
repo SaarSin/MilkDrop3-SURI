@@ -574,3 +574,26 @@ TEST(TestCompose_NonFiniteNeutralAndHeight)
     CHECK(allFinite);
     CHECK(SameJoint(out.local[hips], JointPose{ f.rig.joints[hips].restT, f.rig.joints[hips].restR, f.rig.joints[hips].restS }));
 }
+
+// Ruling I2: the validator rejects clip accents; one that reaches Compose anyway is skipped (no unbounded override).
+TEST(TestCompose_ClipAccentSkipped)
+{
+    Fx f;
+    CHECK(f.Load());
+    if (!f.ok) return;
+    f.reg.motions.push_back(ClipMotion("walk", "Walking", true));
+    f.Bind();
+    const float dur = f.rig.clips[ClipIndex(f.rig, "Walking")].duration;
+    ClipPlayer cp;
+    cp.Start();
+    for (int i = 0; i < 30; i++) cp.Advance(1.f / 60.f, 0, 0, 0.8f, 1.25f, dur);
+    PoseComposer pc;
+    pc.Bind(f.rig, f.bc, NoSmoothing());
+    const ActiveLayer acc = L(0, true, 0.5f, kAllRegions, 0, &cp);
+    Pose out;
+    pc.Compose(f.reg, &acc, 1, 1.f, 1.f, 1.f / 60.f, &out);
+    if ((int)out.local.size() != f.n) { CHECK(false); return; }
+    bool neutral = true;
+    for (int k = 0; k < f.n; k++) if (!SameJoint(out.local[k], f.bc.neutral.local[k])) neutral = false;
+    CHECK(neutral);
+}

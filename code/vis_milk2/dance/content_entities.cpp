@@ -482,6 +482,8 @@ void CheckPhraseLayers(const Phrase& p, const std::string& file, const Registry&
         int mi = reg.FindMotion(ly.motion);
         if (mi < 0) { regs[i] = ly.regions; continue; }
         const Motion& m = reg.motions[mi];
+        if (m.kind == "clip" && ly.role == "accent")   // ruling I2 (M3a): a clip has no bounded delta to clamp (7.4 step 3)
+            d->Add("OUT_OF_RANGE", file, base + "/motion", "clip motions cannot be accents (use a tracks motion)");
         std::vector<Region> mr = MotionRegions(m);
         if (!ly.regions.empty()) {
             bool subset = true;

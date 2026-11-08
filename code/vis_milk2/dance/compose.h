@@ -43,7 +43,8 @@ public:
     // applied to N; clip: sampled pose, own regions only, in-place Hips X/Z) -> accent (delta*weight, Euler components
     // clamped +-accentMaxDeg, translation +-accentMaxH) -> intensity, per layer: i = lerp(min, max, activity) *
     // intensityFactor -> joint limits (own rotation) -> speed limit -> smoothing. Non-finite joint -> neutral. The output
-    // and the filter state are always finite, even for a non-finite bc.neutral or rig.height (13.1).
+    // and the filter state are always finite, even for a non-finite bc.neutral or rig.height (13.1). A clip motion
+    // in the accent role is rejected by the content validator; if one reaches Compose anyway it is skipped.
     // The layers are applied in a canonical order (primaries, then accents; then by motion, regions, ...), so the
     // order of the array does not change the result. *out is resized to the joint count when it differs.
     void Compose(const Registry& reg, const ActiveLayer* layers, int count, float activity, float intensityFactor,
