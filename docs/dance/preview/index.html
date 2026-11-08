@@ -98,6 +98,7 @@
 <div id="caption" aria-live="off"></div>
 
 <script>
+// BEGIN timelineAt
 // Pure helper (also unit-tested by code/tests/dance/preview_timeline_check.js, which extracts this block).
 // timeline: [{frame, state, phrase, fading}, ...] sorted by frame; returns the last entry with entry.frame <= frame,
 // or null for an empty/missing timeline. A frame before the first entry yields the first entry.
@@ -110,6 +111,7 @@ function timelineAt(timeline, frame) {
   }
   return timeline[lo];
 }
+// END timelineAt
 </script>
 
 <script type="module">
@@ -192,7 +194,7 @@ let data = null, clip = null, lastEntry = null, t = 0, playing = true, speed = 1
 const boneOf = name => bones.get(THREE.PropertyBinding.sanitizeNodeName(name)) || null;
 
 function selectClip(c) {
-  clip = c; t = 0; lastIdx = -1; lastEntry = null;
+  clip = c; t = 0; lastIdx = -1; lastEntry = null; $('caption').textContent = '';
   clip.bones = clip.joints.map(boneOf);
   clip.hipsBone = clip.hipsJoint ? boneOf(clip.hipsJoint) : null;
   $('bpm').textContent = c.bpm.toFixed(1);
@@ -253,7 +255,7 @@ function fillStyles() {
   const phraseClips = data.clips.filter(c => !isEngine(c)), engines = data.clips.filter(isEngine);
   const styles = [...new Map(phraseClips.map(c => [c.style, c.styleName])).entries()];
   $('style').innerHTML = styles.map(([id, name]) => `<option value="${id}">${name}</option>`).join('');
-  $('engine').innerHTML = '<option value="">Off</option>' + engines.map((c, i) => `<option value="${i}">${engineLabel(c)}</option>`).join('');
+  $('engine').innerHTML = (phraseClips.length ? '<option value="">Off</option>' : '') + engines.map((c, i) => `<option value="${i}">${engineLabel(c)}</option>`).join('');
   $('styleL').hidden = $('phraseL').hidden = !phraseClips.length;
   $('engineL').hidden = !engines.length;
   if (phraseClips.length) fillPhrases();
@@ -270,7 +272,8 @@ function fillPhrases() {
   pickClip();
 }
 function pickClip() {
-  selectClip(data.clips.find(c => !isEngine(c) && c.style === $('style').value && c.phrase === $('phrase').value));
+  const c = data.clips.find(c => !isEngine(c) && c.style === $('style').value && c.phrase === $('phrase').value);
+  if (c) selectClip(c);
 }
 $('style').onchange = fillPhrases;
 $('phrase').onchange = () => { $('engine').value = ''; pickClip(); };
