@@ -284,6 +284,39 @@ TEST(TestClock_RecoverSnapsTempo) {
     CHECK(seen);
 }
 
+// Free-run -> held -> locked: with a profile whose recoverConf is below softConf, recovery from free-run can land in
+// held. Leaving that held for locked/soft must still take the tracker's tempo at once, not crawl up from the
+// synthetic free-run tempo with tau 2 s. (With the default profile recovery never lands in held: recoverConf 0.6
+// is above softConf 0.5.)
+TEST(TestClock_RecoveryFromFreeRunViaHeld) {
+    TimingTuning t;
+    t.softConf = 0.6;          // so 0.55 is held ...
+    t.recoverConf = 0.5;       // ... and is enough to leave free-run
+    t.recoverSec = 0.5;
+    MusicalClock c(t);
+    Feed(c, 0.3f, 6.0, 120.f);
+    CHECK(c.Mode() == TimingMode::FreeRun);
+    CHECK(c.SmoothedBpm() < 100.f);                // on its way to freeRunBpm 90, far from 120
+    const float freeBpm = c.SmoothedBpm();
+    Feed(c, 0.55f, 1.0, 120.f);
+    CHECK(c.Mode() == TimingMode::Held);
+    CHECK(c.SmoothedBpm() < 100.f);                // held keeps the (free-run) value it had
+    bool ok = false;
+    for (int i = 0; i < 60 * 3 && !ok; i++) {
+        c.Update(Snap(120.f, 0.5f, 0.9f), 1.f / 60.f);
+        if (fabsf(c.SmoothedBpm() - 120.f) <= 1.f) ok = true;
+    }
+    printf("  free-run %.2f -> held -> locked: bpmS %.2f\n", freeBpm, c.SmoothedBpm());
+    CHECK(c.Mode() == TimingMode::Locked);
+    CHECK(ok);
+    // the flag does not leak: a plain held -> locked later still low-passes (no snap)
+    Feed(c, 0.9f, 5.0, 120.f);
+    Feed(c, 0.3f, 1.0, 120.f);
+    CHECK(c.Mode() == TimingMode::Held);
+    c.Update(Snap(130.f, 0.5f, 0.9f), 1.f / 60.f);
+    CHECK(c.SmoothedBpm() < 121.f);
+}
+
 // Confidence flickering around lockConf steps the raw factor 1.0 <-> 0.8 every frame; the smoothed factor
 // (tau 1 s) moves at most 0.2 * dt / 1 s per frame and stays within the two values.
 TEST(TestClock_IntensitySmooth) {

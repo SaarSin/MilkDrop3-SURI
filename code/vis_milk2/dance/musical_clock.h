@@ -29,7 +29,8 @@ public:
 
     double     BeatPosition() const { return m_beat; }       // monotonic
     // Low-pass (tau 2 s) of the tracker's tempo in locked/soft; held keeps it; free-run approaches
-    // freeRunBpm. Leaving free-run (or held with no tempo yet) for locked/soft snaps it to the tracker's tempo.
+    // freeRunBpm. Leaving free-run (directly, or through held) or held with no tempo yet for locked/soft
+    // snaps it to the tracker's tempo.
     float      SmoothedBpm() const { return (float)m_bpmS; }
     TimingMode Mode() const { return m_mode; }
     float      IntensityFactor() const;     // raw mode value: 1 locked, 0.8 soft, 0.8 held, 0.5 free-run
@@ -45,6 +46,7 @@ private:
     TimingMode m_mode;
     double m_heldSec;       // continuous time in held
     double m_recoverSec;    // continuous time with confidence >= recoverConf while in free-run
+    bool   m_heldFromFreeRun; // held was entered from free-run: bpmS is still the free-run tempo
     double m_intensityS;    // smoothed IntensityFactor()
     bool   m_intensityInit; // m_intensityS holds a value
 };

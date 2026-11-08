@@ -5,7 +5,9 @@
 //   onset   = 2*d(log bass) + d(log mid) + d(log treb), positive parts only
 //   tempo   = normalised autocorrelation of the last 8 s of onsets, every 0.25 s; the score of a
 //             lag also counts its double (so the beat beats the half-beat), weighted by a broad
-//             prior around 120 BPM; the winner is folded by octaves into 70..180 BPM
+//             prior around 120 BPM; a winner that groups a pulse at a third of its lag in threes
+//             gives way to the 2/3 lag (grouping in twos) when that scores close (3:2 resolution);
+//             the winner is folded by octaves into 70..180 BPM
 //   phase   = period folding: at every tempo refresh the 8 s onset ring is folded at the current
 //             beat period into 32 phase bins (recent samples weigh more); the strongest bin, refined
 //             by the onset-weighted circular mean of the samples within +-3.5 bins of it, gives the
@@ -35,6 +37,11 @@ const int   kMinHistory = 200;            // 2 s
 const int   kMinJudgeTicks = 150;         // 1.5 s: silent until the tracker has this much history
 const int   kTempoEvery = 25;             // ticks between autocorrelation runs
 const int   kCorrLen = 2 * BeatTracker::kMaxLag + 2;
+// 3:2 resolution (UpdateTempo): the pulse at a third of the winning lag must reach this share of the
+// winner's peak, and the 2/3 lag this share of the winner's score (measured at 128 BPM / 60 fps with a
+// 0.8 off-beat: 0.93 and >= 0.92)
+const float kDupleSubMin = 0.6f;
+const float kDupleScoreMin = 0.85f;
 
 float Alpha(float tau) { return 1.0f - expf(-kDt / tau); }
 float Pos(float x) { return x > 0.f ? x : 0.f; }
@@ -158,6 +165,8 @@ void BeatTracker::UpdateTempo() {
     }
 
     // best lag: own peak plus half of the peak at the double lag, times a broad tempo prior
+    float score[kMaxLag + 2];
+    for (int L = 0; L <= kMaxLag + 1; L++) score[L] = 0.f;
     int bestL = 0; float bestScore = 0.f;
     for (int L = kMinLag; L <= kMaxLag; L++) {
         float d2 = r[2 * L - 1];
@@ -166,9 +175,28 @@ void BeatTracker::UpdateTempo() {
         float s = r[L] + 0.5f * Pos(d2);
         float oct = log2f((6000.0f / L) / 120.0f) / 1.5f;
         s *= expf(-0.5f * oct * oct);
+        score[L] = s;
         if (s > bestScore) { bestScore = s; bestL = L; }
     }
     if (bestL == 0) { m_bpm = 0.f; m_conf = 0.f; m_candBpm = m_candSec = 0.f; m_phaseValid = false; return; }
+
+    // 3:2 resolution (duple meter): when the onsets also repeat at a third of the winning lag, the
+    // winner groups that pulse in threes, and the lag at 2/3 of it groups the same pulse in twos. Strong
+    // off-beats make the two nearly equal (kick-kick vs kick-off pairs), and the frame grid can make the
+    // 3-pulse lag the sharper peak (at 60 fps, 1.5 beats of 128 BPM are exactly 42 frames = 70 ticks,
+    // while one beat smears over 46..48 ticks), so the plain score flips to 2/3 of the tempo. Prefer the
+    // grouping in twos when the third-lag pulse is clearly there and its score is close.
+    if (bestL >= 3 * kMinLag) {
+        const int ls = (bestL + 1) / 3;                     // nearest lag to bestL / 3 (r is valid from kMinLag - 1)
+        float sub = r[ls];
+        if (r[ls - 1] > sub) sub = r[ls - 1];
+        if (r[ls + 1] > sub) sub = r[ls + 1];
+        const int l2 = (2 * bestL + 1) / 3;                 // nearest lag to 2 * bestL / 3
+        int alt = l2;
+        if (score[l2 - 1] > score[alt]) alt = l2 - 1;
+        if (score[l2 + 1] > score[alt]) alt = l2 + 1;
+        if (sub >= kDupleSubMin * r[bestL] && score[alt] >= kDupleScoreMin * bestScore) bestL = alt;
+    }
 
     // refine: local maximum of r near bestL, parabolic interpolation
     int pk = bestL;

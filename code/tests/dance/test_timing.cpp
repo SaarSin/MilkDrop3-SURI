@@ -93,17 +93,25 @@ TEST(TestTiming_TrackerToClockOffbeat) {
             CHECK(r.scored >= 30);
             CHECK(r.phaseScored >= 30);
             CHECK(r.phaseWorst <= 0.025);           // the tracker's phase is on the kick whenever its tempo is right
-            if (b == 1 && o == 2) {
-                // KNOWN LIMIT (final-fix-report.md, I-2): at 128 BPM / 60 fps with a 0.8 off-beat the tempo
-                // estimator (left unchanged) flips to 2/3 of the tempo (~85.5 BPM) for ~0.5 s every 3.75 s,
-                // and the clock's tempo low-pass needs ~2 s to win the beat back after each flip. So here
-                // only the tracker phase (above) is held to 25 ms; the clock numbers are printed.
-                CHECK(r.tempoGlitchFrames > 0);     // fails once the estimator is fixed: then tighten this case
-            } else {
-                CHECK(r.tempoGlitchFrames == 0);
-                CHECK(fabs(mean) <= 0.010);         // no systematic lock off the kick
-                CHECK(r.worst <= 0.025);
-            }
+            CHECK(r.tempoGlitchFrames == 0);
+            CHECK(fabs(mean) <= 0.010);             // no systematic lock off the kick
+            CHECK(r.worst <= 0.025);
         }
     }
+}
+
+// 128 BPM at 60 fps with off-beat onsets at 0.8 of the kick: the frame grid quantises the 28.125-frame beat
+// into a pattern that repeats every 8 beats (3.75 s). In M2 this made the tempo estimate flip to 2/3 of the
+// tempo (~85.3 BPM) for ~0.5 s per pattern, which threw the clock off by ~107 ms. From 5 s on, the tracker
+// tempo must never leave +-5 % and every clock crossing must be within 25 ms of a kick.
+TEST(TestTiming_Offbeat128NoTwoThirdsFlip) {
+    KickRun r(128.0, 60.0, 0.8);
+    r.Run(30.0, 5.0);
+    const double mean = r.scored ? r.sumErr / r.scored : 0.0;
+    printf("  128 BPM off-beat 0.8 from 5 s: clock worst %.2f ms, mean %+.2f ms, %d/%d within 25 ms; "
+           "tempo-glitch frames %d\n", r.worst * 1000.0, mean * 1000.0, r.within, r.scored, r.tempoGlitchFrames);
+    CHECK(r.scored >= 50);
+    CHECK(r.tempoGlitchFrames == 0);
+    CHECK(fabs(mean) <= 0.010);
+    CHECK(r.worst <= 0.025);
 }
