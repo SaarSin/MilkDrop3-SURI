@@ -76,9 +76,9 @@
       "property": "translationH",
       "interpolation": "cubic",
       "keyframes": [
-        {"count": 0, "value": [0, -0.048, 0]},
+        {"count": 0, "value": [0, -0.049, 0]},
         {"count": 0.5, "value": [0, 0, 0]},
-        {"count": 1, "value": [0, -0.048, 0]}
+        {"count": 1, "value": [0, -0.049, 0]}
       ]
     },
     {
