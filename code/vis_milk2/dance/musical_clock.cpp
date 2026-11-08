@@ -27,7 +27,7 @@ void MusicalClock::Reset() {
     m_mode = TimingMode::Held;
     m_heldSec = 0.0;
     m_recoverSec = 0.0;
-    m_heldFromFreeRun = false;
+    m_snapPending = false;
     m_intensityS = 0.0;
     m_intensityInit = false;
 }
@@ -78,9 +78,9 @@ void MusicalClock::Update(const MusicSnapshot& m, float dtSec) {
             m_heldSec = 0.0;
             m_mode = conf >= m_tune.lockConf ? TimingMode::Locked
                    : conf >= m_tune.softConf ? TimingMode::Soft : TimingMode::Held;
-            // a profile with recoverConf < softConf can recover into held: remember that bpmS is still
-            // the synthetic free-run tempo, so the later step to locked/soft snaps it too
-            m_heldFromFreeRun = m_mode == TimingMode::Held;
+            // bpmS is still the synthetic free-run tempo until the first locked/soft frame with a valid
+            // tempo snaps it. A profile with recoverConf < softConf can recover into held first.
+            m_snapPending = true;
         }
     } else {
         if (conf >= m_tune.lockConf) { m_mode = TimingMode::Locked; m_heldSec = 0.0; }
@@ -102,11 +102,12 @@ void MusicalClock::Update(const MusicSnapshot& m, float dtSec) {
     if (m_mode == TimingMode::Locked || m_mode == TimingMode::Soft) {
         // Leaving free-run (or held with no tempo yet) takes the tracker's tempo at once: the
         // synthetic free-run tempo must not ramp back over seconds.
-        // The same holds after free-run -> held (m_heldFromFreeRun): held kept the free-run tempo.
-        const bool recovering = prevMode == TimingMode::FreeRun ||
-                                (prevMode == TimingMode::Held && (m_bpmS <= 0.0 || m_heldFromFreeRun));
+        // The same holds after free-run -> held (held kept the free-run tempo), and m_snapPending stays
+        // set until the snap happens, so a first locked/soft frame without a valid tempo does not lose it.
+        const bool recovering = prevMode == TimingMode::FreeRun || m_snapPending ||
+                                (prevMode == TimingMode::Held && m_bpmS <= 0.0);
         if (bpm > 0.0) {
-            if (m_bpmS <= 0.0 || recovering) { m_bpmS = bpm; m_heldFromFreeRun = false; }
+            if (m_bpmS <= 0.0 || recovering) { m_bpmS = bpm; m_snapPending = false; }
             else m_bpmS += (bpm - m_bpmS) * alpha;
         }
     } else if (m_mode == TimingMode::FreeRun) {

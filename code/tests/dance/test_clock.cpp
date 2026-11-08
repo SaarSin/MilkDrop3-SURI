@@ -317,6 +317,33 @@ TEST(TestClock_RecoveryFromFreeRunViaHeld) {
     CHECK(c.SmoothedBpm() < 121.f);
 }
 
+// A first locked frame after free-run -> held that carries no valid tempo (bpm 0) must not use up the
+// snap: the next frame with a tempo still snaps bpmS from the free-run value to the tracker's tempo.
+TEST(TestClock_RecoverySnapSurvivesZeroTempoFrame) {
+    TimingTuning t;
+    t.softConf = 0.6;
+    t.recoverConf = 0.5;
+    t.recoverSec = 0.5;
+    MusicalClock c(t);
+    Feed(c, 0.3f, 6.0, 120.f);
+    Feed(c, 0.55f, 1.0, 120.f);
+    CHECK(c.Mode() == TimingMode::Held);
+    const float before = c.SmoothedBpm();
+    c.Update(Snap(0.f, 0.5f, 0.9f), 1.f / 60.f);       // locked, but no tempo this frame
+    CHECK(c.Mode() == TimingMode::Locked);
+    CHECK(c.SmoothedBpm() == before);
+    c.Update(Snap(120.f, 0.5f, 0.9f), 1.f / 60.f);
+    CHECK(fabsf(c.SmoothedBpm() - 120.f) <= 0.01f);
+    // and from free-run straight to locked with a zero-tempo first frame
+    MusicalClock d;
+    Feed(d, 0.3f, 10.0, 120.f);
+    CHECK(d.Mode() == TimingMode::FreeRun);
+    for (int i = 0; i < 60 * 2 + 1; i++) d.Update(Snap(0.f, 0.5f, 0.9f), 1.f / 60.f);
+    CHECK(d.Mode() == TimingMode::Locked);
+    d.Update(Snap(120.f, 0.5f, 0.9f), 1.f / 60.f);
+    CHECK(fabsf(d.SmoothedBpm() - 120.f) <= 0.01f);
+}
+
 // Confidence flickering around lockConf steps the raw factor 1.0 <-> 0.8 every frame; the smoothed factor
 // (tau 1 s) moves at most 0.2 * dt / 1 s per frame and stays within the two values.
 TEST(TestClock_IntensitySmooth) {

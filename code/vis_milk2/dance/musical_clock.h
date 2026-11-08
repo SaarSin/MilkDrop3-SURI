@@ -46,7 +46,7 @@ private:
     TimingMode m_mode;
     double m_heldSec;       // continuous time in held
     double m_recoverSec;    // continuous time with confidence >= recoverConf while in free-run
-    bool   m_heldFromFreeRun; // held was entered from free-run: bpmS is still the free-run tempo
+    bool   m_snapPending;   // left free-run, bpmS not yet snapped to the tracker's tempo
     double m_intensityS;    // smoothed IntensityFactor()
     bool   m_intensityInit; // m_intensityS holds a value
 };
