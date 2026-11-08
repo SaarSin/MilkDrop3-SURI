@@ -1,0 +1,337 @@
+// engine.cpp - see engine.h
+//
+// The frame order of Update (docs/dance/architecture.md, "Per-frame order"):
+//   1. SanitizeDt; the planner's energy and confidence keep their last valid values (13.1).
+//   2. clock.Update(m, dt) and state.Update(m, dt), with the same snapshot and dt; the session time advances.
+//   3. A state change: the state's phrase is planned (Normal: the planner, with the style kept when it still has a
+//      usable phrase, else chosen again with no hysteresis); the new run starts on the grid at
+//      floor(beat * countRate) / countRate; the fade lasts stateFadeSec and goes through Retarget when a fade is
+//      active (the frozen-pose rule, 8.5).
+//   4. The incoming run is updated. Without a state change, when it is at its end: the next run is planned (Normal:
+//      the style is chosen with hysteresis unless locked; free-run: only core free-run phrases; the other states:
+//      the state's phrase again), it starts at the outgoing run's EndBeat, and the fade lasts CrossfadeSeconds of
+//      the incoming phrase (Retarget when a fade is still active). The new run is then updated.
+//   5. During a fade from the live outgoing run, that run is updated too (it keeps advancing and looping).
+//   6. ComposeLayers of the incoming run; during a fade BlendPoses(outgoing raw or the frozen pose, incoming raw,
+//      Weight()); then PostProcess once into the visible pose; then Crossfade::Advance(dt).
+#include "dance/engine.h"
+
+#include "dance/frame.h"
+#include <cmath>
+#include <filesystem>
+
+namespace dance {
+
+namespace {
+
+// 13.2 step 3 and 4 have no phrase: the fade into a safe-motion or neutral run uses this many counts (the
+// shipped core phrases' crossfadeCounts).
+const float kSafeCrossfadeCounts = 2.f;
+
+float Clamp01(float x) { return x < 0.f ? 0.f : (x > 1.f ? 1.f : x); }
+
+float SafeRate(float r) { return (std::isfinite(r) && r > 0.f) ? r : 1.f; }
+
+const char* StateTag(DanceState s)
+{
+    switch (s) {
+    case DanceState::Silence: return "idle";
+    case DanceState::WarmUp:  return "warmup";
+    case DanceState::Peak:    return "peak";
+    default:                  return nullptr;
+    }
+}
+
+}  // namespace
+
+DanceEngine::DanceEngine()
+    : content_(false), rig_(nullptr), registered_(false), rigUnsupported_(false), coreStyle_(-1), in_(0), rng_(0),
+      started_(false), nowSec_(0), activity_(0.65f), lockedStyle_(-1), pendingStyle_(-1), stylePending_(false),
+      style_(-1), countsInStyle_(0), secondsInStyle_(0), energy_(0), confidence_(0), source_(PlanSource::Neutral),
+      runsStarted_(0), byStateChange_(true)
+{
+    for (int i = 0; i < kMaxComposeLayers; i++) { layersIn_[i] = ActiveLayer{}; layersOut_[i] = ActiveLayer{}; }
+}
+
+bool DanceEngine::LoadContent(const std::wstring& root, Diagnostics* diag)
+{
+    if (started_) return false;
+    Diagnostics local;
+    Diagnostics* d = diag ? diag : &local;
+    Registry next;
+    if (!dance::LoadContent(std::filesystem::path(root), &next, d)) return false;
+    reg_ = std::move(next);
+    content_ = true;
+    registered_ = false;          // the bound indices belong to the old registry
+    rigUnsupported_ = false;
+    rig_ = nullptr;
+    coreStyle_ = CoreStyle();
+    clock_ = MusicalClock(reg_.tuning.timing);
+    state_ = DanceStateMachine(reg_.tuning);
+    return true;
+}
+
+int DanceEngine::CoreStyle() const
+{
+    for (size_t i = 0; i < reg_.styles.size(); i++)
+        if (reg_.styles[i].role == "core") return (int)i;
+    return -1;
+}
+
+CompatibilityReport DanceEngine::RegisterCharacter(const RigModel& rig, const Character* sidecar,
+                                                   const std::string& modelFileName)
+{
+    Stop();
+    const DescriptorChoice ch = ChooseDescriptor(rig, modelFileName, sidecar, reg_);
+    CompatibilityReport rep = BindCharacter(rig, ch.desc, reg_, &bc_);
+    rig_ = &rig;
+    registered_ = rep.status == "OK";
+    rigUnsupported_ = !registered_;
+
+    // every per-frame buffer, sized once
+    const size_t n = rig.joints.size();
+    if (bc_.neutral.local.size() != n) bc_.neutral = RestPose(rig);
+    rawIn_ = bc_.neutral;
+    rawOut_ = bc_.neutral;
+    blend_ = bc_.neutral;
+    visible_ = bc_.neutral;
+    runs_[0].Bind(rig, reg_, bc_);
+    runs_[1].Bind(rig, reg_, bc_);
+    composer_.Bind(rig, bc_, reg_.tuning);
+    fade_.Bind((int)n);
+    history_.Clear();
+    coreStyle_ = CoreStyle();
+    clock_ = MusicalClock(reg_.tuning.timing);
+    state_ = DanceStateMachine(reg_.tuning);
+    return rep;
+}
+
+void DanceEngine::Start(const SessionConfig& s)
+{
+    started_ = false;
+    if (!content_ || !registered_ || !rig_) return;
+
+    clock_.Reset();
+    state_.Start();
+    rng_ = SeededRandom(s.seed);
+    history_.Clear();
+    composer_.ResetFilter();
+    nowSec_ = 0;
+    activity_ = std::isfinite(s.activity) ? Clamp01(s.activity) : 0.65f;
+    const int st = reg_.FindStyle(s.styleId);
+    lockedStyle_ = (st >= 0 && reg_.styles[st].role != "core") ? st : -1;
+    pendingStyle_ = -1;
+    stylePending_ = false;
+    style_ = lockedStyle_;
+    countsInStyle_ = secondsInStyle_ = 0;
+    energy_ = 0;
+    confidence_ = 0;
+    runsStarted_ = 0;
+    in_ = 0;
+
+    // the first run: WarmUp (the state machine's start state) at beat 0, faded in from the neutral pose
+    for (size_t j = 0; j < visible_.local.size(); j++) visible_.local[j] = bc_.neutral.local[j];
+    RunPlan plan;
+    const PlanSource src = PlanFor(state_.State(), false, &plan);
+    StartRun(plan, src, 0.0, true);
+    fade_.Retarget(visible_, (float)reg_.tuning.stateFadeSec);
+    started_ = true;
+}
+
+void DanceEngine::Stop() { started_ = false; }
+
+void DanceEngine::SetStyle(const std::string& styleId)
+{
+    const int st = reg_.FindStyle(styleId);
+    pendingStyle_ = (st >= 0 && reg_.styles[st].role != "core") ? st : -1;
+    stylePending_ = true;
+}
+
+void DanceEngine::SetActivity(float a)
+{
+    if (std::isfinite(a)) activity_ = Clamp01(a);
+}
+
+bool DanceEngine::StyleHasUsablePhrase(int style) const
+{
+    if (style < 0 || style >= (int)reg_.styles.size()) return false;
+    for (const PoolEntry& e : reg_.styles[style].phrasePool) {
+        const int pi = reg_.FindPhrase(e.phrase);
+        if (pi >= 0 && pi < (int)bc_.phraseUsable.size() && bc_.phraseUsable[pi] && e.weight > 0.f) return true;
+    }
+    return false;
+}
+
+PlanSource DanceEngine::PlanFor(DanceState st, bool returning, RunPlan* plan)
+{
+    const float bpmS = clock_.SmoothedBpm();
+    const Tuning& t = reg_.tuning;
+    if (st != DanceState::Normal)   // Silence, WarmUp, Peak: a core phrase with the state's tag (style lock or not)
+        return PlanRun(reg_, bc_, coreStyle_, StateTag(st), bpmS, energy_, activity_, history_, &rng_, plan);
+
+    if (stylePending_) { lockedStyle_ = pendingStyle_; stylePending_ = false; }
+
+    // free-run in Normal: only core free-run phrases (8.2); the dance style and its timers stay as they are
+    if (clock_.Mode() == TimingMode::FreeRun)
+        return PlanRun(reg_, bc_, coreStyle_, "free-run", bpmS, energy_, activity_, history_, &rng_, plan);
+
+    int next;
+    if (lockedStyle_ >= 0) next = lockedStyle_;                       // a locked style skips 10.3
+    else if (returning || style_ < 0)                                 // 12: keep it if still valid, else no hysteresis
+        next = (style_ >= 0 && StyleHasUsablePhrase(style_))
+             ? style_ : ChooseStyle(reg_, -1, 0, 0, bpmS, energy_, confidence_, t);
+    else next = ChooseStyle(reg_, style_, countsInStyle_, secondsInStyle_, bpmS, energy_, confidence_, t);
+    if (next != style_) { style_ = next; countsInStyle_ = secondsInStyle_ = 0; }
+    return PlanRun(reg_, bc_, style_, nullptr, bpmS, energy_, activity_, history_, &rng_, plan);
+}
+
+double DanceEngine::GridStartSec(double startBeat) const
+{
+    const double beat = clock_.BeatPosition();
+    const double bpmS = (double)clock_.SmoothedBpm();
+    if (!(bpmS > 0) || !(beat > startBeat)) return nowSec_;
+    const double back = (beat - startBeat) * 60.0 / bpmS;
+    return std::isfinite(back) ? nowSec_ - back : nowSec_;
+}
+
+void DanceEngine::StartRun(const RunPlan& plan, PlanSource src, double startBeat, bool byStateChange)
+{
+    in_ = 1 - in_;   // the playing run becomes the outgoing one
+    runs_[in_].Start(plan, startBeat, GridStartSec(startBeat));
+    history_.Push(plan.phrase);
+    source_ = src;
+    runsStarted_++;
+    byStateChange_ = byStateChange;
+}
+
+int DanceEngine::UpdateRun(int which, float dt, ActiveLayer* layers)
+{
+    const float bpmS = clock_.SmoothedBpm();
+    const float lead = TrackLeadCounts((float)reg_.tuning.smoothingSec, bpmS, runs_[which].CountRate());
+    return runs_[which].Update(clock_.BeatPosition(), nowSec_, dt, bpmS, lead, layers);
+}
+
+void DanceEngine::OutputNeutral(Pose* out) const
+{
+    if (!out) return;
+    const size_t n = bc_.neutral.local.size();
+    if (out->local.size() != n) out->local.resize(n);
+    for (size_t j = 0; j < n; j++) out->local[j] = bc_.neutral.local[j];
+}
+
+void DanceEngine::Update(const MusicSnapshot& m, float dtSec, Pose* out)
+{
+    // 1. 13.1
+    const float dt = SanitizeDt(dtSec);
+    if (!started_ || !registered_) { OutputNeutral(out); return; }
+    if (std::isfinite(m.energy)) energy_ = Clamp01(m.energy);
+    confidence_ = std::isfinite(m.confidence) ? Clamp01(m.confidence) : 0.f;
+    if (m.silent) confidence_ = 0.f;
+
+    // 2. clock and states, same snapshot and dt
+    const double beat0 = clock_.BeatPosition();
+    clock_.Update(m, dt);
+    const StateChange sc = state_.Update(m, dt);
+    nowSec_ += (double)dt;
+    const double beat = clock_.BeatPosition();
+    const float bpmS = clock_.SmoothedBpm();
+    const DanceState st = state_.State();
+    if (st == DanceState::Normal && !sc.changed && clock_.Mode() != TimingMode::FreeRun) {
+        secondsInStyle_ += (double)dt;
+        countsInStyle_ += (beat - beat0) * (double)runs_[in_].CountRate();
+    }
+
+    // 3. a state change interrupts the run at once
+    if (sc.changed) {
+        RunPlan plan;
+        const PlanSource src = PlanFor(st, st == DanceState::Normal, &plan);
+        const double rate = (double)(plan.phrase >= 0 ? SafeRate(plan.countRate) : 1.f);
+        const double startBeat = std::floor(beat * rate) / rate;   // ruling "Grid start after a state change"
+        if (fade_.Active()) fade_.Retarget(visible_, sc.fadeSec > 0.f ? sc.fadeSec : (float)reg_.tuning.stateFadeSec);
+        else fade_.Start(sc.fadeSec);
+        StartRun(plan, src, startBeat, true);
+    }
+
+    // 4. the incoming run; its end plans the next one
+    int nIn = UpdateRun(in_, dt, layersIn_);
+    int nOut = 0;
+    bool outDone = false;
+    if (!sc.changed && runs_[in_].AtEnd(beat, nowSec_)) {
+        const double endBeat = runs_[in_].EndBeat(nowSec_);
+        for (int i = 0; i < nIn; i++) layersOut_[i] = layersIn_[i];   // this frame's outgoing layers
+        nOut = nIn;
+        outDone = true;
+        RunPlan plan;
+        const PlanSource src = PlanFor(st, false, &plan);
+        const float counts = plan.phrase >= 0 ? reg_.phrases[plan.phrase].crossfadeCounts : kSafeCrossfadeCounts;
+        const float sec = CrossfadeSeconds(counts, bpmS, reg_.tuning.fade);   // fixed from now on (13.3)
+        if (fade_.Active()) fade_.Retarget(visible_, sec);
+        else fade_.Start(sec);
+        StartRun(plan, src, endBeat, false);
+        nIn = UpdateRun(in_, dt, layersIn_);
+    }
+
+    // 5. the live outgoing run keeps advancing during its fade
+    if (fade_.Active() && !fade_.FromFrozen() && !outDone) nOut = UpdateRun(1 - in_, dt, layersOut_);
+
+    // 6. compose, blend, post-process once
+    const float factor = clock_.IntensityFactorSmoothed();
+    composer_.ComposeLayers(reg_, layersIn_, nIn, activity_, factor, &rawIn_);
+    const Pose* raw = &rawIn_;
+    if (fade_.Active()) {
+        const Pose* from = &fade_.Frozen();
+        if (!fade_.FromFrozen()) {
+            composer_.ComposeLayers(reg_, layersOut_, nOut, activity_, factor, &rawOut_);
+            from = &rawOut_;
+        }
+        BlendPoses(*from, rawIn_, fade_.Weight(), &blend_);
+        raw = &blend_;
+    }
+    composer_.PostProcess(*raw, dt, &visible_);
+    fade_.Advance(dt);
+
+    if (out) {
+        const size_t n = visible_.local.size();
+        if (out->local.size() != n) out->local.resize(n);
+        for (size_t j = 0; j < n; j++) out->local[j] = visible_.local[j];
+    }
+}
+
+EngineStatus DanceEngine::Status() const
+{
+    EngineStatus s;
+    s.state = state_.State();
+    s.mode = clock_.Mode();
+    s.bpm = clock_.SmoothedBpm();
+    const bool hasStyle = style_ >= 0 && style_ < (int)reg_.styles.size();
+    s.styleId = hasStyle ? reg_.styles[style_].id.c_str() : "";
+    s.styleName = hasStyle ? reg_.styles[style_].name.c_str() : "";
+    const int ph = started_ ? runs_[in_].Phrase() : -1;
+    s.phraseId = (ph >= 0 && ph < (int)reg_.phrases.size()) ? reg_.phrases[ph].id.c_str() : "";
+    s.styleLocked = lockedStyle_ >= 0;
+    s.fading = started_ && fade_.Active();
+    if (rigUnsupported_) s.status = "RIG_UNSUPPORTED";
+    else if (!started_) s.status = "NOT_STARTED";
+    else if (source_ == PlanSource::Neutral) s.status = "NO_ELIGIBLE_CONTENT";
+    else s.status = "OK";
+    s.nonFinite = composer_.NonFiniteCount();
+    return s;
+}
+
+EngineRunInfo DanceEngine::RunInfo() const
+{
+    EngineRunInfo r;
+    const RunPlayer& rp = runs_[in_];
+    r.startBeat = rp.StartBeat();
+    r.countRate = rp.CountRate();
+    r.lengthCounts = rp.LengthCounts();
+    r.runsStarted = runsStarted_;
+    r.byStateChange = byStateChange_;
+    r.source = source_;
+    r.safeMotion = rp.SafeMotion();
+    r.fadeFromFrozen = fade_.Active() && fade_.FromFrozen();
+    r.fadeSeconds = fade_.Seconds();
+    return r;
+}
+
+} // namespace dance
