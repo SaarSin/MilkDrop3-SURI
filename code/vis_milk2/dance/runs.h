@@ -26,7 +26,8 @@ class RunPlayer {
 public:
     RunPlayer();
 
-    // rig, reg and bc must outlive the player (or the next Bind). Clears the current run.
+    // rig, reg and bc must outlive the player (or the next Bind). Clears the current run. Also builds the synthetic
+    // layer StartSafe uses, so a safe-motion run start allocates nothing.
     void Bind(const RigModel& rig, const Registry& reg, const BoundCharacter& bc);
 
     // Starts a run of plan.phrase (count 0 at startBeat). plan.phrase == -1 with plan.safeMotion >= 0 calls StartSafe;
@@ -34,10 +35,15 @@ public:
     // range, unusable for the bound character or whose primary is unusable (the planner never picks one) gives an
     // empty run of its length (no layers, no crash). Accents whose motion is unusable are dropped (13.2). At most
     // kMaxComposeLayers layers are kept. countRate <= 0 or non-finite counts as 1; plays < 1 counts as 1.
+    // nowSec is the time of startBeat: minRunSec (8.4) is measured from it. A run that starts on the grid in the
+    // past (a run end at EndBeat, or a state change at floor(beat * countRate) / countRate) is given the time at
+    // which the clock passed that beat, so its minimum hold counts from its first count, not from the Start call
+    // (DanceEngine does this; see engine.h).
     void Start(const RunPlan& plan, double startBeat, double nowSec);
 
     // 13.2 step 3: the registry motion as a one-layer primary phrase of 8 counts (weight 1, every region the motion
     // touches), plays = 1, countRate = 1. An unusable or out-of-range motion gives an empty 8-count run.
+    // nowSec as Start. Allocates nothing (the synthetic layer is built in Bind).
     void StartSafe(int motion, double startBeat, double nowSec);
 
     // One frame. count = (beatPosition - startBeat) * countRate (8.1); a layer is active while
@@ -102,6 +108,7 @@ private:
     int nSlots_;
     Slot slots_[kMaxComposeLayers];
     ClipPlayer players_[kMaxComposeLayers];
+    Layer safeLayer_;          // StartSafe's synthetic layer (no regions: every region the motion touches), from Bind
 };
 
 // 8.5: the length of a fade into a phrase, in seconds: crossfadeCounts * 60 / bpmS, clamped to f.minSec..f.maxSec.
