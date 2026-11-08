@@ -4,7 +4,7 @@
 
 .DESCRIPTION
   Builds the Release unit tests (and runs them), runs `unit_tests.exe --dance-preview` into
-  build\dance-preview\preview.json and copies docs\dance\preview\index.html and the shipped model (as model.glb)
+  build\dance-preview\preview.json (format 2: every phrase clip plus the engine clips - one per dance style and the 90 s Auto walk) and copies docs\dance\preview\index.html and the shipped model (as model.glb)
   next to it. Serve that folder over http to view it (the page loads model.glb and preview.json by relative
   path); it can also be published as an artifact.
 
