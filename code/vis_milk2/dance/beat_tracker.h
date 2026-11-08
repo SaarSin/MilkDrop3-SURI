@@ -31,7 +31,7 @@ public:
     static const int kPhaseBins = 32;  // period folding resolution (1/32 beat)
 
 private:
-    void Tick();
+    void Tick(float frac);            // frac: sub-tick start of new levels (see Add)
     void UpdateTempo();
     void AcceptTempo(float bpm);
     void UpdatePhase();
@@ -47,6 +47,8 @@ private:
     int   m_head = 0;                 // next write index
     int   m_count = 0;                // valid samples, <= kRingLen
     long  m_tick = 0;                 // absolute grid tick
+    float m_carry = 0.f;              // onset share placed on the next tick (sub-tick placement)
+    float m_frameTicks = 1.f;         // smoothed frame duration in ticks (lag-score smoothing width)
     float m_work[kRingLen] = {};      // linearised, mean-removed copy used by UpdateTempo
 
     // beat phase by period folding (refreshed with the tempo)
