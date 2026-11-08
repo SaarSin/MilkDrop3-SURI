@@ -1,0 +1,222 @@
+// runs.cpp - see runs.h
+
+#include "dance/runs.h"
+#include <cmath>
+
+namespace dance {
+
+namespace {
+
+bool Finite(double x) { return std::isfinite(x); }
+
+}  // namespace
+
+float TrackLeadCounts(float smoothingSec, float bpmS, float countRate)
+{
+    if (!std::isfinite(smoothingSec) || !std::isfinite(bpmS) || !std::isfinite(countRate)) return 0.f;
+    if (smoothingSec <= 0.f || bpmS <= 0.f || countRate <= 0.f) return 0.f;
+    const float lead = smoothingSec * bpmS / 60.f * countRate;
+    return std::isfinite(lead) ? lead : 0.f;
+}
+
+RunPlayer::RunPlayer()
+    : rig_(nullptr), reg_(nullptr), bc_(nullptr), phrase_(-1), safeMotion_(-1), countRate_(1.f), plays_(1),
+      length_(8), endPlays_(1), startBeat_(0), startSec_(0), lastRunCount_(0), minRunSec_(0), nSlots_(0)
+{
+    for (int i = 0; i < kMaxComposeLayers; i++) slots_[i] = Slot{};
+}
+
+void RunPlayer::Bind(const RigModel& rig, const Registry& reg, const BoundCharacter& bc)
+{
+    rig_ = &rig;
+    reg_ = &reg;
+    bc_ = &bc;
+    const double m = reg.tuning.minRunSec;
+    minRunSec_ = (Finite(m) && m > 0) ? m : 0;
+    Clear(0, 0);
+}
+
+void RunPlayer::Clear(double startBeat, double nowSec)
+{
+    phrase_ = -1;
+    safeMotion_ = -1;
+    countRate_ = 1.f;
+    plays_ = 1;
+    length_ = 8;
+    endPlays_ = 1;
+    startBeat_ = Finite(startBeat) ? startBeat : 0;
+    startSec_ = Finite(nowSec) ? nowSec : 0;
+    lastRunCount_ = 0;
+    nSlots_ = 0;
+}
+
+bool RunPlayer::AddLayer(int motion, bool accent, float weight, unsigned regionMask, float start, float end,
+                         bool stretch)
+{
+    if (nSlots_ >= kMaxComposeLayers || !reg_ || !bc_ || !rig_) return false;
+    if (motion < 0 || motion >= (int)reg_->motions.size()) return false;
+    if (motion >= (int)bc_->motionUsable.size() || !bc_->motionUsable[motion]) return false;
+    const Motion& m = reg_->motions[motion];
+    const bool isClip = m.kind == "clip";
+    float duration = 0.f;
+    if (isClip) {
+        const int c = motion < (int)bc_->motionClip.size() ? bc_->motionClip[motion] : -1;
+        if (c < 0 || c >= (int)rig_->clips.size()) return false;
+        duration = rig_->clips[c].duration;
+        if (!(duration > 0.f) || !std::isfinite(duration)) return false;
+    }
+    Slot& s = slots_[nSlots_++];
+    s.motion = motion;
+    s.accent = accent;
+    s.weight = weight;
+    s.regionMask = regionMask;
+    s.start = start;
+    s.end = end;
+    s.stretch = stretch;
+    // ruling "Clip time across repeats": a whole-phrase layer keeps its time across the plays of one run; a
+    // non-looping track motion would then hold its last key for the whole run, so it counts per play instead
+    s.whole = start <= 0.f && end >= (float)length_ && (isClip || m.loop);
+    s.clip = isClip;
+    s.clipDuration = duration;
+    s.wasActive = false;
+    s.needStart = true;
+    s.lastPlay = -1;
+    return true;
+}
+
+void RunPlayer::Start(const RunPlan& plan, double startBeat, double nowSec)
+{
+    if (plan.phrase < 0) {
+        if (plan.safeMotion >= 0) { StartSafe(plan.safeMotion, startBeat, nowSec); return; }
+        Clear(startBeat, nowSec);   // Neutral: an empty 8-count run
+        return;
+    }
+    Clear(startBeat, nowSec);
+    if (!reg_ || !bc_ || plan.phrase >= (int)reg_->phrases.size()) return;
+    const dance::Phrase& p = reg_->phrases[plan.phrase];
+    phrase_ = plan.phrase;
+    countRate_ = (std::isfinite(plan.countRate) && plan.countRate > 0.f) ? plan.countRate : 1.f;
+    plays_ = plan.plays >= 1 ? plan.plays : 1;
+    endPlays_ = plays_;
+    length_ = p.lengthCounts >= 1 ? p.lengthCounts : 8;
+    const bool phraseOk = plan.phrase < (int)bc_->phraseUsable.size() && bc_->phraseUsable[plan.phrase];
+    if (!phraseOk) return;   // the planner never picks an unusable phrase; play nothing rather than crash
+    for (const Layer& l : p.layers) {
+        const int mi = reg_->FindMotion(l.motion);
+        const bool accent = l.role == "accent";
+        const bool usable = mi >= 0 && mi < (int)bc_->motionUsable.size() && bc_->motionUsable[mi];
+        if (!usable) {
+            if (accent) continue;   // 13.2: an unusable accent is dropped and the phrase still plays
+            nSlots_ = 0;            // 13.2: an unusable primary makes the phrase unusable
+            return;
+        }
+        if (nSlots_ >= kMaxComposeLayers) break;
+        if (!AddLayer(mi, accent, l.weight, LayerRegionMask(*reg_, reg_->motions[mi], l), l.start, l.end, l.stretch)) {
+            if (accent) continue;
+            nSlots_ = 0;
+            return;
+        }
+    }
+}
+
+void RunPlayer::StartSafe(int motion, double startBeat, double nowSec)
+{
+    Clear(startBeat, nowSec);
+    if (!reg_ || motion < 0 || motion >= (int)reg_->motions.size()) return;
+    safeMotion_ = motion;
+    Layer l;   // a synthetic layer with no regions: every region the motion touches
+    l.start = 0; l.end = (float)length_; l.weight = 1.f; l.stretch = false;
+    AddLayer(motion, false, 1.f, LayerRegionMask(*reg_, reg_->motions[motion], l), 0.f, (float)length_, false);
+}
+
+double RunPlayer::RunCount(double beatPosition) const
+{
+    if (!Finite(beatPosition)) return lastRunCount_;
+    const double c = (beatPosition - startBeat_) * (double)countRate_;
+    return c > 0 ? c : 0;
+}
+
+double RunPlayer::CountInPhrase(double beatPosition) const
+{
+    const double c = std::fmod(RunCount(beatPosition), (double)length_);
+    return c > 0 ? c : 0;
+}
+
+int RunPlayer::Update(double beatPosition, double nowSec, float dtSec, float bpmS, float leadCounts,
+                      ActiveLayer* layers)
+{
+    const double run = RunCount(beatPosition);
+    lastRunCount_ = run;
+    const double len = (double)length_;
+    // 8.4: a run whose end boundary comes before minRunSec plays one more full phrase (each time)
+    if (Finite(nowSec)) {
+        while (run >= (double)endPlays_ * len && nowSec - startSec_ < minRunSec_ && endPlays_ < (1LL << 40))
+            endPlays_++;
+    }
+    const long long play = (long long)std::floor(run / len);
+    const double cip = run - (double)play * len;
+    const float lead = (std::isfinite(leadCounts) && leadCounts > 0.f) ? leadCounts : 0.f;
+    int k = 0;
+    for (int i = 0; i < nSlots_; i++) {
+        Slot& s = slots_[i];
+        const bool active = s.whole || ((double)s.start <= cip && cip < (double)s.end);
+        if (!active) { s.wasActive = false; continue; }
+        bool restart = false;
+        if (s.whole) restart = s.needStart;                       // once per run
+        else restart = !s.wasActive || play != s.lastPlay;        // each activation, each play
+        s.wasActive = true;
+        if (s.clip) {
+            const Motion& m = reg_->motions[s.motion];
+            if (restart) players_[i].Start();                     // t = 0 on the layer's first frame (9.2)
+            else players_[i].Advance(dtSec, bpmS, m.clipBpm, m.rateMin, m.rateMax, s.clipDuration);
+        }
+        if (restart) { s.needStart = false; s.lastPlay = play; }
+        double count = s.whole ? run : cip - (double)s.start;
+        if (!s.clip) count += (double)lead;
+        if (layers) {
+            ActiveLayer& a = layers[k];
+            a.motion = s.motion;
+            a.accent = s.accent;
+            a.weight = s.weight;
+            a.regionMask = s.regionMask;
+            a.count = count;
+            a.clip = s.clip ? &players_[i] : nullptr;
+            a.span = s.end - s.start;
+            a.stretch = s.stretch;
+        }
+        k++;
+    }
+    return k;
+}
+
+double RunPlayer::EndCounts(double nowSec) const
+{
+    long long e = endPlays_;
+    if (Finite(nowSec) && lastRunCount_ >= (double)e * (double)length_ && nowSec - startSec_ < minRunSec_) e++;
+    return (double)e * (double)length_;
+}
+
+bool RunPlayer::AtEnd(double beatPosition, double nowSec) const
+{
+    if (!Finite(nowSec)) return false;
+    return RunCount(beatPosition) >= (double)endPlays_ * (double)length_ && nowSec - startSec_ >= minRunSec_;
+}
+
+double RunPlayer::EndBeat(double nowSec) const
+{
+    return startBeat_ + EndCounts(nowSec) / (double)countRate_;
+}
+
+size_t RunPlayer::CapacitySignature() const
+{
+    size_t h = (size_t)2166136261u;
+    auto mix = [&h](size_t v) { h ^= v; h *= (size_t)16777619u; };
+    mix((size_t)(const void*)slots_);
+    mix((size_t)(const void*)players_);
+    mix(sizeof(slots_));
+    mix(sizeof(players_));
+    mix((size_t)kMaxComposeLayers);
+    return h;
+}
+
+} // namespace dance

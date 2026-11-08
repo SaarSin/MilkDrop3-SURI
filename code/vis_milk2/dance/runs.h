@@ -1,0 +1,105 @@
+// runs.h
+//
+// Phase 17 M4 Task 3: the run player (spec 8.1, 8.3, 8.4, 9.2, 13.2). One phrase played `plays` times in a row (a
+// run), held for at least tuning.minRunSec, with the layer spans, one ClipPlayer per layer and the track lead that
+// compensates the smoothing lag (planning ruling "Smoothing lag").
+// Per-frame code: Start, StartSafe and Update allocate nothing and throw nothing (every buffer is a fixed array).
+#pragma once
+
+#include "dance/bind.h"
+#include "dance/compose.h"
+#include "dance/content.h"
+#include "dance/motion.h"
+#include "dance/planner.h"
+#include "dance/rig.h"
+#include <stddef.h>
+
+namespace dance {
+
+// The lead, in counts, at which track motions are evaluated: smoothingSec * bpmS / 60 * countRate (planning ruling).
+// Non-finite or negative inputs give 0.
+float TrackLeadCounts(float smoothingSec, float bpmS, float countRate);
+
+class RunPlayer {
+public:
+    RunPlayer();
+
+    // rig, reg and bc must outlive the player (or the next Bind). Clears the current run.
+    void Bind(const RigModel& rig, const Registry& reg, const BoundCharacter& bc);
+
+    // Starts a run of plan.phrase (count 0 at startBeat). plan.phrase == -1 with plan.safeMotion >= 0 calls StartSafe;
+    // plan.phrase == -1 without a safe motion (Neutral) is an empty 8-count run of one play. A phrase that is out of
+    // range, unusable for the bound character or whose primary is unusable (the planner never picks one) gives an
+    // empty run of its length (no layers, no crash). Accents whose motion is unusable are dropped (13.2). At most
+    // kMaxComposeLayers layers are kept. countRate <= 0 or non-finite counts as 1; plays < 1 counts as 1.
+    void Start(const RunPlan& plan, double startBeat, double nowSec);
+
+    // 13.2 step 3: the registry motion as a one-layer primary phrase of 8 counts (weight 1, every region the motion
+    // touches), plays = 1, countRate = 1. An unusable or out-of-range motion gives an empty 8-count run.
+    void StartSafe(int motion, double startBeat, double nowSec);
+
+    // One frame. count = (beatPosition - startBeat) * countRate (8.1); a layer is active while
+    // start <= countInPhrase < end. Its count is countInPhrase - start, except that a whole-phrase layer
+    // (start 0, end lengthCounts) of a looping motion counts from the run start (planning ruling "Clip time across
+    // repeats"). Track layers receive count + leadCounts. Clip players restart (t = 0, not advanced on that frame)
+    // when a partial layer becomes active or starts a new play, and once per run for whole-phrase layers; otherwise
+    // they advance by dtSec at the rate of 9.2. Fills `layers` (room for kMaxComposeLayers) with the active ones and
+    // returns their count. Also extends the run by whole phrases while its end boundary is reached before minRunSec
+    // (8.4), so call it every frame before AtEnd.
+    int Update(double beatPosition, double nowSec, float dtSec, float bpmS, float leadCounts, ActiveLayer* layers);
+
+    // True once the run's end boundary (plays phrases, plus the phrases added by the minimum hold) is reached and
+    // nowSec - start >= tuning.minRunSec.
+    bool AtEnd(double beatPosition, double nowSec) const;
+    // The beat of the boundary at which the run is planned to end, given the extensions made by Update and, when the
+    // current end boundary has already been passed before minRunSec at nowSec, one phrase more.
+    double EndBeat(double nowSec) const;
+
+    int Phrase() const { return phrase_; }        // registry phrase index; -1 for the safe motion and Neutral
+    int SafeMotion() const { return safeMotion_; } // registry motion index of a safe-motion run, else -1
+    float CountRate() const { return countRate_; }
+    double StartBeat() const { return startBeat_; }
+    int Plays() const { return plays_; }           // as planned (before the minimum hold)
+    int LengthCounts() const { return length_; }
+    int LayerCount() const { return nSlots_; }     // usable layers of this run
+    double CountInPhrase(double beatPosition) const;   // fmod((beat - startBeat) * countRate, lengthCounts), >= 0
+    double RunCount(double beatPosition) const;        // (beat - startBeat) * countRate, >= 0
+
+    size_t CapacitySignature() const;              // test only: hash of the internal buffers' addresses and sizes
+
+private:
+    struct Slot {
+        int motion;
+        bool accent;
+        float weight;
+        unsigned regionMask;
+        float start, end;
+        bool stretch;
+        bool whole;            // covers the whole phrase and counts from the run start
+        bool clip;             // a clip motion (has a player)
+        float clipDuration;
+        bool wasActive;
+        bool needStart;        // restart the player on the next active frame
+        long long lastPlay;    // play index of the last (re)start, -1 = none
+    };
+
+    void Clear(double startBeat, double nowSec);
+    bool AddLayer(int motion, bool accent, float weight, unsigned regionMask, float start, float end, bool stretch);
+    double EndCounts(double nowSec) const;
+
+    const RigModel* rig_;
+    const Registry* reg_;
+    const BoundCharacter* bc_;
+    int phrase_, safeMotion_;
+    float countRate_;
+    int plays_, length_;
+    long long endPlays_;       // plays including the minimum-hold extensions
+    double startBeat_, startSec_;
+    double lastRunCount_;      // the run count of the last Update
+    double minRunSec_;
+    int nSlots_;
+    Slot slots_[kMaxComposeLayers];
+    ClipPlayer players_[kMaxComposeLayers];
+};
+
+} // namespace dance
