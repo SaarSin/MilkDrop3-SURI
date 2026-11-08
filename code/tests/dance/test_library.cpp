@@ -5,6 +5,8 @@
 //   * AllUsableOnShippedModel: every motion and phrase is usable on skeleton-30k-slim.glb.
 //   * SpecV1: each track motion, 8 counts at 120 BPM through the PoseComposer (shipped tuning), keeps each foot
 //     within 0.08 h of neutral horizontally, and a low foot (y within 0.01 h of its minimum) slides at most 0.15 h/s.
+//     Project ruling (M3a final review I3, beyond V1's wording): after a one-cycle settle, neither foot lifts above
+//     nor sinks below its neutral height by more than 0.01 h, at full intensity and at intensity 0.6 (activity 0).
 //   * Calm: no track motion turns any joint faster than 360 deg/s at 130 BPM, measured on the motion itself
 //     (EvaluateTracks deltas at full weight and intensity, before the speed limit and the smoothing).
 //   * SpecL1Adjacent: adjacent accents and adjacent same-region primaries are valid layer layouts.
@@ -178,47 +180,53 @@ TEST(TestLibrary_SpecV1)
     const double bpm = 120, fps = 60, dt = 1.0 / fps;
     const int frames = (int)std::lround(8 * 60.0 / bpm * fps);   // 8 counts
     int checked = 0;
+    const float acts[2] = { 1.f, 0.f };   // intensity max (1.0) and min (0.6 for every shipped track motion)
     for (int mi = 0; mi < (int)reg.motions.size(); mi++) {
         const Motion& m = reg.motions[mi];
         if (m.kind != "tracks") continue;
         checked++;
-        PoseComposer pc;
-        pc.Bind(rig, bc, reg.tuning);
-        pc.ResetFilter();
-        ActiveLayer L;
-        L.motion = mi; L.accent = false; L.weight = 1.f; L.regionMask = MaskOf(m); L.clip = nullptr;
-        L.span = 8.f; L.stretch = false;
-        std::vector<Vec3> pos[2];
-        Pose out;
-        for (int f = 0; f <= frames; f++) {
-            L.count = bpm / 60.0 * (f * dt);
-            pc.Compose(reg, &L, 1, 1.f, 1.f, (float)dt, &out);
-            ComputeGlobals(rig, bc.order, out, &g);
-            for (int s = 0; s < 2; s++) pos[s].push_back(Vec3{ g[feet[s]].m[12], g[feet[s]].m[13], g[feet[s]].m[14] });
-        }
-        FootStats st;
-        for (int s = 0; s < 2; s++) {
-            const float nx = gN[feet[s]].m[12], nz = gN[feet[s]].m[14];
-            float ymin = pos[s][0].y;
-            for (const Vec3& p : pos[s]) {
-                ymin = std::fmin(ymin, p.y);
-                st.maxSink = std::fmax(st.maxSink, (gN[feet[s]].m[13] - p.y) / H);   // reported only
-                st.maxLift = std::fmax(st.maxLift, (p.y - gN[feet[s]].m[13]) / H);
+        const int settle = (int)std::lround(m.durationCounts * 60.0 / bpm * fps);   // one motion cycle
+        for (float act : acts) {
+            PoseComposer pc;
+            pc.Bind(rig, bc, reg.tuning);
+            pc.ResetFilter();
+            ActiveLayer L;
+            L.motion = mi; L.accent = false; L.weight = 1.f; L.regionMask = MaskOf(m); L.clip = nullptr;
+            L.span = 8.f; L.stretch = false;
+            std::vector<Vec3> pos[2];
+            Pose out;
+            for (int f = 0; f <= frames + settle; f++) {
+                L.count = bpm / 60.0 * (f * dt);
+                pc.Compose(reg, &L, 1, act, 1.f, (float)dt, &out);
+                ComputeGlobals(rig, bc.order, out, &g);
+                for (int s = 0; s < 2; s++) pos[s].push_back(Vec3{ g[feet[s]].m[12], g[feet[s]].m[13], g[feet[s]].m[14] });
             }
-            for (size_t f = 0; f < pos[s].size(); f++) {
-                const Vec3& p = pos[s][f];
-                const float dist = std::hypot(p.x - nx, p.z - nz) / H;
-                st.maxDist = std::fmax(st.maxDist, dist);
-                if (f > 0 && p.y <= ymin + 0.01f * H) {
-                    const Vec3& q = pos[s][f - 1];
-                    const float sp = (float)(std::hypot(p.x - q.x, p.z - q.z) / H / dt);
-                    st.maxLowSpeed = std::fmax(st.maxLowSpeed, sp);
+            FootStats st;
+            for (int s = 0; s < 2; s++) {
+                const float nx = gN[feet[s]].m[12], nz = gN[feet[s]].m[14], ny = gN[feet[s]].m[13];
+                float ymin = pos[s][0].y;
+                for (size_t f = 0; f <= (size_t)frames; f++) ymin = std::fmin(ymin, pos[s][f].y);
+                for (size_t f = 0; f < pos[s].size(); f++) {
+                    const Vec3& p = pos[s][f];
+                    if ((int)f >= settle) {   // lift and sink: after the settle cycle (what is seen)
+                        st.maxSink = std::fmax(st.maxSink, (ny - p.y) / H);
+                        st.maxLift = std::fmax(st.maxLift, (p.y - ny) / H);
+                    }
+                    if (f > (size_t)frames) continue;   // V1: the first 8 counts, unfiltered start included
+                    const float dist = std::hypot(p.x - nx, p.z - nz) / H;
+                    st.maxDist = std::fmax(st.maxDist, dist);
+                    if (f > 0 && p.y <= ymin + 0.01f * H) {
+                        const Vec3& q = pos[s][f - 1];
+                        const float sp = (float)(std::hypot(p.x - q.x, p.z - q.z) / H / dt);
+                        st.maxLowSpeed = std::fmax(st.maxLowSpeed, sp);
+                    }
                 }
             }
+            printf("  V1 %-20s i %s  dist %.4f h  low-foot speed %.4f h/s  lift %.4f h  sink %.4f h\n", m.id.c_str(),
+                   act > 0.5f ? "1.0" : "min", st.maxDist, st.maxLowSpeed, st.maxLift, st.maxSink);
+            if (st.maxDist > 0.08f || st.maxLowSpeed > 0.15f) { printf("  V1 FAIL %s\n", m.id.c_str()); CHECK(false); }
+            if (st.maxLift > 0.01f || st.maxSink > 0.01f) { printf("  V1 FEET FAIL %s\n", m.id.c_str()); CHECK(false); }
         }
-        printf("  V1 %-20s dist %.4f h  low-foot speed %.4f h/s  (reported: sink %.4f h, lift %.4f h)\n", m.id.c_str(),
-               st.maxDist, st.maxLowSpeed, st.maxSink, st.maxLift);
-        if (st.maxDist > 0.08f || st.maxLowSpeed > 0.15f) { printf("  V1 FAIL %s\n", m.id.c_str()); CHECK(false); }
     }
     CHECK(checked >= 8);
 }
