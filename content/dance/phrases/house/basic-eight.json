@@ -8,6 +8,6 @@
   "crossfadeCounts": 2,
   "layers": [
     {"motion": "house.jacking", "role": "primary"},
-    {"motion": "core.head-nod", "role": "accent", "weight": 0.25, "start": 4, "end": 8}
+    {"motion": "core.head-nod", "role": "accent", "weight": 0.5, "start": 4, "end": 8}
   ]
 }
