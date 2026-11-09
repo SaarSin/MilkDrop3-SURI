@@ -33,6 +33,9 @@ void RunPlayer::Bind(const RigModel& rig, const Registry& reg, const BoundCharac
     bc_ = &bc;
     const double m = reg.tuning.minRunSec;
     minRunSec_ = (Finite(m) && m > 0) ? m : 0;
+    safeLayer_ = Layer();
+    safeLayer_.role = "primary";
+    safeLayer_.start = 0; safeLayer_.end = 8; safeLayer_.weight = 1.f; safeLayer_.stretch = false;
     Clear(0, 0);
 }
 
@@ -124,9 +127,15 @@ void RunPlayer::StartSafe(int motion, double startBeat, double nowSec)
     Clear(startBeat, nowSec);
     if (!reg_ || motion < 0 || motion >= (int)reg_->motions.size()) return;
     safeMotion_ = motion;
-    Layer l;   // a synthetic layer with no regions: every region the motion touches
-    l.start = 0; l.end = (float)length_; l.weight = 1.f; l.stretch = false;
-    AddLayer(motion, false, 1.f, LayerRegionMask(*reg_, reg_->motions[motion], l), 0.f, (float)length_, false);
+    // safeLayer_ (built in Bind) has no regions: the mask is every region the motion touches; no Layer is made here
+    AddLayer(motion, false, 1.f, LayerRegionMask(*reg_, reg_->motions[motion], safeLayer_), 0.f, (float)length_, false);
+}
+
+void RunPlayer::Extend(int plays, double boundarySec)
+{
+    const long long add = plays >= 1 ? plays : 1;
+    if (endPlays_ < (1LL << 40)) endPlays_ += add;
+    if (Finite(boundarySec)) startSec_ = boundarySec;
 }
 
 double RunPlayer::RunCount(double beatPosition) const

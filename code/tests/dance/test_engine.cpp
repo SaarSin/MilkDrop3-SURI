@@ -1,0 +1,764 @@
+// test_engine.cpp
+//
+// Phase 17 M4 Task 6: DanceEngine (dance/engine.*; spec 3, 8.5, 10.1, 12, 13.1, 13.2; tests T1, T2, S5, PL2, E1, E2 and
+// Review Focus 2 and 5), on the shipped library and model. Snapshots are synthesised in memory (T1 goes through the
+// BeatTracker with a click train).
+//
+// Also the test process's heap allocation counter (alloc_count.h): the replacement operator new/delete below count
+// only while g_testCountNew is true.
+
+#include "../mini_test.h"
+#include "alloc_count.h"
+#include "dance/beat_tracker.h"
+#include "dance/engine.h"
+#include "figure/figure_model.h"
+
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <filesystem>
+#include <new>
+#include <string>
+#include <type_traits>
+#include <vector>
+
+// Coverage: only operator new(size_t) and the plain and sized deletes are replaced. On MSVC the array and nothrow
+// forms forward to operator new(size_t), so they are counted too; the aligned forms (operator new(size_t,
+// std::align_val_t), used for over-aligned types) and direct malloc/calloc calls are NOT counted, so do not rely on
+// this hook for those.
+bool g_testCountNew = false;
+long g_testNewCount = 0;
+void* operator new(size_t n)
+{
+    if (g_testCountNew) ++g_testNewCount;
+    if (void* p = std::malloc(n ? n : 1)) return p;
+    throw std::bad_alloc();
+}
+void operator delete(void* p) noexcept { std::free(p); }
+void operator delete(void* p, size_t) noexcept { std::free(p); }
+
+using namespace dance;
+namespace fs = std::filesystem;
+
+// review I1: the engine's run players and composer point into the engine itself
+static_assert(!std::is_copy_constructible<DanceEngine>::value, "DanceEngine must not be copyable");
+static_assert(!std::is_copy_assignable<DanceEngine>::value, "DanceEngine must not be copy-assignable");
+static_assert(!std::is_move_constructible<DanceEngine>::value, "DanceEngine must not be movable");
+
+namespace {
+
+fs::path Repo() { return fs::path(__FILE__).parent_path().parent_path().parent_path().parent_path(); }
+std::wstring ContentRoot() { return (Repo() / "content" / "dance").wstring(); }
+
+const double kMaxSpeedDegPerSec = 720;   // content/dance/tuning.json maxJointSpeedDegPerSec
+
+// the shipped model, loaded once (outside every measured loop); it outlives every engine of the tests
+const RigModel& HumanRig()
+{
+    static RigModel rig;
+    static bool loaded = false;
+    if (!loaded) {
+        loaded = true;
+        fs::path p = Repo() / "content" / "models" / "skeleton" / "skeleton-30k-slim.glb";
+        FigureModel m; std::string err;
+        if (!LoadFigureFile(p.wstring(), &m, &err)) printf("  model: %s\n", err.c_str());
+        else MakeRigModel(m, &rig);
+    }
+    return rig;
+}
+
+RigJoint MakeJoint(const char* name, int parent, Vec3 t)
+{
+    RigJoint j;
+    j.name = name; j.parent = parent; j.restT = t; j.restR = QuatIdentity(); j.restS = { 1, 1, 1 };
+    return j;
+}
+
+// the dog of test R3 (matched by content/dance/characters/dog-head.json through the file name "dog.glb")
+const RigModel& DogRig()
+{
+    static RigModel rig;
+    if (rig.joints.empty()) {
+        rig.rootAncestors = Mat4Identity();
+        rig.height = 1.0f;
+        rig.joints.push_back(MakeJoint("root", -1, { 0, 0, 0 }));
+        rig.joints.push_back(MakeJoint("dog_neck_01", 0, { 0, 1, 0 }));
+        rig.joints.push_back(MakeJoint("dog_head", 1, { 0, 0.2f, 0 }));
+    }
+    return rig;
+}
+
+bool Setup(DanceEngine* e, const RigModel& rig, const char* file, const Character* sidecar = nullptr)
+{
+    Diagnostics d;
+    if (!e->LoadContent(ContentRoot(), &d)) { printf("  content: %s", d.ToText().c_str()); return false; }
+    if (rig.joints.empty()) return false;
+    const CompatibilityReport rep = e->RegisterCharacter(rig, sidecar, file);
+    if (rep.status != "OK") { printf("  register: %s\n", rep.status.c_str()); return false; }
+    return true;
+}
+
+SessionConfig Session(uint64_t seed, const char* style = "")
+{
+    SessionConfig s;
+    s.styleId = style; s.seed = seed; s.activity = 0.65f;
+    return s;
+}
+
+// synthetic snapshots with a continuous beat phase (the true beat counter keeps accumulating across tempo changes)
+struct Music {
+    double beats = 0.3;
+    MusicSnapshot Step(float dt, float bpm, float conf, float energy, bool silent = false, bool drop = false)
+    {
+        beats += (double)bpm / 60.0 * (double)dt;
+        MusicSnapshot s;
+        s.bpm = silent ? 0.f : bpm;
+        s.confidence = silent ? 0.f : conf;
+        s.beatPhase = (float)(beats - std::floor(beats));
+        s.energy = silent ? 0.f : energy;
+        s.silent = silent;
+        s.drop = drop;
+        return s;
+    }
+};
+
+bool PoseFinite(const Pose& p)
+{
+    for (const JointPose& j : p.local) {
+        const float v[10] = { j.t.x, j.t.y, j.t.z, j.r.x, j.r.y, j.r.z, j.r.w, j.s.x, j.s.y, j.s.z };
+        for (float x : v) if (!std::isfinite(x)) return false;
+    }
+    return true;
+}
+
+bool SamePose(const Pose& a, const Pose& b, float tol)
+{
+    if (a.local.size() != b.local.size()) return false;
+    for (size_t k = 0; k < a.local.size(); k++) {
+        const JointPose& x = a.local[k];
+        const JointPose& y = b.local[k];
+        const float d[10] = { x.t.x - y.t.x, x.t.y - y.t.y, x.t.z - y.t.z, x.r.x - y.r.x, x.r.y - y.r.y, x.r.z - y.r.z,
+                              x.r.w - y.r.w, x.s.x - y.s.x, x.s.y - y.s.y, x.s.z - y.s.z };
+        for (float v : d) if (!(std::fabs(v) <= tol)) return false;
+    }
+    return true;
+}
+
+// the largest per-frame joint rotation step, as a fraction of the speed limit (1 = exactly 720 deg/s)
+struct SpeedCheck {
+    Pose prev;
+    bool has = false;
+    double worst = 0;
+    int worstJoint = -1;
+    double worstAt = 0;
+    void Add(const Pose& p, float dt, double t)
+    {
+        if (has && dt > 0.f && prev.local.size() == p.local.size()) {
+            for (size_t j = 0; j < p.local.size(); j++) {
+                const double r = AngleBetweenDeg(prev.local[j].r, p.local[j].r) / (kMaxSpeedDegPerSec * dt);
+                if (r > worst) { worst = r; worstJoint = (int)j; worstAt = t; }
+            }
+        }
+        if (prev.local.size() != p.local.size()) prev.local.resize(p.local.size());
+        for (size_t j = 0; j < p.local.size(); j++) prev.local[j] = p.local[j];
+        has = true;
+    }
+};
+
+// run-end boundaries stay whole phrases in counts (8.1, 13.3): the next run starts at prevStart + k * length / rate
+struct BoundaryCheck {
+    long long lastRuns = 0;
+    EngineRunInfo prev{};
+    bool hasPrev = false;
+    int checked = 0;
+    double worst = 0;       // the largest distance, in counts, from a whole phrase multiple
+    bool badK = false;
+    void Add(const EngineRunInfo& r)
+    {
+        if (r.runsStarted == lastRuns) return;
+        lastRuns = r.runsStarted;
+        if (hasPrev && !r.byStateChange) {
+            const double counts = (r.startBeat - prev.startBeat) * (double)prev.countRate;
+            const double k = std::floor(counts / prev.lengthCounts + 0.5);
+            const double d = std::fabs(counts - k * prev.lengthCounts);
+            if (d > worst) worst = d;
+            if (k < 1) badK = true;
+            checked++;
+        }
+        prev = r;
+        hasPrev = true;
+    }
+};
+
+uint64_t Fnv1a64(const Pose& p)
+{
+    uint64_t h = 14695981039346656037ull;
+    for (const JointPose& j : p.local) {
+        const float v[10] = { j.t.x, j.t.y, j.t.z, j.r.x, j.r.y, j.r.z, j.r.w, j.s.x, j.s.y, j.s.z };
+        unsigned char b[sizeof(v)];
+        std::memcpy(b, v, sizeof(v));
+        for (unsigned char c : b) { h ^= c; h *= 1099511628211ull; }
+    }
+    return h;
+}
+
+bool StartsWith(const char* s, const char* prefix) { return std::strncmp(s, prefix, std::strlen(prefix)) == 0; }
+
+// PL2's scripted 120 s at 60 fps (fixed here; changing it changes the golden): 20 s at 124 BPM with energy 0.6, then
+// 90 BPM, 3 s of silence at 50 s, a drop at 70 s (half a second), then confidence 0.3 for 6 s from 80 s.
+MusicSnapshot GoldenSnap(Music* mu, int frame, float dt)
+{
+    const double t = frame / 60.0;   // the end of this frame
+    const bool silent = t > 50.0 && t <= 53.0;
+    const float bpm = t <= 20.0 ? 124.f : 90.f;
+    const float conf = (t > 80.0 && t <= 86.0) ? 0.3f : 0.9f;
+    const bool drop = t > 70.0 && t <= 70.5;
+    return mu->Step(dt, bpm, conf, 0.6f, silent, drop);
+}
+
+fs::path GoldenPath() { return Repo() / "code" / "tests" / "dance" / "fixtures" / "snapshots" / "engine-120s.txt"; }
+
+// one line per second: "<second> <state> <phrase id, - when none> <fnv1a-64 of the output pose, hex>"
+bool GoldenLines(uint64_t seed, std::vector<std::string>* lines, std::vector<std::string>* phrases)
+{
+    DanceEngine e;
+    if (!Setup(&e, HumanRig(), "skeleton-30k-slim.glb")) return false;
+    e.Start(Session(seed));
+    Music mu;
+    Pose out;
+    const float dt = 1.0f / 60.0f;
+    for (int f = 1; f <= 120 * 60; f++) {
+        e.Update(GoldenSnap(&mu, f, dt), dt, &out);
+        if (f % 60 == 0) {
+            const EngineStatus s = e.Status();
+            char buf[160];
+            snprintf(buf, sizeof(buf), "%d %s %s %016llx", f / 60, DanceStateName(s.state),
+                     s.phraseId[0] ? s.phraseId : "-", (unsigned long long)Fnv1a64(out));
+            lines->push_back(buf);
+            if (phrases) phrases->push_back(s.phraseId);
+        }
+    }
+    return true;
+}
+
+}  // namespace
+
+// `unit_tests.exe --write-golden`: rewrites engine-120s.txt (seed 42) with LF endings. Only for an intended change of
+// output; say so in the commit message.
+int WriteEngineGolden()
+{
+    std::vector<std::string> lines;
+    if (!GoldenLines(42, &lines, nullptr)) { printf("write-golden: setup failed\n"); return 1; }
+    const fs::path p = GoldenPath();
+    std::error_code ec;
+    fs::create_directories(p.parent_path(), ec);
+    FILE* f = _wfopen(p.wstring().c_str(), L"wb");
+    if (!f) { printf("write-golden: cannot write %s\n", p.string().c_str()); return 1; }
+    for (const std::string& l : lines) { fputs(l.c_str(), f); fputc('\n', f); }
+    fclose(f);
+    printf("write-golden: %d lines -> %s\n", (int)lines.size(), p.string().c_str());
+    return 0;
+}
+
+// T1 (8.1): a steady 120 BPM click train through the BeatTracker, one Snapshot per frame, 60 s at 60 fps: after 5 s
+// every run boundary (a run's count 0) falls within 20 ms of a true beat.
+TEST(TestEngine_T1_BoundariesOnBeat)
+{
+    DanceEngine e;
+    CHECK(Setup(&e, HumanRig(), "skeleton-30k-slim.glb"));
+    e.Start(Session(7));
+    BeatTracker bt;
+    Pose out;
+    const double fps = 60, bpm = 120, period = 60.0 / bpm;
+    const float dt = (float)(1.0 / fps);
+    std::vector<double> times, beats;
+    times.push_back(0); beats.push_back(e.BeatPosition());
+    long lastBeat = -1;
+    long long runs = e.RunInfo().runsStarted;
+    double worst = 0;
+    int scored = 0;
+    const int frames = (int)(60 * fps);
+    for (int f = 0; f < frames; f++) {
+        const double t0 = f / fps;                        // the click frame starts on the beat
+        const long b = (long)std::floor(t0 / period + 1e-9);
+        if (b != lastBeat) bt.Add(1.0f, 0.6f, 0.4f, dt); else bt.Add(0.1f, 0.1f, 0.05f, dt);
+        lastBeat = b;
+        e.Update(bt.Snapshot(0.f), dt, &out);
+        times.push_back((f + 1) / fps);
+        beats.push_back(e.BeatPosition());
+        const EngineRunInfo r = e.RunInfo();
+        if (r.runsStarted == runs) continue;
+        runs = r.runsStarted;
+        // when the clock passed the run's count 0 (it may lie in the past: EndBeat, or the grid floor)
+        double tc = -1;
+        for (size_t i = beats.size() - 1; i > 0; i--) {
+            if (beats[i - 1] <= r.startBeat && r.startBeat <= beats[i]) {
+                const double span = beats[i] - beats[i - 1];
+                tc = times[i - 1] + (span > 0 ? (r.startBeat - beats[i - 1]) / span : 0) * (times[i] - times[i - 1]);
+                break;
+            }
+        }
+        if (tc < 5.0) continue;
+        const double err = std::fabs(tc - std::floor(tc / period + 0.5) * period);
+        printf("  run %lld at beat %.3f (%s): %.3f s, %.2f ms from a beat\n", runs, r.startBeat,
+               r.byStateChange ? "state" : "run end", tc, err * 1000);
+        if (err > worst) worst = err;
+        scored++;
+    }
+    printf("  T1 worst boundary error %.2f ms over %d boundaries\n", worst * 1000, scored);
+    CHECK(scored >= 3);
+    CHECK(worst <= 0.020);
+}
+
+// T2 (8.1, 13.3): a tempo step 100 -> 128 BPM at 30 s. beatPosition stays monotonic, every run-end boundary is a whole
+// number of phrases after its run's start, and no output joint turns faster than the speed limit (+1 %).
+TEST(TestEngine_T2_TempoStep)
+{
+    DanceEngine e;
+    CHECK(Setup(&e, HumanRig(), "skeleton-30k-slim.glb"));
+    e.Start(Session(11));
+    Music mu;
+    Pose out;
+    SpeedCheck sp;
+    BoundaryCheck bc;
+    const float dt = 1.0f / 60.0f;
+    bool monotonic = true;
+    double last = e.BeatPosition();
+    for (int f = 1; f <= 90 * 60; f++) {
+        const double t = f / 60.0;
+        e.Update(mu.Step(dt, t <= 30.0 ? 100.f : 128.f, 0.9f, 0.6f), dt, &out);
+        const double b = e.BeatPosition();
+        if (b < last) monotonic = false;
+        last = b;
+        sp.Add(out, dt, t);
+        bc.Add(e.RunInfo());
+    }
+    printf("  T2: %d run-end boundaries, worst %.3g counts off a phrase multiple; worst joint step %.4f of the limit "
+           "(joint %d at %.2f s)\n", bc.checked, bc.worst, sp.worst, sp.worstJoint, sp.worstAt);
+    CHECK(monotonic);
+    CHECK(bc.checked >= 4);
+    CHECK(!bc.badK);
+    CHECK(bc.worst <= 1e-9);
+    CHECK(sp.worst <= 1.01);
+}
+
+// S5 (12): House locked at 90 BPM (Auto would pick Hip-Hop). Silence still applies; when the music returns the
+// engine goes through WarmUp and back to Normal with House.
+TEST(TestEngine_S5_LockKeepsSilence)
+{
+    DanceEngine e;
+    CHECK(Setup(&e, HumanRig(), "skeleton-30k-slim.glb"));
+    e.Start(Session(5, "house.style"));
+    CHECK(e.Status().styleLocked);
+    Music mu;
+    Pose out;
+    const float dt = 1.0f / 60.0f;
+    bool normalHouseBefore = false, silence = false, idle = false, warmAfter = false, normalHouseAfter = false;
+    bool otherStyle = false;
+    for (int f = 1; f <= 45 * 60; f++) {
+        const double t = f / 60.0;
+        const bool silent = t > 20.0 && t <= 23.0;
+        e.Update(mu.Step(dt, 90.f, 0.9f, 0.6f, silent), dt, &out);
+        const EngineStatus s = e.Status();
+        if (std::strcmp(s.styleId, "house.style") != 0) otherStyle = true;
+        if (t <= 20.0 && s.state == DanceState::Normal && StartsWith(s.phraseId, "house.")) normalHouseBefore = true;
+        if (silent && s.state == DanceState::Silence) { silence = true; if (!std::strcmp(s.phraseId, "core.idle")) idle = true; }
+        if (t > 23.0 && s.state == DanceState::WarmUp) warmAfter = true;
+        if (t > 23.0 && warmAfter && s.state == DanceState::Normal && StartsWith(s.phraseId, "house.") && s.styleLocked)
+            normalHouseAfter = true;
+    }
+    CHECK(normalHouseBefore);
+    CHECK(silence);
+    CHECK(idle);
+    CHECK(warmAfter);
+    CHECK(normalHouseAfter);
+    CHECK(!otherStyle);
+}
+
+// 12: Silence plays core.idle, WarmUp core.warmup, a drop in Normal core.peak, and free-run in Normal core.free-run.
+TEST(TestEngine_StatesPlayTaggedPhrases)
+{
+    DanceEngine e;
+    CHECK(Setup(&e, HumanRig(), "skeleton-30k-slim.glb"));
+    e.Start(Session(3));
+    Music mu;
+    Pose out;
+    const float dt = 1.0f / 60.0f;
+    bool idle = false, warm = false, peak = false, free = false, freeOutsideFreeRun = false;
+    for (int f = 1; f <= 70 * 60; f++) {
+        const double t = f / 60.0;
+        const bool silent = t <= 2.0;
+        const bool drop = t > 20.0 && t <= 20.5;
+        const float conf = t > 35.0 ? 0.3f : 0.9f;
+        e.Update(mu.Step(dt, 124.f, conf, 0.6f, silent, drop), dt, &out);
+        const EngineStatus s = e.Status();
+        if (s.state == DanceState::Silence && !std::strcmp(s.phraseId, "core.idle")) idle = true;
+        if (s.state == DanceState::WarmUp && !std::strcmp(s.phraseId, "core.warmup")) warm = true;
+        if (s.state == DanceState::Peak && !std::strcmp(s.phraseId, "core.peak")) peak = true;
+        if (s.state == DanceState::Normal && s.mode == TimingMode::FreeRun && !std::strcmp(s.phraseId, "core.free-run"))
+            free = true;
+        if (t < 35.0 && !std::strcmp(s.phraseId, "core.free-run")) freeOutsideFreeRun = true;
+    }
+    CHECK(idle);
+    CHECK(warm);
+    CHECK(peak);
+    CHECK(free);
+    CHECK(!freeOutsideFreeRun);
+}
+
+// PL2 (10.2): seed 42 and the scripted 120 s match engine-120s.txt line for line; seed 43 gives another phrase sequence.
+TEST(TestEngine_PL2_Golden)
+{
+    std::vector<std::string> got, phrases42, phrases43, lines43;
+    CHECK(GoldenLines(42, &got, &phrases42));
+    CHECK(GoldenLines(43, &lines43, &phrases43));
+    CHECK(got.size() == 120);
+    CHECK(phrases42 != phrases43);
+
+    std::vector<std::string> want;
+    FILE* f = _wfopen(GoldenPath().wstring().c_str(), L"rb");
+    CHECK(f != nullptr);
+    if (!f) { printf("  missing %s: run unit_tests.exe --write-golden\n", GoldenPath().string().c_str()); return; }
+    char buf[256];
+    while (fgets(buf, sizeof(buf), f)) {
+        std::string l(buf);
+        while (!l.empty() && (l.back() == '\n' || l.back() == '\r')) l.pop_back();
+        want.push_back(l);
+    }
+    fclose(f);
+    int diffs = 0;
+    const size_t n = got.size() > want.size() ? got.size() : want.size();
+    for (size_t i = 0; i < n; i++) {
+        const std::string a = i < want.size() ? want[i] : "<none>";
+        const std::string b = i < got.size() ? got[i] : "<none>";
+        if (a == b) continue;
+        if (diffs < 10) printf("  line %d: golden \"%s\", got \"%s\"\n", (int)i + 1, a.c_str(), b.c_str());
+        diffs++;
+    }
+    printf("  PL2: %d of %d lines differ\n", diffs, (int)n);
+    CHECK(diffs == 0);
+}
+
+// Review Focus 2: a run-end fade, silence 0.5 s into it, the music back 0.5 s later. Both state changes retarget from
+// the frozen pose, and no frame steps a joint beyond the speed limit (+1 %).
+TEST(TestEngine_DoubleStateChangeNoJump)
+{
+    DanceEngine e;
+    CHECK(Setup(&e, HumanRig(), "skeleton-30k-slim.glb"));
+    e.Start(Session(9));
+    Music mu;
+    Pose out;
+    SpeedCheck sp;
+    const float dt = 1.0f / 60.0f;
+    double fadeAt = -1;
+    bool frozenAtSilence = false, frozenAtReturn = false, silenceSeen = false, warmSeen = false;
+    for (int f = 1; f <= 60 * 60; f++) {
+        const double t = f / 60.0;
+        const bool silent = fadeAt > 0 && t > fadeAt + 0.5 && t <= fadeAt + 1.0;
+        e.Update(mu.Step(dt, 124.f, 0.9f, 0.6f, silent), dt, &out);
+        sp.Add(out, dt, t);
+        const EngineStatus s = e.Status();
+        const EngineRunInfo r = e.RunInfo();
+        if (fadeAt < 0 && t > 10 && s.state == DanceState::Normal && s.fading && !r.byStateChange && !r.fadeFromFrozen) {
+            fadeAt = t;
+            printf("  run-end fade of %.2f s at %.2f s\n", r.fadeSeconds, t);
+        }
+        if (silent && !silenceSeen && s.state == DanceState::Silence) { silenceSeen = true; frozenAtSilence = r.fadeFromFrozen; }
+        if (silenceSeen && !warmSeen && !silent && s.state == DanceState::WarmUp) { warmSeen = true; frozenAtReturn = r.fadeFromFrozen; }
+    }
+    printf("  worst joint step %.4f of the limit (joint %d at %.2f s)\n", sp.worst, sp.worstJoint, sp.worstAt);
+    CHECK(fadeAt > 0);
+    CHECK(silenceSeen && frozenAtSilence);
+    CHECK(warmSeen && frozenAtReturn);
+    CHECK(sp.worst <= 1.01);
+}
+
+// Review Focus 5: two hours at 30 fps on the shipped model (tempo changes, drops, silences, free-run), then ten minutes
+// with the dog (every run is the safe motion core.head-nod). Zero heap allocations inside the measured loops (the
+// counting operator new above), the boundaries stay whole phrases and beatPosition stays monotonic.
+TEST(TestEngine_LongSessionNoAllocation)
+{
+    DanceEngine human, dog;
+    CHECK(Setup(&human, HumanRig(), "skeleton-30k-slim.glb"));
+    CHECK(Setup(&dog, DogRig(), "dog.glb"));
+    human.Start(Session(77));
+    dog.Start(Session(78));
+    Pose outH, outD;
+    Music muH, muD;
+    const float dt = 1.0f / 30.0f;
+    // one frame each outside the counted loop: the caller's output poses get their size
+    human.Update(muH.Step(dt, 124.f, 0.9f, 0.6f), dt, &outH);
+    dog.Update(muD.Step(dt, 124.f, 0.9f, 0.6f), dt, &outD);
+
+    // a 300 s cycle: 124 / 90 / 100 BPM in turn, a drop at 120 s, 3 s of silence at 200 s, confidence 0.3 at 250-262 s
+    auto snap = [](Music* mu, long f, float dtS) {
+        const double t = f / 30.0;
+        const long cycle = (long)(t / 300.0);
+        const double c = t - cycle * 300.0;
+        static const float kBpm[3] = { 124.f, 90.f, 100.f };
+        const bool silent = c > 200.0 && c <= 203.0;
+        const bool drop = c > 120.0 && c <= 120.5;
+        const float conf = (c > 250.0 && c <= 262.0) ? 0.3f : 0.9f;
+        return mu->Step(dtS, kBpm[cycle % 3], conf, 0.6f, silent, drop);
+    };
+
+    // the hook counts while enabled (a self-check, so a zero below means something)
+    {
+        const long c0 = g_testNewCount;
+        g_testCountNew = true;
+        int* volatile p = new int(1);
+        delete p;
+        g_testCountNew = false;
+        CHECK(g_testNewCount - c0 == 1);
+    }
+
+    BoundaryCheck bH, bD;
+    long long safeRuns = 0, lastDogRuns = 0, dogContinued = 0, freeRunFrames = 0, silenceFrames = 0, peakFrames = 0;
+    bool monotonic = true, finite = true, allOk = true;
+    double lastBeat = human.BeatPosition();
+    const long framesH = 2L * 3600 * 30, framesD = 10L * 60 * 30;
+    const long before = g_testNewCount;
+    g_testCountNew = true;
+    for (long f = 2; f <= framesH; f++) {
+        human.Update(snap(&muH, f, dt), dt, &outH);
+        const double b = human.BeatPosition();
+        if (b < lastBeat) monotonic = false;
+        lastBeat = b;
+        bH.Add(human.RunInfo());
+        const EngineStatus s = human.Status();
+        if (std::strcmp(s.status, "OK") != 0) allOk = false;
+        if (s.mode == TimingMode::FreeRun) freeRunFrames++;
+        if (s.state == DanceState::Silence) silenceFrames++;
+        if (s.state == DanceState::Peak) peakFrames++;
+        if ((f & 1023) == 0 && !PoseFinite(outH)) finite = false;
+    }
+    for (long f = 2; f <= framesD; f++) {
+        dog.Update(snap(&muD, f, dt), dt, &outD);
+        const EngineRunInfo r = dog.RunInfo();
+        bD.Add(r);
+        if (r.runsStarted != lastDogRuns) { lastDogRuns = r.runsStarted; if (r.safeMotion >= 0) safeRuns++; }
+        dogContinued = r.runsContinued;
+        if ((f & 1023) == 0 && !PoseFinite(outD)) finite = false;
+    }
+    g_testCountNew = false;
+    const long allocs = g_testNewCount - before;
+    printf("  2 h human: beat %.3f, %d run-end boundaries (worst %.3g counts), free-run %lld, silence %lld, peak %lld "
+           "frames, %lld runs continued in place; dog: %lld safe-motion runs of %lld, %lld continued in place; %ld "
+           "allocations\n", lastBeat, bH.checked, bH.worst, freeRunFrames, silenceFrames, peakFrames,
+           human.RunInfo().runsContinued, safeRuns, lastDogRuns, dogContinued, allocs);
+    CHECK(allocs == 0);
+    CHECK(monotonic);
+    CHECK(finite);
+    CHECK(allOk);
+    CHECK(bH.checked + human.RunInfo().runsContinued >= 500);   // every run end: a new run or one continued in place
+    CHECK(!bH.badK && bH.worst <= 1e-6);
+    CHECK(!bD.badK && bD.worst <= 1e-6);
+    CHECK(freeRunFrames > 0 && silenceFrames > 0 && peakFrames > 0);
+    CHECK(safeRuns >= 3 && safeRuns == lastDogRuns);   // the dog's runs now start only at state changes ...
+    CHECK(dogContinued >= 10);                          // ... and its safe motion carries on at every run end
+    CHECK(PoseFinite(outH) && PoseFinite(outD));
+}
+
+// E1 (13.1): NaN, infinite and huge dt, bpm, energy, confidence and beatPhase give finite poses and no exception; a
+// frame of dt 1.0 behaves exactly like one of 0.25.
+TEST(TestEngine_E1_BadInputs)
+{
+    DanceEngine e;
+    CHECK(Setup(&e, HumanRig(), "skeleton-30k-slim.glb"));
+    e.Start(Session(13));
+    Music mu;
+    Pose out;
+    const float nan = std::nanf(""), inf = INFINITY;
+    const float dts[8] = { 1.0f / 60, nan, inf, -1.f, 1e30f, 0.f, 1.0f, 1.0f / 30 };
+    const float bpms[6] = { 124.f, nan, inf, -5.f, 1000.f, 0.f };
+    const float energies[4] = { 0.6f, nan, inf, -3.f };
+    const float confs[4] = { 0.9f, nan, -1.f, 5.f };
+    const float phases[4] = { 0.25f, nan, 2.f, -0.5f };
+    bool finite = true;
+    bool threw = false;
+    try {
+        for (int f = 0; f < 60 * 60; f++) {
+            MusicSnapshot s = mu.Step(1.0f / 60, 124.f, 0.9f, 0.6f, (f / 600) % 4 == 3, (f % 997) == 0);
+            if (f % 3 == 0) s.bpm = bpms[(f / 3) % 6];
+            if (f % 5 == 0) s.energy = energies[(f / 5) % 4];
+            if (f % 7 == 0) s.confidence = confs[(f / 7) % 4];
+            if (f % 11 == 0) s.beatPhase = phases[(f / 11) % 4];
+            const float dt = (f % 13 == 0) ? dts[(f / 13) % 8] : 1.0f / 60;
+            e.Update(s, dt, &out);
+            if (!PoseFinite(out)) finite = false;
+        }
+    } catch (...) {
+        threw = true;
+    }
+    CHECK(!threw);
+    CHECK(finite);
+    CHECK(std::isfinite(e.BeatPosition()));
+    CHECK(e.Status().nonFinite == 0);
+
+    // dt 1.0 == dt 0.25, frame for frame
+    DanceEngine a, b;
+    CHECK(Setup(&a, HumanRig(), "skeleton-30k-slim.glb"));
+    CHECK(Setup(&b, HumanRig(), "skeleton-30k-slim.glb"));
+    a.Start(Session(21));
+    b.Start(Session(21));
+    Music ma, mb;
+    Pose pa, pb;
+    bool same = true;
+    for (int f = 0; f < 200; f++) {
+        const bool silent = f >= 120 && f < 130;
+        a.Update(ma.Step(0.25f, 124.f, 0.9f, 0.6f, silent), 1.0f, &pa);
+        b.Update(mb.Step(0.25f, 124.f, 0.9f, 0.6f, silent), 0.25f, &pb);
+        if (!SamePose(pa, pb, 0.f) || a.BeatPosition() != b.BeatPosition()) same = false;
+    }
+    CHECK(same);
+    CHECK(PoseFinite(pa));
+}
+
+// E2 (13.2): a rig with nothing usable (only a left foot is mapped; no clips, no fallback) gives
+// NO_ELIGIBLE_CONTENT and the neutral pose. The dog plays its safe motion with status OK.
+TEST(TestEngine_NoContent)
+{
+    RigModel rig;
+    rig.rootAncestors = Mat4Identity();
+    rig.height = 1.0f;
+    rig.joints.push_back(MakeJoint("root", -1, { 0, 0, 0 }));
+    rig.joints.push_back(MakeJoint("foot", 0, { 0.1f, 0.1f, 0 }));
+    Character side;
+    side.id = "char.foot-only";
+    side.hasJoint[(int)Joint::LeftFoot] = true;
+    side.joints[(int)Joint::LeftFoot].bone = "foot";
+
+    DanceEngine e;
+    CHECK(Setup(&e, rig, "foot.glb", &side));
+    CHECK(!std::strcmp(e.Status().status, "NOT_STARTED"));
+    Pose neutral, out;
+    e.Update(MusicSnapshot{}, 1.0f / 60, &neutral);   // before Start: the neutral pose
+    CHECK(neutral.local.size() == rig.joints.size());
+    e.Start(Session(1));
+    Music mu;
+    bool neutralAll = true, statusAll = true;
+    for (int f = 1; f <= 40 * 60; f++) {
+        const double t = f / 60.0;
+        e.Update(mu.Step(1.0f / 60, 124.f, 0.9f, 0.6f, t > 30.0 && t <= 32.0, t > 20.0 && t <= 20.5), 1.0f / 60, &out);
+        if (!SamePose(out, neutral, 1e-6f)) neutralAll = false;
+        if (std::strcmp(e.Status().status, "NO_ELIGIBLE_CONTENT") != 0) statusAll = false;
+    }
+    CHECK(neutralAll);
+    CHECK(statusAll);
+    CHECK(e.Status().phraseId[0] == 0);
+
+    DanceEngine d;
+    CHECK(Setup(&d, DogRig(), "dog.glb"));
+    d.Start(Session(1));
+    Pose dp;
+    for (int f = 1; f <= 30 * 60; f++) d.Update(mu.Step(1.0f / 60, 124.f, 0.9f, 0.6f), 1.0f / 60, &dp);
+    CHECK(!std::strcmp(d.Status().status, "OK"));
+    CHECK(d.RunInfo().source == PlanSource::SafeMotion);
+    CHECK(d.RunInfo().safeMotion >= 0);
+
+    // a rig with no joints at all is RIG_UNSUPPORTED and Start does nothing
+    RigModel empty;
+    empty.rootAncestors = Mat4Identity();
+    empty.height = 1.0f;
+    DanceEngine u;
+    Diagnostics diag;
+    CHECK(u.LoadContent(ContentRoot(), &diag));
+    CHECK(u.RegisterCharacter(empty, nullptr, "none.glb").status == "RIG_UNSUPPORTED");
+    u.Start(Session(1));
+    Pose up;
+    u.Update(MusicSnapshot{}, 1.0f / 60, &up);
+    CHECK(!std::strcmp(u.Status().status, "RIG_UNSUPPORTED"));
+    CHECK(up.local.empty());
+}
+
+// Review M3: Silence whose only idle phrase is drawn again at every run end carries on in place: after the state fade,
+// three run ends pass with no fade, the phrase stays core.idle and no new run is started.
+TEST(TestEngine_SamePhraseNoSelfFade)
+{
+    DanceEngine e;
+    CHECK(Setup(&e, HumanRig(), "skeleton-30k-slim.glb"));
+    e.Start(Session(4));
+    Music mu;
+    Pose out;
+    SpeedCheck sp;
+    const float dt = 1.0f / 60.0f;
+    double silenceAt = -1;
+    long long runsAtSilence = 0, continuedAtSilence = 0;
+    bool fadeAfter = false, notIdle = false;
+    for (int f = 1; f <= 70 * 60; f++) {
+        const double t = f / 60.0;
+        const bool silent = t > 10.0;   // the clock keeps its tempo (held, then free-run), so runs still end
+        e.Update(mu.Step(dt, 120.f, 0.9f, 0.6f, silent), dt, &out);
+        const EngineStatus s = e.Status();
+        const EngineRunInfo r = e.RunInfo();
+        if (silent && silenceAt < 0 && s.state == DanceState::Silence) {
+            silenceAt = t;
+            runsAtSilence = r.runsStarted;
+            continuedAtSilence = r.runsContinued;
+        }
+        if (silenceAt > 0) {
+            sp.Add(out, dt, t);
+            if (t > silenceAt + 2.1 && s.fading) fadeAfter = true;   // stateFadeSec 2 s
+            if (std::strcmp(s.phraseId, "core.idle") != 0) notIdle = true;
+        }
+    }
+    const EngineRunInfo r = e.RunInfo();
+    printf("  silence at %.2f s: %lld run ends continued in place, %lld new runs, worst joint step %.4f of the limit\n",
+           silenceAt, r.runsContinued - continuedAtSilence, r.runsStarted - runsAtSilence, sp.worst);
+    CHECK(silenceAt > 0);
+    CHECK(r.runsContinued - continuedAtSilence >= 3);
+    CHECK(r.runsStarted == runsAtSilence);
+    CHECK(!fadeAfter);
+    CHECK(!notIdle);
+    CHECK(sp.worst <= 1.01);
+}
+
+// Review M2 and M1: a SetStyle request shows in Status until it is applied at the next Normal planning; Start takes
+// SessionConfig.styleId and drops a pending request; LoadContent clears the style lock and the request.
+TEST(TestEngine_PendingStyle)
+{
+    DanceEngine e;
+    CHECK(Setup(&e, HumanRig(), "skeleton-30k-slim.glb"));
+    e.Start(Session(6));
+    Music mu;
+    Pose out;
+    const float dt = 1.0f / 60.0f;
+    for (int f = 1; f <= 10 * 60; f++) e.Update(mu.Step(dt, 124.f, 0.9f, 0.6f), dt, &out);
+    CHECK(e.Status().state == DanceState::Normal);
+    CHECK(!e.Status().stylePending);
+    e.SetStyle("chillout.style");
+    EngineStatus s = e.Status();
+    CHECK(s.stylePending);
+    CHECK(!std::strcmp(s.pendingStyleId, "chillout.style"));
+    CHECK(!s.styleLocked);
+    bool applied = false, appliedLocked = false;
+    for (int f = 1; f <= 30 * 60; f++) {
+        e.Update(mu.Step(dt, 124.f, 0.9f, 0.6f), dt, &out);
+        s = e.Status();
+        if (!s.stylePending) {
+            applied = true;
+            appliedLocked = s.styleLocked && !std::strcmp(s.styleId, "chillout.style") && s.pendingStyleId[0] == 0;
+            break;
+        }
+    }
+    CHECK(applied && appliedLocked);
+    CHECK(StartsWith(e.Status().phraseId, "chillout."));
+
+    e.SetStyle("");   // Auto, pending
+    CHECK(e.Status().stylePending && e.Status().pendingStyleId[0] == 0);
+    e.Stop();
+    e.SetStyle("hiphop.style");
+    e.Start(Session(6, "house.style"));   // Start wins: the pending request is dropped
+    s = e.Status();
+    CHECK(!s.stylePending);
+    CHECK(s.styleLocked && !std::strcmp(s.styleId, "house.style"));
+
+    e.Stop();
+    e.SetStyle("hiphop.style");
+    Diagnostics d;
+    CHECK(e.LoadContent(ContentRoot(), &d));   // M1: no style index of the old registry survives
+    s = e.Status();
+    CHECK(!s.styleLocked && !s.stylePending && s.styleId[0] == 0 && s.pendingStyleId[0] == 0);
+}

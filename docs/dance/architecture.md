@@ -16,10 +16,13 @@ Phase 17 adds a pure C++ dance engine. The full design is in
 - `bind`: descriptors, `BindCharacter` (the neutral pose) and the CompatibilityReport.
 - `content`, `content_entities`: loader, validator, registry and diagnostics for the JSON content.
 - `motion`: tracks evaluation, clip sampling and `ClipPlayer` (M3a).
-- `compose`: `PoseComposer`: layers, composition, limits, speed limit and smoothing (M3a).
+- `compose`: `PoseComposer`: layers, composition, limits, speed limit and smoothing (M3a), split in M4 into
+  `ComposeLayers`, `BlendPoses` and `PostProcess`.
 - `dance_state`: the dance state machine.
-- `planner`: runs, scoring and style choice (M4, not written yet).
-- `engine`: `DanceEngine`, which ties the modules together (M4, not written yet).
+- `runs`: `RunPlayer` (one phrase run, the minimum hold, layer spans, clip players, the track lead) and `Crossfade`
+  (the fade between runs and the frozen-pose retarget) (M4).
+- `planner`: phrase scores, the style choice with hysteresis, the run history and the fallback chain (M4).
+- `engine`: `DanceEngine`, which ties the modules together in one per-frame `Update` (M4).
 
 `code/vis_milk2/figure/` (figure layer):
 
@@ -49,7 +52,8 @@ Once per rendered frame, with the frame time `dt` and the raw band levels:
    interval just added
 3. `clock.Update(snap, dt)` and `state.Update(snap, dt)`, with the same snapshot and the same `dt`;
    after the update, `clock.BeatPosition()` also describes "now"
-4. the planner (M4)
+4. `DanceEngine::Update` does steps 3 and 4 itself: the caller passes it the snapshot and `dt` (see "Choreography
+   (M4)" below for the rest of the frame)
 
 The frame-time rule (spec 13.1) has one owner, `SanitizeDt` in `dance/frame.h`: a non-finite or
 non-positive `dt` becomes 0 (the frame changes no timer), a `dt` over 0.25 s becomes 0.25 s. The
@@ -67,11 +71,11 @@ How one frame's pose is made (spec 6-7, 9, 10.4, 13.1):
    per canonical joint a character-space rotation delta, and a Hips `translationH` delta, from step, linear
    or Catmull-Rom keys. A `clip` layer samples the model clip with `SampleClip(rig, clip, player.Time())`,
    which gives an absolute local pose.
-3. **Clip time.** Each clip layer owns a `ClipPlayer`. The caller (the M4 planner; the preview exporter
-   today) calls `Advance(dt, bpmS, clipBpm, rateMin, rateMax, duration)` once per frame before `Compose`;
-   `Compose` only reads `Time()`. The rate is `bpmS / clipBpm` clamped to `rateMin..rateMax` (1 when
-   either is 0) and slewed at 0.5 per second; the first Advance after `Start` takes the target directly.
-   Clips are tempo-matched, not phase-locked to the beat.
+3. **Clip time.** Each clip layer owns a `ClipPlayer`. The caller (the M4 run player; the preview exporter)
+   calls `Advance(dt, bpmS, clipBpm, rateMin, rateMax, duration)` once per frame before `Compose`; `Compose`
+   only reads `Time()`. The rate is `bpmS / clipBpm` clamped to `rateMin..rateMax` (1 when either is 0) and
+   slewed at 0.5 per second; the first Advance after `Start` takes the target directly. Clips are
+   tempo-matched, not phase-locked to the beat.
 4. **Composition.** `PoseComposer::Compose` makes one parent-first sweep over the model joints (regions in
    5.1 order). Each joint starts from N and takes its layers in a canonical order (primaries, then accents;
    then by motion index, regions, weight, ...), so the order of the layer array never changes the result.
@@ -90,11 +94,61 @@ How one frame's pose is made (spec 6-7, 9, 10.4, 13.1):
      sanitised in `Bind`, and H is `RigHeight(rig)` (1 when the height is not finite or not positive).
 5. **Post-processing, on the whole pose.** A speed limiter (`maxJointSpeedDegPerSec`, 720; the Hips
    translation at most 1 h/s in character space) followed by a first-order low-pass toward the limiter's
-   output (`smoothingSec`, 0.12). A `dt` of 0 or NaN holds the pose. `ResetFilter()` makes the next output
-   the unfiltered result.
+   output (`smoothingSec`, 0.09 in `tuning.json`; the built-in default is 0.12). A `dt` of 0 or NaN holds
+   the pose. `ResetFilter()` makes the next output the unfiltered result.
 
-M4 still has to split `Compose` for the 8.5 crossfade (blend two composed poses, then post-process once);
-see the M3a final review, I4.
+M4 split `Compose` for the 8.5 crossfade (M3a final review, I4): `ComposeLayers` (no state, joint limits included),
+`BlendPoses` and `PostProcess` (speed limit and smoothing, with state). `Compose` = `ComposeLayers` + `PostProcess`.
+
+## Choreography (M4)
+
+`DanceEngine` (`engine.*`, spec 3) owns the registry, the bound character, the clock, the state machine, two
+`RunPlayer`s (outgoing and incoming), one `PoseComposer`, one `Crossfade`, a `RunHistory`, a `SeededRandom`, the raw
+poses and the visible pose. Every buffer is sized in `RegisterCharacter`; `Update` and `Status` allocate nothing,
+throw nothing and touch no files (`TestEngine_LongSessionNoAllocation` counts heap allocations over 2 h at 30 fps).
+`RegisterCharacter` keeps a pointer to the `RigModel`, which must outlive the engine (or the next call).
+
+**One frame of `Update(snapshot, dt, out)`:**
+
+1. `SanitizeDt`; the planner's energy and confidence keep their last valid values (13.1).
+2. `clock.Update` and `state.Update`, with the same snapshot and `dt`.
+3. **A state change** interrupts the run at once (12). The state's phrase is the planner's draw from the `core`
+   pool restricted to the state's tag (`idle`, `warmup`, `peak`), with novelty and the same PRNG; the style lock does
+   not apply. A return to `Normal` runs the planner at once: the style is kept if it still has a usable phrase,
+   otherwise it is chosen again with no hysteresis. The new run starts on the grid at
+   `floor(beat * countRate) / countRate`. The fade lasts `stateFadeSec`, through `Retarget` (the frozen pose) when a
+   fade is active.
+4. **The incoming run** is updated. Without a state change, at its end (8.4) the next run is planned: in `Normal` the
+   style is chosen with hysteresis (10.3) unless locked, and in `free-run` only `core` phrases tagged `free-run` are
+   played; in the other states the state's phrase is drawn again. It starts at the outgoing run's `EndBeat`, and the
+   fade lasts `CrossfadeSeconds` of the incoming phrase (2 counts for the safe motion and neutral), fixed at its start
+   (13.3).
+   When the plan is the playing phrase (or safe motion) at the same `countRate`, the run is extended in place
+   instead (`RunPlayer::Extend`): no new run and no fade, so the figure never fades into itself.
+5. During a fade from the live outgoing run, that run is updated too: it keeps advancing and looping.
+6. `ComposeLayers` of the incoming run; during a fade, `BlendPoses(outgoing raw or the frozen pose, incoming raw,
+   weight)`; then one `PostProcess` into the visible pose, which is copied to `out`; then `Crossfade::Advance(dt)`.
+
+**Runs and the planner:**
+
+- **Run length:** `plays = min + round((max - min) * (1 - activity))`; the run adds whole phrases until at least
+  `minRunSec` has passed. A run that starts on the grid in the past (at `EndBeat`, or at the grid floor after a state
+  change) is given the time at which the clock passed its start beat, so `minRunSec` counts from its first count.
+- **Boundaries** live in counts (`(beat - startBeat) * countRate`), so a tempo change never moves one.
+- **Fallback chain (13.2):** the style's pool, its `fallbackStyle` chain, the character's safe motion (resolved at bind
+  time, played as a one-layer 8-count phrase), then the neutral pose with status `NO_ELIGIBLE_CONTENT`.
+- **Track lead:** tracks are evaluated at `count + smoothingSec * bpmS / 60 * countRate` to compensate the
+  smoothing lag.
+- **`SetStyle`** (`""` = Auto; an unknown id counts as Auto) is applied at the next planning in `Normal` and shows
+  in `Status()` as `stylePending` / `pendingStyleId` until then. `Start` takes `SessionConfig.styleId` and drops a
+  pending request. `SetActivity` changes the intensities at once and the plays and `activityFit` at the next plan.
+- **Not copyable or movable:** the run players and the composer point into the engine's own registry and binding.
+- **Start:** a `WarmUp` run at beat 0, faded in from the neutral pose over `stateFadeSec`.
+
+**Determinism (PL2):** `code/tests/dance/fixtures/snapshots/engine-120s.txt` holds one line per second of a scripted
+120 s session with seed 42: `<second> <state> <phrase id> <fnv1a-64 of the output pose bytes, hex>`. It is produced by
+the Release x86 build. Regenerate it with `unit_tests.exe --write-golden` only when a change of output is intended,
+and say so in the commit message.
 
 ## Include paths
 
@@ -135,7 +189,7 @@ unit test project.
     forearm ±25 and hand ±20 follow), `core.body-wave` (4 counts; a ±10-degree pitch ripple from Spine to
     Chest to Neck), `house.jacking` (2 counts; Hips 5/-3, Spine 14/-4 and Chest 10/-4, thighs -17/+3, shins
     24, feet -12, Hips dip 0.02 h), `hiphop.bounce` (1 count; thighs -22, shins +44, feet -22, Hips dip
-    0.048 h, a Chest pump 14/-4, Head 10) and `chillout.slow-wave` (4 counts; Spine lean ±6 with the arms
+    0.049 h, a Chest pump 14/-4, Head 10) and `chillout.slow-wave` (4 counts; Spine lean ±6 with the arms
     floating out in turn, upper arms 10-50).
   - **Clip motions (6)** wrap the shipped model's clips, tempo-matched by `clipBpm`: `clip.idle` (Idle_02, 0),
     `clip.walk` (Walking, 100), `clip.hiphop` (Hip_Hop_Dance, 95), `clip.house` (Joyful_Dance_with_Hand_Sway,

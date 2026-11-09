@@ -1,0 +1,154 @@
+// engine.h
+//
+// Phase 17 M4 Task 6: DanceEngine (spec 3, 8.5, 10.1, 12, 13.1, 13.2). One per-frame Update ties the musical clock,
+// the state machine, the run player, the crossfade, the planner and the composer together.
+//
+// Per frame (docs/dance/architecture.md): the caller adds the audio to its BeatTracker, takes one
+// Snapshot(tuning.latencyMs) and passes it to Update. Update, its callees and Status allocate nothing, throw nothing
+// and touch no files (3, 18): every buffer is sized in RegisterCharacter, and Status returns pointers into the
+// registry. LoadContent and RegisterCharacter allocate; call them while stopped.
+#pragma once
+
+#include "dance/bind.h"
+#include "dance/compose.h"
+#include "dance/content.h"
+#include "dance/dance_state.h"
+#include "dance/music.h"
+#include "dance/musical_clock.h"
+#include "dance/planner.h"
+#include "dance/pose.h"
+#include "dance/rig.h"
+#include "dance/runs.h"
+#include "dance/seeded_random.h"
+#include <stdint.h>
+#include <string>
+
+namespace dance {
+
+struct SessionConfig {
+    std::string styleId;     // "" = Auto; an unknown id or a core style counts as Auto
+    uint64_t seed = 0;
+    float activity = 0.65f;  // clamped to 0..1 (NaN: 0.65)
+};
+
+struct EngineStatus {
+    DanceState state;
+    TimingMode mode;
+    float bpm;               // MusicalClock::SmoothedBpm()
+    const char* styleId;     // the planner's current dance style (the locked one when locked); "" when none
+    const char* styleName;   // its name; "" when none
+    const char* phraseId;    // the playing (incoming) run's phrase; "" for the safe motion, neutral and when stopped
+    bool styleLocked;
+    bool stylePending;       // a SetStyle request waits for the next Normal planning (run end or return to Normal)
+    const char* pendingStyleId;   // that request's style id; "" when none or when the request is Auto
+    bool fading;
+    const char* status;      // "OK" | "NO_ELIGIBLE_CONTENT" | "RIG_UNSUPPORTED" | "NOT_STARTED"
+    int nonFinite;           // PoseComposer::NonFiniteCount() (13.1 debug counter)
+};
+
+// Test and preview view of the playing run (no strings).
+struct EngineRunInfo {
+    double startBeat;        // the incoming run's count 0
+    float countRate;
+    int lengthCounts;        // its phrase length (8 for the safe motion and neutral)
+    long long runsStarted;   // every run start since Start (state changes and run ends)
+    long long runsContinued; // run ends that drew the playing phrase (or safe motion) again at the same countRate:
+                             // the run was extended in place (no new run, no fade)
+    bool byStateChange;      // the playing run was started by a state change (or by Start)
+    PlanSource source;       // where its plan came from (Neutral = NO_ELIGIBLE_CONTENT)
+    int safeMotion;          // registry motion of a safe-motion run, else -1
+    bool fadeFromFrozen;     // a fade is active and its source is the frozen pose
+    float fadeSeconds;       // the length of the last fade started
+};
+
+// Not copyable or movable: its run players and composer keep pointers into its own registry and binding, so a copy
+// would read the source's content. Hold one engine in one place (by value, or through a unique_ptr).
+class DanceEngine {
+public:
+    DanceEngine();
+    DanceEngine(const DanceEngine&) = delete;              // also suppresses the implicit moves
+    DanceEngine& operator=(const DanceEngine&) = delete;
+
+    // 13.5 (M4: only while stopped; returns false and changes nothing while started). Loads root with LoadContent;
+    // on an error the old content stays and diag gets the diagnostics (diag may be nullptr). A successful load
+    // drops the registered character (call RegisterCharacter again: its indices belong to the old registry) and the
+    // style lock, the pending SetStyle and the current style.
+    bool LoadContent(const std::wstring& root, Diagnostics* diag);
+
+    // 5.3: ChooseDescriptor(rig, modelFileName, sidecar, registry) then BindCharacter, and sizes every per-frame
+    // buffer (two run players, the composer, the crossfade, the raw poses and the visible pose). The engine keeps a
+    // pointer to `rig`, which must outlive the engine or the next RegisterCharacter; the sidecar is copied. Stops
+    // a running session. A report whose status is not "OK" leaves the engine outputting the neutral pose (or nothing
+    // for a rig without joints) with status RIG_UNSUPPORTED.
+    CompatibilityReport RegisterCharacter(const RigModel& rig, const Character* sidecar, const std::string& modelFileName);
+
+    // Starts a session: clock, state machine (WarmUp), PRNG(seed), history, a WarmUp run at beat 0, and a fade of
+    // stateFadeSec from the neutral pose. Without content or a registered character the engine stays NOT_STARTED.
+    // The style comes from s.styleId only: a SetStyle request still pending (made while stopped, or not yet applied)
+    // is dropped, so the UI passes the user's style through SessionConfig at turn-on.
+    void Start(const SessionConfig& s);
+
+    // One frame (see the order in engine.cpp and architecture.md). *out is resized only when its joint count differs
+    // (the caller keeps one Pose, so after the first frame nothing allocates). Before Start, or with an unsupported
+    // rig, *out is the neutral pose.
+    void Update(const MusicSnapshot& m, float dtSec, Pose* out);
+
+    // "" = Auto. Applied at the next planning in Normal (the next run end, or the return to Normal); until then
+    // Status() shows it as stylePending / pendingStyleId. An unknown id or a core style counts as Auto. Not per frame: it looks the id up (no allocation, but a string compare loop).
+    void SetStyle(const std::string& styleId);
+    // Clamped to 0..1 (NaN ignored). The intensities follow at once; the plays and activityFit at the next plan.
+    void SetActivity(float a);
+    void Stop();
+
+    EngineStatus Status() const;
+    double BeatPosition() const { return clock_.BeatPosition(); }   // tests
+    EngineRunInfo RunInfo() const;                                  // tests and the preview
+
+private:
+    int CoreStyle() const;                       // the first style with role "core", -1
+    bool StyleHasUsablePhrase(int style) const;
+    // Plans the run for the current state (and, in Normal, the style). returning: a state change back to Normal.
+    PlanSource PlanFor(DanceState st, bool returning, RunPlan* plan);
+    void StartRun(const RunPlan& plan, PlanSource src, double startBeat, bool byStateChange);
+    double GridStartSec(double startBeat) const; // the time the clock passed startBeat (minRunSec starts there)
+    int UpdateRun(int which, float dt, ActiveLayer* layers);
+    void OutputNeutral(Pose* out) const;
+
+    // content and character
+    Registry reg_;
+    bool content_;
+    const RigModel* rig_;
+    BoundCharacter bc_;
+    bool registered_;                            // a character is bound (status OK)
+    bool rigUnsupported_;                        // the last RegisterCharacter gave RIG_UNSUPPORTED
+    int coreStyle_;
+
+    // session
+    MusicalClock clock_;
+    DanceStateMachine state_;
+    RunPlayer runs_[2];
+    int in_;                                     // the incoming (playing) run; 1 - in_ is the outgoing one
+    PoseComposer composer_;
+    Crossfade fade_;
+    RunHistory history_;
+    SeededRandom rng_;
+    bool started_;
+    double nowSec_;
+    float activity_;
+    int lockedStyle_;                            // -1 = Auto
+    int pendingStyle_;                           // SetStyle's request, applied at the next Normal planning
+    bool stylePending_;
+    int style_;                                  // the planner's current dance style, -1 = none yet
+    double countsInStyle_, secondsInStyle_;
+    float energy_, confidence_;                  // last valid inputs for the planner (13.1)
+    PlanSource source_;
+    long long runsStarted_, runsContinued_;
+    bool byStateChange_;
+
+    // per-frame buffers (sized in RegisterCharacter)
+    ActiveLayer layersIn_[kMaxComposeLayers];
+    ActiveLayer layersOut_[kMaxComposeLayers];
+    Pose rawIn_, rawOut_, blend_, visible_;
+};
+
+} // namespace dance
