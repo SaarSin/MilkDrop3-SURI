@@ -4,8 +4,8 @@
 
 .DESCRIPTION
   Builds the Release unit tests (and runs them), runs `unit_tests.exe --dance-preview` into
-  build\dance-preview\preview.json (format 2: every phrase clip) and build\dance-preview\preview-engine.json (the engine clips at 30 fps with their beat times - one per dance style and the 90 s Auto walk; each file must stay below 16,000,000 bytes) and copies docs\dance\preview\index.html and the shipped model (as model.glb)
-  next to it. Serve that folder over http to view it (the page loads model.glb, preview.json and preview-engine.json by relative
+  build\dance-preview\preview.json (format 2: every phrase clip) and build\dance-preview\preview-engine-<n>.json (one file per engine run: the engine clips at 30 fps with their beat times - one per dance style and the 110 s Auto walk) and the list preview-engines.json (each file must stay below 16,000,000 bytes) and copies docs\dance\preview\index.html and the shipped model (as model.glb)
+  next to it. Serve that folder over http to view it (the page loads model.glb, preview.json, preview-engines.json and the files it lists by relative
   path); it can also be published as an artifact.
 
 .EXAMPLE

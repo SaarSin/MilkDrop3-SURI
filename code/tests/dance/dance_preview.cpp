@@ -8,12 +8,12 @@
 // a layer is active while start <= count < end; its ClipPlayer is started when the layer becomes active.
 //
 // M4 Task 7b: without a phrase id `--dance-preview <dir>/preview.json` also writes the engine clips to the sibling file
-// <dir>/preview-engine.json (format 2, same top-level shape, only the engine clips; `--dance-preview-engine <out>` writes
-// only that file). Each file must stay below 16,000,000 bytes (the exporter fails otherwise). Each phrase clip gets
+// <dir>/preview-engine-<n>.json (format 2, same top-level shape, one engine clip per file) and the list
+// <dir>/preview-engines.json ({"files": [...]}); `--dance-preview-engine <dir>/preview-engines.json` writes only those. Each file must stay below 16,000,000 bytes (the exporter fails otherwise). Each phrase clip gets
 // "kind":"phrase". An engine clip ("kind":"engine", "style" = locked style id or
 // "auto", "styleName" = House / Hip-Hop / Chillout / Auto) is DanceEngine's output at 30 fps (simulated at 60 Hz) driven by synthetic
-// MusicSnapshots (seed 1): per dance style 64 counts at mid BPM, energy 0.6, after a 25 s pre-roll; Auto = 90 s walk
-// 124 > 90 > 70 BPM, 3 s silence, 124 BPM and a drop. Extra field "timeline":[{"frame","state","phrase","fading"}]: an entry
+// MusicSnapshots (seed 1): per dance style 64 counts at mid BPM, energy 0.6, after a 25 s pre-roll; Auto = 110 s walk
+// 124 > 90 > 70 BPM, 3 s silence, 124 BPM, 20 s at 140 BPM / energy 0.8 (Trance) and a drop. Extra field "timeline":[{"frame","state","phrase","fading"}]: an entry
 // at frame 0 and at every change of state, phrase or fading ("phrase" is "" for the safe motion and the neutral pose).
 // Extra field "beats":[t0, t1, ...]: seconds (3 decimals, from the start of the recorded clip) of the synthetic music's
 // beats, i.e. where a drummer would hit (none in silent / bpm 0 segments).
@@ -334,26 +334,25 @@ struct Exporter {
 
     // Appends the engine clips (comma separated, a leading comma when *json already holds clips) : one 64-count clip per dance
     // style (locked, mid BPM, energy 0.6, seed 1, after a 25 s pre-roll) and the 90 s Auto clip. Labels are listed in *seqs.
-    bool ExportEngineClips(std::string* json, int* clips, std::vector<std::string>* seqs)
+    bool ExportEngineClips(std::vector<std::string>* runs, std::vector<std::string>* seqs)
     {
         for (const Style& st : reg.styles) {
             if (st.role == "core") continue;
             SessionConfig cfg; cfg.styleId = st.id; cfg.seed = 1;
             std::vector<Seg> script{ { 1.0, 0.5f * (st.bpmMin + st.bpmMax), 0.6f, false, false } };
-            std::string seq;
-            if (*clips) json->push_back(',');
-            if (!ExportEngine(st.name, cfg, script, 25.0, 64, json, &seq)) return false;
-            ++*clips;
+            std::string seq, clip;
+            if (!ExportEngine(st.name, cfg, script, 25.0, 64, &clip, &seq)) return false;
+            runs->push_back(clip);
             if (seqs) seqs->push_back(st.name + ": " + seq);
         }
         SessionConfig cfg; cfg.seed = 1;
         std::vector<Seg> script{
             { 22.0, 124, 0.6f, false, false }, { 15.0, 90, 0.6f, false, false }, { 15.0, 70, 0.5f, false, false },
-            { 3.0, 0, 0.0f, true, false }, { 10.0, 124, 0.6f, false, false }, { 25.0, 124, 0.9f, false, true } };
-        std::string seq;
-        if (*clips) json->push_back(',');
-        if (!ExportEngine("Auto", cfg, script, 0.0, 0, json, &seq)) return false;
-        ++*clips;
+            { 3.0, 0, 0.0f, true, false }, { 10.0, 124, 0.6f, false, false },
+        { 20.0, 140, 0.8f, false, false }, { 25.0, 124, 0.9f, false, true } };
+        std::string seq, clip;
+        if (!ExportEngine("Auto", cfg, script, 0.0, 0, &clip, &seq)) return false;
+        runs->push_back(clip);
         if (seqs) seqs->push_back("Auto: " + seq);
         return true;
     }
@@ -400,24 +399,34 @@ static int ExportPreviewFiles(const std::string& phrasePath, const std::string& 
         if (rc) return rc;
     }
     if (!enginePath.empty()) {
-        std::string json = std::string("{\"format\":2") + tail;
-        int clips = 0;
-        std::vector<std::string> seqs;
-        if (!ex.ExportEngineClips(&json, &clips, &seqs)) { fprintf(stderr, "dance-preview: %s\n", ex.error.c_str()); return 5; }
+        // One file per engine run (preview-engine-<n>.json next to enginePath) plus the list file enginePath
+        // (preview-engines.json), so that no single file nears the 16,000,000-byte limit.
+        std::vector<std::string> runs, seqs;
+        if (!ex.ExportEngineClips(&runs, &seqs)) { fprintf(stderr, "dance-preview: %s\n", ex.error.c_str()); return 5; }
         for (const std::string& q : seqs) printf("dance-preview: engine %s\n", q.c_str());
-        json.append("]}\n");
-        int rc = WritePreviewJson(enginePath, json, clips);
+        const fs::path dir = fs::path(enginePath).parent_path();
+        std::string list = "{\"files\":[";
+        for (size_t i = 0; i < runs.size(); i++) {
+            const std::string name = "preview-engine-" + std::to_string(i) + ".json";
+            std::string json = std::string("{\"format\":2") + tail + runs[i] + "]}\n";
+            int rc = WritePreviewJson((dir / name).string(), json, 1);
+            if (rc) return rc;
+            if (i) list.push_back(',');
+            list.append("\"" + name + "\"");
+        }
+        list.append("]}\n");
+        int rc = WritePreviewJson(enginePath, list, (int)runs.size());
         if (rc) return rc;
     }
     return 0;
 }
 
 // `--dance-preview <dir>/preview.json [phrase id]`: the phrase clips; with no phrase id the engine clips too, in the sibling
-// file preview-engine.json.
+// files preview-engine-<n>.json (one per engine run) and the list preview-engines.json.
 int ExportDancePreview(const std::string& outPath, const std::string& onlyPhrase)
 {
     std::string enginePath;
-    if (onlyPhrase.empty()) enginePath = (fs::path(outPath).parent_path() / "preview-engine.json").string();
+    if (onlyPhrase.empty()) enginePath = (fs::path(outPath).parent_path() / "preview-engines.json").string();
     return ExportPreviewFiles(outPath, enginePath, onlyPhrase);
 }
 
@@ -492,19 +501,35 @@ TEST(TestPreview_LongPhrase)
 
 TEST(TestPreview_EngineExport)
 {
-    fs::path tmp = fs::temp_directory_path() / "dance-preview-engine-test.json";
-    std::string path = tmp.string();
-    CHECK(ExportDancePreviewEngine(path) == 0);
-    std::string text;
-    if (FILE* f = fopen(path.c_str(), "rb")) {
-        char buf[65536]; size_t n;
-        while ((n = fread(buf, 1, sizeof buf, f)) > 0) text.append(buf, n);
-        fclose(f);
+    fs::path dir = fs::temp_directory_path() / "dance-preview-engine-test";
+    fs::create_directories(dir);
+    auto slurp = [](const fs::path& p) {
+        std::string text;
+        if (FILE* f = fopen(p.string().c_str(), "rb")) {
+            char buf[65536]; size_t n;
+            while ((n = fread(buf, 1, sizeof buf, f)) > 0) text.append(buf, n);
+            fclose(f);
+        }
+        return text;
+    };
+    CHECK(ExportDancePreviewEngine((dir / "preview-engines.json").string()) == 0);
+    nlohmann::json list = nlohmann::json::parse(slurp(dir / "preview-engines.json"), nullptr, false);
+    CHECK(!list.is_discarded() && list["files"].is_array());
+    if (list.is_discarded() || !list["files"].is_array()) return;
+    nlohmann::json j;
+    j["clips"] = nlohmann::json::array();
+    j["format"] = 2;
+    for (const nlohmann::json& fn : list["files"]) {
+        std::string text = slurp(dir / fn.get<std::string>());
+        CHECK(text.size() < 16000000);
+        nlohmann::json one = nlohmann::json::parse(text, nullptr, false);
+        CHECK(!one.is_discarded());
+        if (one.is_discarded()) return;
+        CHECK(one["format"] == 2 && one["clips"].size() == 1);
+        for (const nlohmann::json& c : one["clips"]) j["clips"].push_back(c);
     }
-    std::remove(path.c_str());
-    nlohmann::json j = nlohmann::json::parse(text, nullptr, false);
-    CHECK(!j.is_discarded());
-    if (j.is_discarded()) return;
+    std::error_code ec;
+    fs::remove_all(dir, ec);
     CHECK(j["format"] == 2);
     int engineClips = 0;
     bool house = false, auto_ = false;
@@ -535,7 +560,7 @@ TEST(TestPreview_EngineExport)
         CHECK(beatsSorted);
         CHECK(c["rot"].size() == (size_t)c["frames"].get<int>() * c["joints"].size() * 4);
         if (c["styleName"] == "House") { house = true; CHECK(phrases.size() >= 2); }
-        if (c["styleName"] == "Auto") { auto_ = true; CHECK(silence); CHECK(peak); CHECK(c["frames"].get<int>() == 2700); }
+        if (c["styleName"] == "Auto") { auto_ = true; CHECK(silence); CHECK(peak); CHECK(c["frames"].get<int>() == 3300); }
         else CHECK(c["counts"] == 64);
     }
     Exporter ex;
