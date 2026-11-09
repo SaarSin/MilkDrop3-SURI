@@ -192,7 +192,8 @@ TEST(TestLibrary_Loads)
 
     const char* motions[] = { "core.head-nod", "core.sway", "core.knee-bounce", "core.arm-wave", "core.body-wave",
                               "house.jacking", "hiphop.bounce", "chillout.slow-wave", "clip.idle", "clip.walk",
-                              "clip.hiphop", "clip.house", "clip.peak", "clip.run" };
+                              "clip.hiphop", "clip.house", "clip.peak", "clip.run", "core.step-touch",
+                              "core.two-step", "core.shoulder-roll", "core.head-isolation", "core.arm-lift" };
     for (const char* id : motions) { if (reg.FindMotion(id) < 0) { printf("  missing motion %s\n", id); CHECK(false); } }
     const char* styles[] = { "core.style", "house.style", "hiphop.style", "chillout.style" };
     for (const char* id : styles) { if (reg.FindStyle(id) < 0) { printf("  missing style %s\n", id); CHECK(false); } }
@@ -202,13 +203,18 @@ TEST(TestLibrary_Loads)
     CHECK(hh >= 0 && reg.styles[hh].countRates.size() == 2 && reg.styles[hh].countRates[0] == 1.f &&
           reg.styles[hh].countRates[1] == 0.5f);
 
-    // shipped phrases: one main move plus at most one subtle accent, or two primaries on disjoint regions
+    // shipped phrases: at every count, one main move plus at most one subtle accent, or two primaries on disjoint
+    // regions (a 16-count phrase may change its primaries at count 8)
     for (const Phrase& p : reg.phrases) {
-        int prim = 0, acc = 0;
-        for (const Layer& l : p.layers) (l.role == "primary" ? prim : acc)++;
-        if (prim < 1 || prim > 2 || acc > 1 || (prim == 2 && acc > 0)) {
-            printf("  phrase %s: %d primaries, %d accents\n", p.id.c_str(), prim, acc);
-            CHECK(false);
+        for (float c = 0; c < (float)p.lengthCounts; c += 0.25f) {
+            int prim = 0, acc = 0;
+            for (const Layer& l : p.layers)
+                if (l.start <= c && c < l.end) (l.role == "primary" ? prim : acc)++;
+            if (prim < 1 || prim > 2 || acc > 1 || (prim == 2 && acc > 0)) {
+                printf("  phrase %s at count %.2f: %d primaries, %d accents\n", p.id.c_str(), c, prim, acc);
+                CHECK(false);
+                break;
+            }
         }
     }
 }
