@@ -45,7 +45,7 @@ M4 ends with a preview of whole engine runs, so the user can review and tune how
 - **Clip time across repeats:** a layer that covers the whole phrase (`start == 0` and `end == lengthCounts`) keeps its clip time and its track count across the repeats of one run, instead of restarting at each phrase boundary. Otherwise a 16-count clip would pop every 16 counts. §9.2 ("t = 0 when its layer starts") still holds for the run's first play and for partial layers. If this is wrong, a clip loops at its own length inside long runs.
 - **Minimum hold:** the run adds whole phrases until at least `minRunSec` has passed. In T5's case that is exactly the one extra phrase §8.4 names. If this is wrong, a very short phrase can repeat more than once.
 - **Grid start after a state change:** a run started by a state change sets `runStartBeat = floor(beatPosition · countRate) / countRate`. It starts at count `frac`, and its boundaries stay on beats (needed for T1). If this is wrong, the first phrase after a state change is up to one count short, and the state fade hides it.
-- **Smoothing lag (M3a review, M6):** smoothing at τ = 0.12 s delays a 1-count move by about 75–100 ms and halves it. The run evaluates track motions at `count + leadCounts`, with `leadCounts = smoothingSec · bpmS / 60 · countRate`. `tuning.json` `smoothingSec` goes from 0.12 to 0.06. The user judges the result in Task 7.
+- **Smoothing lag (M3a review, M6):** smoothing at τ = 0.12 s delays a 1-count move by about 75–100 ms and halves it. The run evaluates track motions at `count + leadCounts`, with `leadCounts = smoothingSec · bpmS / 60 · countRate`. `tuning.json` `smoothingSec` goes from 0.12 to 0.09 (first planned as 0.06; 0.06 broke the hiphop feet bound, ledger ruling A). The user judges the result in Task 7.
 - **States pick their phrase with the planner's score,** restricted to the `core` pool entries carrying the state's tag (`idle`, `warmup` or `peak`; `free-run` in free-run mode), with novelty and the same PRNG.
 - **Built-in descriptors' safe motion:** `MixamoDescriptor` and `GenericDescriptor` set `fallback = ["clip.idle", "core.sway", "core.head-nod"]`. Ids that are not in the registry are skipped.
 - **Determinism golden (PL2):** a text file `code/tests/dance/fixtures/snapshots/engine-120s.txt`, one line per second: `<second> <state> <phrase id> <fnv1a-64 of the output pose bytes, hex>`. It is produced by the Release x86 build. The test prints a diff and fails when a line differs. Regenerate it with `unit_tests.exe --write-golden` only when a change of output is intended, and say so in the commit message.
@@ -124,7 +124,7 @@ unsigned LayerRegionMask(const Registry& reg, const Motion& m, const Layer& l); 
 **Files:**
 - Create: `code/vis_milk2/dance/runs.h/.cpp` (this task adds `RunPlayer`; Task 4 adds `Crossfade` to the same files)
 - Create: `code/tests/dance/test_runs.cpp` (and add it to `code/tests/unit_tests.vcxproj` and `.filters` next to the other `dance\` tests)
-- Modify: `content/dance/tuning.json` (`smoothingSec` 0.06, per the ruling)
+- Modify: `content/dance/tuning.json` (`smoothingSec` 0.09 (planned as 0.06; 0.06 broke the hiphop feet bound, ruling A))
 
 **Interfaces:**
 - Consumes: `Registry`, `Phrase`, `Layer`, `BoundCharacter` (usability), `ClipPlayer`, `ActiveLayer`, `LayerRegionMask` (Task 2).

@@ -441,8 +441,9 @@ TEST(TestEngine_PL2_Golden)
     CHECK(diffs == 0);
 }
 
-// Review Focus 2: a run-end fade, silence 0.5 s into it, the music back 0.5 s later. Both state changes retarget from
-// the frozen pose, and no frame steps a joint beyond the speed limit (+1 %).
+// Review Focus 2 and spec T7: a run-end fade, silence 0.5 s into it, the music back 0.5 s later. Both state changes
+// retarget from the frozen pose. The speed check alone cannot prove "no jump" (PostProcess limits the step whatever goes
+// in), so on each retarget frame the pre-PostProcess pose (LastRaw) must equal the previous visible pose.
 TEST(TestEngine_DoubleStateChangeNoJump)
 {
     DanceEngine e;
@@ -454,6 +455,11 @@ TEST(TestEngine_DoubleStateChangeNoJump)
     const float dt = 1.0f / 60.0f;
     double fadeAt = -1;
     bool frozenAtSilence = false, frozenAtReturn = false, silenceSeen = false, warmSeen = false;
+    Pose prevOut;
+    bool hasPrev = false, prevFading = false;
+    long long prevRuns = 0;
+    int retargetFrames = 0;
+    bool retargetContinuous = true;
     for (int f = 1; f <= 60 * 60; f++) {
         const double t = f / 60.0;
         const bool silent = fadeAt > 0 && t > fadeAt + 0.5 && t <= fadeAt + 1.0;
@@ -461,6 +467,11 @@ TEST(TestEngine_DoubleStateChangeNoJump)
         sp.Add(out, dt, t);
         const EngineStatus s = e.Status();
         const EngineRunInfo r = e.RunInfo();
+        if (hasPrev && prevFading && r.byStateChange && r.runsStarted != prevRuns && r.fadeFromFrozen) {
+            retargetFrames++;
+            if (!SamePose(e.LastRaw(), prevOut, 1e-5f)) retargetContinuous = false;
+        }
+        prevOut = out; hasPrev = true; prevFading = s.fading; prevRuns = r.runsStarted;
         if (fadeAt < 0 && t > 10 && s.state == DanceState::Normal && s.fading && !r.byStateChange && !r.fadeFromFrozen) {
             fadeAt = t;
             printf("  run-end fade of %.2f s at %.2f s\n", r.fadeSeconds, t);
@@ -473,6 +484,101 @@ TEST(TestEngine_DoubleStateChangeNoJump)
     CHECK(silenceSeen && frozenAtSilence);
     CHECK(warmSeen && frozenAtReturn);
     CHECK(sp.worst <= 1.01);
+    CHECK(retargetFrames >= 2);
+    CHECK(retargetContinuous);
+}
+
+// Review M1: with no eligible content (Neutral plans) a run end must not fade neutral into neutral: after the start-up
+// fade no fade is active and no new run starts while the music plays steadily.
+TEST(TestEngine_NeutralRunsNoSelfFade)
+{
+    RigModel rig;
+    rig.rootAncestors = Mat4Identity();
+    rig.height = 1.0f;
+    rig.joints.push_back(MakeJoint("root", -1, { 0, 0, 0 }));
+    rig.joints.push_back(MakeJoint("foot", 0, { 0.1f, 0.1f, 0 }));
+    Character side;
+    side.id = "char.foot-only";
+    side.hasJoint[(int)Joint::LeftFoot] = true;
+    side.joints[(int)Joint::LeftFoot].bone = "foot";
+    DanceEngine e;
+    CHECK(Setup(&e, rig, "foot.glb", &side));
+    e.Start(Session(1));
+    Music mu;
+    Pose out;
+    const float dt = 1.0f / 60.0f;
+    long long runsAt10 = -1;
+    bool fadeLate = false;
+    for (int f = 1; f <= 60 * 60; f++) {
+        const double t = f / 60.0;
+        e.Update(mu.Step(dt, 124.f, 0.9f, 0.6f), dt, &out);
+        const EngineRunInfo r = e.RunInfo();
+        CHECK(r.source == PlanSource::Neutral);
+        if (t >= 12.0 && runsAt10 < 0) runsAt10 = r.runsStarted;
+        if (t > 12.0 && e.Status().fading) fadeLate = true;
+    }
+    printf("  M1: runs started by 12 s %lld, at 60 s %lld\n", runsAt10, e.RunInfo().runsStarted);
+    CHECK(!fadeLate);
+    CHECK(e.RunInfo().runsStarted == runsAt10);
+}
+
+// Review M3 (PL4, T6 ruling): House at 124 BPM, then the music drops to 90 BPM (Hip-Hop scores clearly higher). The
+// style may change only at a run end (never on a frame without a run end), only after styleHoldCounts (16) counts in
+// the style (counts = beats * countRate), and not before minRunSec.
+TEST(TestEngine_PL4_StyleSwitchAtRunEnd)
+{
+    DanceEngine e;
+    CHECK(Setup(&e, HumanRig(), "skeleton-30k-slim.glb"));
+    e.Start(Session(11));
+    Music mu;
+    Pose out;
+    const float dt = 1.0f / 60.0f;
+    std::string cur;
+    double styleBeat = 0, styleSec = 0;
+    int switches = 0;
+    bool offRunEnd = false, tooEarly = false, wasHouse = false, becameHip = false;
+    long long prevRuns = 0, prevCont = 0;
+    for (int f = 1; f <= 80 * 60; f++) {
+        const double t = f / 60.0;
+        e.Update(mu.Step(dt, t <= 30.0 ? 124.f : 90.f, 0.9f, 0.6f), dt, &out);
+        const EngineStatus s = e.Status();
+        const EngineRunInfo r = e.RunInfo();
+        const bool runEnd = r.runsStarted != prevRuns || r.runsContinued != prevCont;
+        const bool stateChange = r.byStateChange && r.runsStarted != prevRuns;
+        prevRuns = r.runsStarted; prevCont = r.runsContinued;
+        if (s.state != DanceState::Normal || !s.styleId[0]) continue;
+        if (cur != s.styleId) {
+            if (!cur.empty()) {
+                switches++;
+                if (!runEnd || stateChange) offRunEnd = true;
+                const double counts = (e.BeatPosition() - styleBeat) * (double)r.countRate;
+                printf("  PL4: %s -> %s at %.2f s after %.1f counts, %.1f s in style\n", cur.c_str(), s.styleId, t,
+                       counts, t - styleSec);
+                if (counts < 16.0 - 1.0 || t - styleSec < 8.0) tooEarly = true;
+                if (cur == "house.style" && !std::strcmp(s.styleId, "hiphop.style")) becameHip = true;
+            }
+            if (!std::strcmp(s.styleId, "house.style")) wasHouse = true;
+            cur = s.styleId; styleBeat = e.BeatPosition(); styleSec = t;
+        }
+    }
+    CHECK(wasHouse);
+    CHECK(becameHip);
+    CHECK(!offRunEnd);
+    CHECK(!tooEarly);
+}
+
+// Review M2: the first-frame state change carries fadeSec 0; the engine falls back to stateFadeSec (2 s) in every
+// branch, so the start-up fade is 2 s and still active after the first frame.
+TEST(TestEngine_FirstFrameFadeUsesStateFadeSec)
+{
+    DanceEngine e;
+    CHECK(Setup(&e, HumanRig(), "skeleton-30k-slim.glb"));
+    e.Start(Session(2));
+    Music mu;
+    Pose out;
+    e.Update(mu.Step(1.0f / 60.0f, 124.f, 0.9f, 0.6f), 1.0f / 60.0f, &out);
+    CHECK(e.Status().fading);
+    CHECK(std::fabs(e.RunInfo().fadeSeconds - 2.0f) < 1e-6f);
 }
 
 // Review Focus 5: two hours at 30 fps on the shipped model (tempo changes, drops, silences, free-run), then ten minutes

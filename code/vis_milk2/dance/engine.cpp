@@ -253,8 +253,9 @@ void DanceEngine::Update(const MusicSnapshot& m, float dtSec, Pose* out)
         const PlanSource src = PlanFor(st, st == DanceState::Normal, &plan);
         const double rate = (double)(plan.phrase >= 0 ? SafeRate(plan.countRate) : 1.f);
         const double startBeat = std::floor(beat * rate) / rate;   // ruling "Grid start after a state change"
-        if (fade_.Active()) fade_.Retarget(visible_, sc.fadeSec > 0.f ? sc.fadeSec : (float)reg_.tuning.stateFadeSec);
-        else fade_.Start(sc.fadeSec);
+        const float fadeSec = sc.fadeSec > 0.f ? sc.fadeSec : (float)reg_.tuning.stateFadeSec;   // 0 = the default, with or without a fade
+        if (fade_.Active()) fade_.Retarget(visible_, fadeSec);
+        else fade_.Start(fadeSec);
         StartRun(plan, src, startBeat, true);
     }
 
@@ -268,7 +269,7 @@ void DanceEngine::Update(const MusicSnapshot& m, float dtSec, Pose* out)
         const PlanSource src = PlanFor(st, false, &plan);
         const RunPlayer& cur = runs_[in_];
         const bool same = plan.phrase == cur.Phrase() && plan.safeMotion == cur.SafeMotion() &&
-                          (plan.phrase >= 0 || plan.safeMotion >= 0) && SafeRate(plan.countRate) == cur.CountRate();
+                          SafeRate(plan.countRate) == cur.CountRate();   // Neutral -> Neutral counts too (no fade to itself)
         if (same) {
             // the same phrase (or safe motion) at the same rate: the run carries on in place, with no fade into
             // itself; this frame's layers stay valid (the run was already updated this frame)
@@ -305,6 +306,7 @@ void DanceEngine::Update(const MusicSnapshot& m, float dtSec, Pose* out)
         BlendPoses(*from, rawIn_, fade_.Weight(), &blend_);
         raw = &blend_;
     }
+    lastRawBlended_ = raw == &blend_;
     composer_.PostProcess(*raw, dt, &visible_);
     fade_.Advance(dt);
 
@@ -314,6 +316,8 @@ void DanceEngine::Update(const MusicSnapshot& m, float dtSec, Pose* out)
         for (size_t j = 0; j < n; j++) out->local[j] = visible_.local[j];
     }
 }
+
+const Pose& DanceEngine::LastRaw() const { return lastRawBlended_ ? blend_ : rawIn_; }
 
 EngineStatus DanceEngine::Status() const
 {

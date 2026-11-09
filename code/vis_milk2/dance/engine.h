@@ -103,6 +103,9 @@ public:
     EngineStatus Status() const;
     double BeatPosition() const { return clock_.BeatPosition(); }   // tests
     EngineRunInfo RunInfo() const;                                  // tests and the preview
+    // Tests: the pose of the last Update before PostProcess (the fade blend when a fade was active, else the incoming
+    // run's composed pose). On a retarget frame it equals the previous visible pose (T7).
+    const Pose& LastRaw() const;
 
 private:
     int CoreStyle() const;                       // the first style with role "core", -1
@@ -144,6 +147,7 @@ private:
     PlanSource source_;
     long long runsStarted_, runsContinued_;
     bool byStateChange_;
+    bool lastRawBlended_ = false;
 
     // per-frame buffers (sized in RegisterCharacter)
     ActiveLayer layersIn_[kMaxComposeLayers];
