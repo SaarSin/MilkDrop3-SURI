@@ -9,6 +9,7 @@
 
 #include "../mini_test.h"
 #include "alloc_count.h"
+#include "test_music.h"
 #include "dance/beat_tracker.h"
 #include "dance/engine.h"
 #include "figure/figure_model.h"
@@ -106,23 +107,6 @@ SessionConfig Session(uint64_t seed, const char* style = "")
     s.styleId = style; s.seed = seed; s.activity = 0.65f;
     return s;
 }
-
-// synthetic snapshots with a continuous beat phase (the true beat counter keeps accumulating across tempo changes)
-struct Music {
-    double beats = 0.3;
-    MusicSnapshot Step(float dt, float bpm, float conf, float energy, bool silent = false, bool drop = false)
-    {
-        beats += (double)bpm / 60.0 * (double)dt;
-        MusicSnapshot s;
-        s.bpm = silent ? 0.f : bpm;
-        s.confidence = silent ? 0.f : conf;
-        s.beatPhase = (float)(beats - std::floor(beats));
-        s.energy = silent ? 0.f : energy;
-        s.silent = silent;
-        s.drop = drop;
-        return s;
-    }
-};
 
 bool PoseFinite(const Pose& p)
 {

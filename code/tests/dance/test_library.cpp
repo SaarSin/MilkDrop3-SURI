@@ -7,15 +7,17 @@
 //     within 0.08 h of neutral horizontally, and a low foot (y within 0.01 h of its minimum) slides at most 0.15 h/s.
 //     Project ruling (M3a final review I3, beyond V1's wording): after a one-cycle settle, neither foot lifts above
 //     nor sinks below its neutral height by more than 0.01 h, at full intensity and at intensity 0.6 (activity 0).
+//     M3b ruling: a motion tagged "step" may lift a foot up to 0.08 h.
 //   * Calm: no track motion turns any joint faster than 360 deg/s at 130 BPM, measured on the motion itself
 //     (EvaluateTracks deltas at full weight and intensity, before the speed limit and the smoothing).
 //   * SpecL1Adjacent: adjacent accents and adjacent same-region primaries are valid layer layouts.
-//   * HipHopHalfTime: every phrase of the hiphop.style pool, played by the RunPlayer at count rate 1 and 0.5, passes
-//     Calm (each active track layer at full weight and intensity, 130 BPM) and the phrase-level V1 of StepPhrasesV1
-//     (track-only phrases; a clip phrase plays the clip's own footwork, outside V1 as in SpecV1).
 //   * DogHeadNod: the char.dog-head rig (Neck, Head only) can do core.head-nod and no leg or arm motion.
-//   * StepPhrasesV1 (M3b): phrase-level V1 at every count rate of the styles whose pools hold the phrase.
-//   * AutoStyleStable124 (M3b review focus 2): Auto at a steady 124 BPM does not flip between the overlapping styles.
+//   * PhrasesV1 (M3b): phrase-level V1 on every track-only phrase, at the in-band tempos of every style whose pool
+//     holds it (each count rate, the band's min and max), 120 BPM for a phrase in no dance pool; the step lift limit
+//     (0.08 h) only for a phrase with a step motion.
+//   * PhrasesCalm (M3b, review focus 3 included): Calm on every pooled phrase at each count rate, at the band's max.
+//   * AutoStyleStable124 (M3b review focus 2): Auto at a steady 124 BPM does not flip between the overlapping styles;
+//     a tempo ramp makes it switch, and every switch keeps the styleHoldCounts spacing.
 //   * DogBindsNewStyles (M3b review focus 4): the dog binds the whole library; an unusable phrase has a reason.
 
 #include "../mini_test.h"
@@ -26,10 +28,10 @@
 #include "dance/motion.h"
 #include "dance/runs.h"
 #include "figure/figure_model.h"
+#include "test_music.h"
 
 #include <algorithm>
 #include <cmath>
-#include <cstring>
 #include <filesystem>
 #include <functional>
 #include <string>
@@ -115,13 +117,13 @@ bool HasTag(const Motion& m, const char* tag)
     return false;
 }
 
-// fills the layers of one frame (count = counts elapsed, t = seconds elapsed) and returns how many
-typedef std::function<int(double count, double t, ActiveLayer* out)> LayerSource;
+// fills the layers of one frame (beat = music beats elapsed, t = seconds elapsed) and returns how many
+typedef std::function<int(double beat, double t, ActiveLayer* out)> LayerSource;
 
-// The V1 foot measurement over `counts` counts at 120 BPM and 60 fps, plus `settleCounts` more. Distance and low-foot
-// speed: the first `counts` counts (unfiltered start included). Lift and sink: after the settle (what is seen).
+// The V1 foot measurement over `beats` music beats at `bpm` and 60 fps, plus `settleBeats` more. Distance and low-foot
+// speed: the first `beats` beats (unfiltered start included). Lift and sink: after the settle (what is seen).
 FootStats MeasureFeetFrom(const RigModel& rig, const BoundCharacter& bc, const Registry& reg, const LayerSource& src,
-                          double counts, double settleCounts, float activity)
+                          double beats, double settleBeats, float activity, double bpm)
 {
     FootStats st;
     const int n = (int)rig.joints.size();
@@ -131,9 +133,9 @@ FootStats MeasureFeetFrom(const RigModel& rig, const BoundCharacter& bc, const R
     std::vector<Mat4> gN(n, Mat4Identity()), g(n, Mat4Identity());
     ComputeGlobals(rig, bc.order, bc.neutral, &gN);
 
-    const double bpm = 120, fps = 60, dt = 1.0 / fps;
-    const int frames = (int)std::lround(counts * 60.0 / bpm * fps);
-    const int settle = (int)std::lround(settleCounts * 60.0 / bpm * fps);
+    const double fps = 60, dt = 1.0 / fps;
+    const int frames = (int)std::lround(beats * 60.0 / bpm * fps);
+    const int settle = (int)std::lround(settleBeats * 60.0 / bpm * fps);
     PoseComposer pc;
     pc.Bind(rig, bc, reg.tuning);
     pc.ResetFilter();
@@ -162,39 +164,109 @@ FootStats MeasureFeetFrom(const RigModel& rig, const BoundCharacter& bc, const R
             st.maxDist = std::fmax(st.maxDist, dist);
             if (f > 0 && p.y <= ymin + 0.01f * H) {
                 const Vec3& q = pos[s][f - 1];
-                const float sp = (float)(std::hypot(p.x - q.x, p.z - q.z) / H / dt);                st.maxLowSpeed = std::fmax(st.maxLowSpeed, sp);
+                const float sp = (float)(std::hypot(p.x - q.x, p.z - q.z) / H / dt);
+                st.maxLowSpeed = std::fmax(st.maxLowSpeed, sp);
             }
         }
     }
     return st;
 }
 
-// synthetic snapshots with a continuous beat phase (copied from test_engine.cpp's Music; no shared header)
-struct Music {
-    double beats = 0.3;
-    MusicSnapshot Step(float dt, float bpm, float conf, float energy)
-    {
-        beats += (double)bpm / 60.0 * (double)dt;
-        MusicSnapshot s;
-        s.bpm = bpm;
-        s.confidence = conf;
-        s.beatPhase = (float)(beats - std::floor(beats));
-        s.energy = energy;
-        s.silent = false;
-        s.drop = false;
-        return s;
-    }
-};
-
-// the same for fixed layers: each layer's count is the counts elapsed
+// the same for fixed layers at 120 BPM: each layer's count is the beats elapsed (count rate 1)
 FootStats MeasureFeet(const RigModel& rig, const BoundCharacter& bc, const Registry& reg, const ActiveLayer* layers,
-                      int count, double counts, double settleCounts, float activity)
+                      int count, double beats, double settleBeats, float activity)
 {
     return MeasureFeetFrom(rig, bc, reg,
-        [&](double c, double, ActiveLayer* out) {
-            for (int i = 0; i < count; i++) { out[i] = layers[i]; out[i].count = c; }
+        [&](double beat, double, ActiveLayer* out) {
+            for (int i = 0; i < count; i++) { out[i] = layers[i]; out[i].count = beat; }
             return count;
-        }, counts, settleCounts, activity);
+        }, beats, settleBeats, activity, 120.0);
+}
+
+// One tempo a pooled phrase plays at: a dance style whose pool holds it, one of the style's count rates, and a count
+// tempo at an edge of the style's band. Per spec 10.2 the planner picks rate r when bpmS * r fits the band, so the
+// music runs at countBpm / r and the counts at countBpm / 60 per second.
+struct PhraseTempo { std::string style; float rate; float countBpm; };
+
+// The tempos of a phrase: every dance style (not the core fallback, whose 40-220 band is a catch-all) whose pool
+// holds it, each of its count rates (1 when it has none), at the band's min and max (only the max when maxOnly).
+// Empty for a phrase in no dance pool.
+std::vector<PhraseTempo> PoolTempos(const Registry& reg, const std::string& phrase, bool maxOnly)
+{
+    std::vector<PhraseTempo> out;
+    for (const Style& s : reg.styles) {
+        if (s.role == "core") continue;
+        bool inPool = false;
+        for (const auto& e : s.phrasePool) if (e.phrase == phrase) inPool = true;
+        if (!inPool) continue;
+        const std::vector<float> rates = s.countRates.empty() ? std::vector<float>{ 1.f } : s.countRates;
+        for (float r : rates) {
+            if (!maxOnly) out.push_back({ s.id, r, s.bpmMin });
+            out.push_back({ s.id, r, s.bpmMax });
+        }
+    }
+    return out;
+}
+
+// One Auto run (no lock, seed 1, energy 0.6) of `seconds` seconds at the tempo bpmAt(t). Counts the style changes and
+// checks their spacing: the counts in a style are summed as the engine sums them (each Normal frame adds its beat
+// advance times the count rate of the run that played it), and every change made with no other state in between
+// must come at least styleHoldCounts counts after the previous one.
+struct AutoStyleStats { int changes = 0, changesAfter20 = 0, spaced = 0; bool tooClose = false; std::string last; };
+
+AutoStyleStats RunAutoStyle(const char* label, const std::function<float(double)>& bpmAt, int seconds)
+{
+    AutoStyleStats r;
+    RigModel rig;   // outlives the engine
+    CHECK(LoadShippedRig(&rig));
+    if (rig.joints.empty()) return r;
+    DanceEngine e;
+    Diagnostics d;
+    CHECK(e.LoadContent((Repo() / "content" / "dance").wstring(), &d));
+    CHECK(d.items.empty());
+    const CompatibilityReport rep = e.RegisterCharacter(rig, nullptr, "skeleton-30k-slim.glb");
+    CHECK(rep.status == "OK");
+    Registry reg;   // the same library, for the tuning
+    CHECK(LoadLibrary(&reg));
+    SessionConfig sc;
+    sc.styleId = ""; sc.seed = 1; sc.activity = 0.65f;
+    e.Start(sc);
+    Music mu;
+    Pose out;
+    const float dt = 1.0f / 60.0f;
+    const double hold = (double)reg.tuning.styleHoldCounts;
+    double counts = 0;
+    bool wasNormal = false, clean = false;   // clean: Normal on every frame since the last change
+    for (int f = 1; f <= seconds * 60; f++) {
+        const double t = f / 60.0;
+        const double beat0 = e.BeatPosition();
+        const double rate0 = (double)e.RunInfo().countRate;
+        e.Update(mu.Step(dt, bpmAt(t), 0.9f, 0.6f), dt, &out);
+        const EngineStatus s = e.Status();
+        const bool normal = s.state == DanceState::Normal && s.styleId[0];
+        if (!normal) { wasNormal = false; clean = false; continue; }
+        if (wasNormal) counts += (e.BeatPosition() - beat0) * rate0;
+        wasNormal = true;
+        if (r.last == s.styleId) continue;
+        if (!r.last.empty()) {
+            r.changes++;
+            if (t > 20.0) r.changesAfter20++;
+            printf("  %s: %s -> %s at %.2f s (%.1f BPM), %.2f counts in the style%s\n", label, r.last.c_str(),
+                   s.styleId, t, bpmAt(t), counts, clean ? "" : " (not checked: another state in between)");
+            if (clean) {
+                r.spaced++;
+                if (counts < hold - 1e-3) r.tooClose = true;
+            }
+        } else {
+            printf("  %s: first style %s at %.2f s\n", label, s.styleId, t);
+        }
+        r.last = s.styleId;
+        counts = 0;
+        clean = true;
+    }
+    printf("  %s: %d style changes, %d after 20 s, %d spacing-checked, last style %s\n", label, r.changes,
+           r.changesAfter20, r.spaced, r.last.c_str());
+    return r;
 }
 
 }  // namespace
@@ -307,10 +379,12 @@ TEST(TestLibrary_SpecV1)
     CHECK(checked >= 8);
 }
 
-// V1 on whole phrases that contain a step motion, composed as the engine does (RunPlayer: accents, windows, weights,
-// region masks). The phrase length plus one settle cycle, activities 1.0 and 0.0, at every count rate of every style
-// whose pool holds the phrase (rate 1 for a phrase in no pool; Task 3 review I1). Skips while no such phrase exists.
-TEST(TestLibrary_StepPhrasesV1)
+// V1 on whole track-only phrases, composed as the engine does (RunPlayer: accents, windows, weights, region masks,
+// the track lead). The phrase length plus one settle cycle, activities 1.0 and 0.0. A phrase in a dance pool is
+// measured at its in-band tempos (PoolTempos: each style, each count rate, the band's min and max); a phrase in no
+// dance pool at 120 BPM, rate 1. The lift limit is 0.08 h only for a phrase with a step motion, else 0.01 h (the
+// SpecV1 ruling). A phrase with a clip layer plays the clip's own footwork and is outside V1, as in SpecV1.
+TEST(TestLibrary_PhrasesV1)
 {
     Registry reg;
     RigModel rig;
@@ -321,9 +395,10 @@ TEST(TestLibrary_StepPhrasesV1)
     BoundCharacter bc;
     BindCharacter(rig, ch.desc, reg, &bc);
     int checked = 0;
+    std::vector<std::string> stepChecked;
     for (int pi = 0; pi < (int)reg.phrases.size(); pi++) {
         const Phrase& ph = reg.phrases[pi];
-        bool step = false;
+        bool step = false, clip = false;
         double settle = 0;
         for (const Layer& l : ph.layers) {
             const int mi = reg.FindMotion(l.motion);
@@ -331,42 +406,47 @@ TEST(TestLibrary_StepPhrasesV1)
             const Motion& m = reg.motions[mi];
             if (HasTag(m, "step")) step = true;
             if (m.kind == "tracks") settle = std::fmax(settle, (double)m.durationCounts);
+            else clip = true;
         }
-        if (!step) continue;
+        if (clip) { printf("  V1 phrase %-28s skipped (clip layer)\n", ph.id.c_str()); continue; }
         checked++;
-        // every count rate of every style whose pool holds the phrase (a style without countRates plays at 1);
-        // a phrase in no pool is measured at rate 1
-        std::vector<float> rates;
-        for (const Style& s : reg.styles) {
-            bool inPool = false;
-            for (const auto& e : s.phrasePool) if (e.phrase == ph.id) inPool = true;
-            if (!inPool) continue;
-            const std::vector<float> sr = s.countRates.empty() ? std::vector<float>{ 1.f } : s.countRates;
-            for (float r : sr) if (std::find(rates.begin(), rates.end(), r) == rates.end()) rates.push_back(r);
-        }
-        if (rates.empty()) rates.push_back(1.f);
-        for (float rate : rates) {
-            RunPlan plan; plan.phrase = pi; plan.countRate = rate; plan.plays = 1; plan.safeMotion = -1;
-            const double beats = ph.lengthCounts / rate;   // one whole phrase
+        if (step) stepChecked.push_back(ph.id);
+        const float liftLimit = step ? 0.08f : 0.01f;
+        std::vector<PhraseTempo> tempos = PoolTempos(reg, ph.id, false);
+        if (tempos.empty()) tempos.push_back({ "no pool", 1.f, 120.f });
+        for (const PhraseTempo& tp : tempos) {
+            RunPlan plan; plan.phrase = pi; plan.countRate = tp.rate; plan.plays = 1; plan.safeMotion = -1;
+            const float bpm = tp.countBpm / tp.rate;        // the music tempo
+            const double beats = ph.lengthCounts / tp.rate;  // one whole phrase
+            const float lead = TrackLeadCounts((float)reg.tuning.smoothingSec, bpm, tp.rate);
             for (float act : { 1.f, 0.f }) {
                 RunPlayer rp;
                 rp.Bind(rig, reg, bc);
                 rp.Start(plan, 0, 0);
-                const float lead = TrackLeadCounts((float)reg.tuning.smoothingSec, 120.f, rate);
                 const FootStats st = MeasureFeetFrom(rig, bc, reg,
-                    [&](double c, double t, ActiveLayer* out) { return rp.Update(c, t, 1.f / 60, 120.f, lead, out); },
-                    beats, settle / rate, act);
-                printf("  V1 phrase %-28s rate %.1f i %s  dist %.4f h  low-foot speed %.4f h/s  lift %.4f h  sink %.4f h\n",
-                       ph.id.c_str(), rate, act > 0.5f ? "1.0" : "0.0", st.maxDist, st.maxLowSpeed, st.maxLift,
-                       st.maxSink);
-                if (st.maxDist > 0.08f || st.maxLowSpeed > 0.15f || st.maxLift > 0.08f || st.maxSink > 0.01f) {
-                    printf("  V1 PHRASE FAIL %s rate %.1f\n", ph.id.c_str(), rate);
+                    [&](double beat, double t, ActiveLayer* out) { return rp.Update(beat, t, 1.f / 60, bpm, lead, out); },
+                    beats, settle / tp.rate, act, bpm);
+                printf("  V1 phrase %-28s %-15s rate %.1f %5.1f BPM i %s  dist %.4f h  low-foot speed %.4f h/s  "
+                       "lift %.4f h  sink %.4f h\n", ph.id.c_str(), tp.style.c_str(), tp.rate, bpm,
+                       act > 0.5f ? "1.0" : "0.0", st.maxDist, st.maxLowSpeed, st.maxLift, st.maxSink);
+                if (st.maxDist > 0.08f || st.maxLowSpeed > 0.15f || st.maxLift > liftLimit || st.maxSink > 0.01f) {
+                    printf("  V1 PHRASE FAIL %s %s rate %.1f %.1f BPM\n", ph.id.c_str(), tp.style.c_str(), tp.rate, bpm);
                     CHECK(false);
                 }
             }
         }
     }
-    if (checked == 0) printf("  StepPhrasesV1: no phrase has a motion tagged \"step\" yet; skipped\n");
+    // every shipped stepping phrase is measured (a renamed step tag or a lost step layer drops coverage loudly)
+    const char* stepping[] = { "core.step-and-roll", "trance.reach-and-pulse", "house.shuffle-eight",
+                               "house.step-and-jack", "hiphop.roll-and-step", "deephouse.groove-eight",
+                               "deephouse.roll-and-two-step" };
+    for (const char* id : stepping) {
+        if (std::find(stepChecked.begin(), stepChecked.end(), id) == stepChecked.end()) {
+            printf("  V1 phrase %s not measured as a stepping phrase\n", id);
+            CHECK(false);
+        }
+    }
+    CHECK(checked >= 19);
 }
 
 TEST(TestLibrary_Calm)
@@ -432,10 +512,11 @@ TEST(TestLibrary_SpecL1Adjacent)
     }
 }
 
-// Review focus 3: Hip-Hop plays at count rate 0.5 (half time) as well as 1. Every phrase of its pool, played by the
-// RunPlayer at both rates, passes Calm (each active track layer's own rotation speed, full weight and intensity,
-// 130 BPM, measured on the layer's motion as TestLibrary_Calm does) and the phrase-level V1 of StepPhrasesV1.
-TEST(TestLibrary_HipHopHalfTime)
+// Calm on whole pooled phrases (review focus 3 among them: Hip-Hop at count rate 0.5 as well as 1). Every phrase of
+// every dance style's pool, played by the RunPlayer at each of the style's count rates at the band's max count tempo
+// (the fastest in-band play): each active track layer's own rotation speed (full weight and intensity, measured on
+// the layer's motion as TestLibrary_Calm does) stays at or below 360 deg/s. Clip layers are outside Calm.
+TEST(TestLibrary_PhrasesCalm)
 {
     Registry reg;
     RigModel rig;
@@ -445,88 +526,61 @@ TEST(TestLibrary_HipHopHalfTime)
     DescriptorChoice ch = ChooseDescriptor(rig, "skeleton-30k-slim.glb", nullptr, reg);
     BoundCharacter bc;
     BindCharacter(rig, ch.desc, reg, &bc);
-    const int si = reg.FindStyle("hiphop.style");
-    CHECK(si >= 0);
-    if (si < 0) return;
     int checked = 0;
-    for (const auto& entry : reg.styles[si].phrasePool) {
-        const int pi = reg.FindPhrase(entry.phrase);
-        if (pi < 0) { printf("  missing phrase %s\n", entry.phrase.c_str()); CHECK(false); continue; }
+    bool hipHopHalf = false;
+    for (int pi = 0; pi < (int)reg.phrases.size(); pi++) {
         const Phrase& ph = reg.phrases[pi];
-        checked++;
-        double settle = 0;
-        bool clip = false;
-        for (const Layer& l : ph.layers) {
-            const int mi = reg.FindMotion(l.motion);
-            if (mi < 0) continue;
-            if (reg.motions[mi].kind == "tracks") settle = std::fmax(settle, (double)reg.motions[mi].durationCounts);
-            else clip = true;
-        }
-        for (float rate : { 1.f, 0.5f }) {
-            RunPlan plan; plan.phrase = pi; plan.countRate = rate; plan.plays = 1; plan.safeMotion = -1;
-            const double beats = ph.lengthCounts / rate;   // one whole phrase
-
-            // Calm: per active track layer (keyed by motion and region mask), the joint speed between frames
-            {
-                const double bpm = 130, fps = 240, dt = 1.0 / fps;
-                RunPlayer rp;
-                rp.Bind(rig, reg, bc);
-                rp.Start(plan, 0, 0);
-                ActiveLayer layers[kMaxComposeLayers];
-                struct Prev { int motion; unsigned mask; MotionDeltas d; };
-                std::vector<Prev> prev, cur;
-                float maxSpeed = 0;
-                std::string where = "-";
-                const int frames = (int)std::lround(beats * 60.0 / bpm * fps);
-                for (int f = 0; f <= frames; f++) {
-                    const double t = f * dt;
-                    const int n = rp.Update(bpm / 60.0 * t, t, (float)dt, (float)bpm, 0.f, layers);
-                    cur.clear();
-                    for (int k = 0; k < n; k++) {
-                        const ActiveLayer& L = layers[k];
-                        if (L.motion < 0 || reg.motions[L.motion].kind != "tracks") continue;
-                        Prev p; p.motion = L.motion; p.mask = L.regionMask;
-                        EvaluateTracks(reg.motions[L.motion], L.count, L.span, L.stretch, &p.d);
-                        for (const Prev& q : prev) {
-                            if (q.motion != p.motion || q.mask != p.mask) continue;
-                            for (int j = 0; j < (int)Joint::Count; j++) {
-                                if (!p.d.joint[j].hasRot || !q.d.joint[j].hasRot) continue;
-                                const float sp = (float)(AngleBetweenDeg(q.d.joint[j].rot, p.d.joint[j].rot) / dt);
-                                if (sp > maxSpeed) {
-                                    maxSpeed = sp;
-                                    where = reg.motions[L.motion].id + " " + JointName((Joint)j);
-                                }
+        const std::vector<PhraseTempo> tempos = PoolTempos(reg, ph.id, true);
+        if (!tempos.empty()) checked++;
+        for (const PhraseTempo& tp : tempos) {
+            if (tp.style == "hiphop.style" && tp.rate == 0.5f) hipHopHalf = true;
+            RunPlan plan; plan.phrase = pi; plan.countRate = tp.rate; plan.plays = 1; plan.safeMotion = -1;
+            const double bpm = tp.countBpm / tp.rate, fps = 240, dt = 1.0 / fps;
+            const double beats = ph.lengthCounts / tp.rate;   // one whole phrase
+            RunPlayer rp;
+            rp.Bind(rig, reg, bc);
+            rp.Start(plan, 0, 0);
+            ActiveLayer layers[kMaxComposeLayers];
+            // per active track layer (keyed by motion and region mask), the joint speed between frames
+            struct Prev { int motion; unsigned mask; MotionDeltas d; };
+            std::vector<Prev> prev, cur;
+            float maxSpeed = 0;
+            std::string where = "-";
+            const int frames = (int)std::lround(beats * 60.0 / bpm * fps);
+            for (int f = 0; f <= frames; f++) {
+                const double t = f * dt;
+                const int n = rp.Update(bpm / 60.0 * t, t, (float)dt, (float)bpm, 0.f, layers);
+                cur.clear();
+                for (int k = 0; k < n; k++) {
+                    const ActiveLayer& L = layers[k];
+                    if (L.motion < 0 || reg.motions[L.motion].kind != "tracks") continue;
+                    Prev p; p.motion = L.motion; p.mask = L.regionMask;
+                    EvaluateTracks(reg.motions[L.motion], L.count, L.span, L.stretch, &p.d);
+                    for (const Prev& q : prev) {
+                        if (q.motion != p.motion || q.mask != p.mask) continue;
+                        for (int j = 0; j < (int)Joint::Count; j++) {
+                            if (!p.d.joint[j].hasRot || !q.d.joint[j].hasRot) continue;
+                            const float sp = (float)(AngleBetweenDeg(q.d.joint[j].rot, p.d.joint[j].rot) / dt);
+                            if (sp > maxSpeed) {
+                                maxSpeed = sp;
+                                where = reg.motions[L.motion].id + " " + JointName((Joint)j);
                             }
                         }
-                        cur.push_back(p);
                     }
-                    prev.swap(cur);
+                    cur.push_back(p);
                 }
-                printf("  Calm phrase %-24s rate %.1f  max %.1f deg/s (%s)\n", ph.id.c_str(), rate, maxSpeed, where.c_str());
-                if (maxSpeed > 360.f) { printf("  Calm PHRASE FAIL %s\n", ph.id.c_str()); CHECK(false); }
+                prev.swap(cur);
             }
-
-            // V1 at 120 BPM, activities 1.0 and 0.0, the phrase plus one settle cycle. Like SpecV1, V1 covers track
-            // motions only: a phrase with a clip layer (hiphop.groove) plays the clip's own footwork and is skipped.
-            if (clip) { printf("  V1 phrase %-26s rate %.1f  skipped (clip layer)\n", ph.id.c_str(), rate); continue; }
-            for (float act : { 1.f, 0.f }) {
-                RunPlayer rp;
-                rp.Bind(rig, reg, bc);
-                rp.Start(plan, 0, 0);
-                const float lead = TrackLeadCounts((float)reg.tuning.smoothingSec, 120.f, rate);
-                const FootStats st = MeasureFeetFrom(rig, bc, reg,
-                    [&](double c, double t, ActiveLayer* out) { return rp.Update(c, t, 1.f / 60, 120.f, lead, out); },
-                    beats, settle / rate, act);
-                printf("  V1 phrase %-26s rate %.1f i %s  dist %.4f h  low-foot speed %.4f h/s  lift %.4f h  sink %.4f h\n",
-                       ph.id.c_str(), rate, act > 0.5f ? "1.0" : "0.0", st.maxDist, st.maxLowSpeed, st.maxLift, st.maxSink);
-                if (st.maxDist > 0.08f || st.maxLowSpeed > 0.15f || st.maxLift > 0.08f || st.maxSink > 0.01f) {
-                    printf("  V1 HALF-TIME FAIL %s\n", ph.id.c_str());
-                    CHECK(false);
-                }
+            printf("  Calm phrase %-28s %-15s rate %.1f %5.1f BPM  max %.1f deg/s (%s)\n", ph.id.c_str(),
+                   tp.style.c_str(), tp.rate, bpm, maxSpeed, where.c_str());
+            if (maxSpeed > 360.f) {
+                printf("  Calm PHRASE FAIL %s %s rate %.1f\n", ph.id.c_str(), tp.style.c_str(), tp.rate);
+                CHECK(false);
             }
         }
     }
-    CHECK(checked >= 3);
+    CHECK(hipHopHalf);
+    CHECK(checked >= 20);
 }
 
 TEST(TestLibrary_DogHeadNod)
@@ -555,56 +609,27 @@ TEST(TestLibrary_DogHeadNod)
 }
 
 // Review focus 2: Deep House (110-125) and Trance (125-145) overlap House (115-130). In Auto (no lock, seed 1), a steady
-// 124 BPM at energy 0.6 for 120 s: after the first 20 s the style changes at most 3 times, and no two style changes
-// are less than styleHoldCounts counts apart (counts = beats * the playing run's countRate, as in PL4).
+// 124 BPM at energy 0.6 for 120 s: after the first 20 s the style never changes (the run is deterministic, so any
+// change is a regression). A second run ramps the tempo across the bands so that the style does change, and every
+// change is at least styleHoldCounts counts after the previous one (the spacing check is then not vacuous).
 TEST(TestLibrary_AutoStyleStable124)
 {
-    RigModel rig;   // outlives the engine
-    CHECK(LoadShippedRig(&rig));
-    if (rig.joints.empty()) return;
-    DanceEngine e;
-    Diagnostics d;
-    CHECK(e.LoadContent((Repo() / "content" / "dance").wstring(), &d));
-    CHECK(d.items.empty());
-    const CompatibilityReport rep = e.RegisterCharacter(rig, nullptr, "skeleton-30k-slim.glb");
-    CHECK(rep.status == "OK");
-    Registry reg;   // the same library, for the style list and the tuning
+    Registry reg;
     CHECK(LoadLibrary(&reg));
     CHECK(reg.FindStyle("deephouse.style") >= 0);
-    SessionConfig sc;
-    sc.styleId = ""; sc.seed = 1; sc.activity = 0.65f;
-    e.Start(sc);
-    Music mu;
-    Pose out;
-    const float dt = 1.0f / 60.0f;
-    const double hold = (double)reg.tuning.styleHoldCounts;
-    std::string cur;
-    double lastChangeBeat = -1;
-    int changesAfter20 = 0, changes = 0;
-    bool tooClose = false;
-    for (int f = 1; f <= 120 * 60; f++) {
-        const double t = f / 60.0;
-        e.Update(mu.Step(dt, 124.f, 0.9f, 0.6f), dt, &out);
-        const EngineStatus s = e.Status();
-        if (s.state != DanceState::Normal || !s.styleId[0]) continue;
-        if (cur == s.styleId) continue;
-        if (!cur.empty()) {
-            changes++;
-            if (t > 20.0) changesAfter20++;
-            const double counts = (e.BeatPosition() - lastChangeBeat) * (double)e.RunInfo().countRate;
-            printf("  Auto124: %s -> %s at %.2f s, %.1f counts after the last change\n", cur.c_str(), s.styleId, t,
-                   lastChangeBeat >= 0 ? counts : -1.0);
-            if (lastChangeBeat >= 0 && counts < hold - 1.0) tooClose = true;
-            lastChangeBeat = e.BeatPosition();
-        } else {
-            printf("  Auto124: first style %s at %.2f s\n", s.styleId, t);
-        }
-        cur = s.styleId;
-    }
-    printf("  Auto124: %d style changes, %d after 20 s, last style %s\n", changes, changesAfter20, cur.c_str());
-    CHECK(!cur.empty());
-    CHECK(changesAfter20 <= 3);
-    CHECK(!tooClose);
+    const AutoStyleStats steady = RunAutoStyle("Auto124", [](double) { return 124.f; }, 120);
+    CHECK(!steady.last.empty());
+    CHECK(steady.changesAfter20 == 0);
+    CHECK(!steady.tooClose);
+    // 124 BPM for 20 s, then 1 BPM/s up to 145 (Trance), 20 s there, then 2 BPM/s down to 90 (Hip-Hop)
+    const AutoStyleStats ramp = RunAutoStyle("AutoRamp", [](double t) {
+        if (t <= 20.0) return 124.f;
+        if (t <= 41.0) return (float)(124.0 + (t - 20.0));
+        if (t <= 61.0) return 145.f;
+        return (float)std::fmax(90.0, 145.0 - 2.0 * (t - 61.0));
+    }, 150);
+    CHECK(ramp.spaced >= 2);
+    CHECK(!ramp.tooClose);
 }
 
 // Review focus 4: the dog-head character (Neck and Head only) binds the whole library, the new styles included, with
