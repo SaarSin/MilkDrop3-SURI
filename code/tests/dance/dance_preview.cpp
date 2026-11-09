@@ -333,7 +333,7 @@ struct Exporter {
     }
 
     // Appends the engine clips (comma separated, a leading comma when *json already holds clips) : one 64-count clip per dance
-    // style (locked, mid BPM, energy 0.6, seed 1, after a 25 s pre-roll) and the 90 s Auto clip. Labels are listed in *seqs.
+    // style (locked, mid BPM, energy 0.6, seed 1, after a 25 s pre-roll) and the 110 s Auto clip. Labels are listed in *seqs.
     bool ExportEngineClips(std::vector<std::string>* runs, std::vector<std::string>* seqs)
     {
         for (const Style& st : reg.styles) {
@@ -430,7 +430,8 @@ int ExportDancePreview(const std::string& outPath, const std::string& onlyPhrase
     return ExportPreviewFiles(outPath, enginePath, onlyPhrase);
 }
 
-// `--dance-preview-engine <out>`: only the engine clips.
+// `--dance-preview-engine <dir>/preview-engines.json`: only the engine clips, as preview-engine-<n>.json next to the
+// list file. The viewer looks for the list under that exact name, so <out> must be named preview-engines.json.
 int ExportDancePreviewEngine(const std::string& outPath)
 {
     return ExportPreviewFiles(std::string(), outPath, std::string());
@@ -502,7 +503,13 @@ TEST(TestPreview_LongPhrase)
 TEST(TestPreview_EngineExport)
 {
     fs::path dir = fs::temp_directory_path() / "dance-preview-engine-test";
+    std::error_code ec;
+    fs::remove_all(dir, ec);   // no stale files from an earlier run
     fs::create_directories(dir);
+    struct RemoveDir {   // removes the temp dir on every return path
+        fs::path p;
+        ~RemoveDir() { std::error_code e; fs::remove_all(p, e); }
+    } cleanup{ dir };
     auto slurp = [](const fs::path& p) {
         std::string text;
         if (FILE* f = fopen(p.string().c_str(), "rb")) {
@@ -528,8 +535,6 @@ TEST(TestPreview_EngineExport)
         CHECK(one["format"] == 2 && one["clips"].size() == 1);
         for (const nlohmann::json& c : one["clips"]) j["clips"].push_back(c);
     }
-    std::error_code ec;
-    fs::remove_all(dir, ec);
     CHECK(j["format"] == 2);
     int engineClips = 0;
     bool house = false, auto_ = false;
