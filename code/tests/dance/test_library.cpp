@@ -17,10 +17,12 @@
 #include "dance/compose.h"
 #include "dance/content_json.h"
 #include "dance/motion.h"
+#include "dance/runs.h"
 #include "figure/figure_model.h"
 
 #include <cmath>
 #include <filesystem>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -95,8 +97,80 @@ bool HasCode(const Diagnostics& d, const char* code)
     return false;
 }
 
-// V1 measurement for one track motion: max horizontal distance from neutral and max low-foot speed, both in h
+// V1 measurement: max horizontal distance from neutral and max low-foot speed, both in h
 struct FootStats { float maxDist = 0, maxLowSpeed = 0, maxSink = 0, maxLift = 0; };
+
+bool HasTag(const Motion& m, const char* tag)
+{
+    for (const std::string& t : m.tags) if (t == tag) return true;
+    return false;
+}
+
+// fills the layers of one frame (count = counts elapsed, t = seconds elapsed) and returns how many
+typedef std::function<int(double count, double t, ActiveLayer* out)> LayerSource;
+
+// The V1 foot measurement over `counts` counts at 120 BPM and 60 fps, plus `settleCounts` more. Distance and low-foot
+// speed: the first `counts` counts (unfiltered start included). Lift and sink: after the settle (what is seen).
+FootStats MeasureFeetFrom(const RigModel& rig, const BoundCharacter& bc, const Registry& reg, const LayerSource& src,
+                          double counts, double settleCounts, float activity)
+{
+    FootStats st;
+    const int n = (int)rig.joints.size();
+    const float H = rig.height;
+    const int feet[2] = { bc.modelJoint[(int)Joint::LeftFoot], bc.modelJoint[(int)Joint::RightFoot] };
+    if (feet[0] < 0 || feet[1] < 0) return st;
+    std::vector<Mat4> gN(n, Mat4Identity()), g(n, Mat4Identity());
+    ComputeGlobals(rig, bc.order, bc.neutral, &gN);
+
+    const double bpm = 120, fps = 60, dt = 1.0 / fps;
+    const int frames = (int)std::lround(counts * 60.0 / bpm * fps);
+    const int settle = (int)std::lround(settleCounts * 60.0 / bpm * fps);
+    PoseComposer pc;
+    pc.Bind(rig, bc, reg.tuning);
+    pc.ResetFilter();
+    ActiveLayer layers[kMaxComposeLayers];
+    std::vector<Vec3> pos[2];
+    Pose out;
+    for (int f = 0; f <= frames + settle; f++) {
+        const double t = f * dt;
+        const int cnt = src(bpm / 60.0 * t, t, layers);
+        pc.Compose(reg, layers, cnt, activity, 1.f, (float)dt, &out);
+        ComputeGlobals(rig, bc.order, out, &g);
+        for (int s = 0; s < 2; s++) pos[s].push_back(Vec3{ g[feet[s]].m[12], g[feet[s]].m[13], g[feet[s]].m[14] });
+    }
+    for (int s = 0; s < 2; s++) {
+        const float nx = gN[feet[s]].m[12], nz = gN[feet[s]].m[14], ny = gN[feet[s]].m[13];
+        float ymin = pos[s][0].y;
+        for (size_t f = 0; f <= (size_t)frames; f++) ymin = std::fmin(ymin, pos[s][f].y);
+        for (size_t f = 0; f < pos[s].size(); f++) {
+            const Vec3& p = pos[s][f];
+            if ((int)f >= settle) {
+                st.maxSink = std::fmax(st.maxSink, (ny - p.y) / H);
+                st.maxLift = std::fmax(st.maxLift, (p.y - ny) / H);
+            }
+            if (f > (size_t)frames) continue;
+            const float dist = std::hypot(p.x - nx, p.z - nz) / H;
+            st.maxDist = std::fmax(st.maxDist, dist);
+            if (f > 0 && p.y <= ymin + 0.01f * H) {
+                const Vec3& q = pos[s][f - 1];
+                const float sp = (float)(std::hypot(p.x - q.x, p.z - q.z) / H / dt);
+                st.maxLowSpeed = std::fmax(st.maxLowSpeed, sp);
+            }
+        }
+    }
+    return st;
+}
+
+// the same for fixed layers: each layer's count is the counts elapsed
+FootStats MeasureFeet(const RigModel& rig, const BoundCharacter& bc, const Registry& reg, const ActiveLayer* layers,
+                      int count, double counts, double settleCounts, float activity)
+{
+    return MeasureFeetFrom(rig, bc, reg,
+        [&](double c, double, ActiveLayer* out) {
+            for (int i = 0; i < count; i++) { out[i] = layers[i]; out[i].count = c; }
+            return count;
+        }, counts, settleCounts, activity);
+}
 
 }  // namespace
 
@@ -169,66 +243,75 @@ TEST(TestLibrary_SpecV1)
     DescriptorChoice ch = ChooseDescriptor(rig, "skeleton-30k-slim.glb", nullptr, reg);
     BoundCharacter bc;
     BindCharacter(rig, ch.desc, reg, &bc);
-    const int n = (int)rig.joints.size();
-    const float H = rig.height;
     const int feet[2] = { bc.modelJoint[(int)Joint::LeftFoot], bc.modelJoint[(int)Joint::RightFoot] };
     CHECK(feet[0] >= 0 && feet[1] >= 0);
     if (feet[0] < 0 || feet[1] < 0) return;
-    std::vector<Mat4> gN(n, Mat4Identity()), g(n, Mat4Identity());
-    ComputeGlobals(rig, bc.order, bc.neutral, &gN);
 
-    const double bpm = 120, fps = 60, dt = 1.0 / fps;
-    const int frames = (int)std::lround(8 * 60.0 / bpm * fps);   // 8 counts
     int checked = 0;
     const float acts[2] = { 1.f, 0.f };   // intensity max (1.0) and min (0.6 for every shipped track motion)
     for (int mi = 0; mi < (int)reg.motions.size(); mi++) {
         const Motion& m = reg.motions[mi];
         if (m.kind != "tracks") continue;
         checked++;
-        const int settle = (int)std::lround(m.durationCounts * 60.0 / bpm * fps);   // one motion cycle
+        const float liftLimit = HasTag(m, "step") ? 0.08f : 0.01f;   // a step lifts a foot; everything else stays down
         for (float act : acts) {
-            PoseComposer pc;
-            pc.Bind(rig, bc, reg.tuning);
-            pc.ResetFilter();
             ActiveLayer L;
             L.motion = mi; L.accent = false; L.weight = 1.f; L.regionMask = MaskOf(m); L.clip = nullptr;
-            L.span = 8.f; L.stretch = false;
-            std::vector<Vec3> pos[2];
-            Pose out;
-            for (int f = 0; f <= frames + settle; f++) {
-                L.count = bpm / 60.0 * (f * dt);
-                pc.Compose(reg, &L, 1, act, 1.f, (float)dt, &out);
-                ComputeGlobals(rig, bc.order, out, &g);
-                for (int s = 0; s < 2; s++) pos[s].push_back(Vec3{ g[feet[s]].m[12], g[feet[s]].m[13], g[feet[s]].m[14] });
-            }
-            FootStats st;
-            for (int s = 0; s < 2; s++) {
-                const float nx = gN[feet[s]].m[12], nz = gN[feet[s]].m[14], ny = gN[feet[s]].m[13];
-                float ymin = pos[s][0].y;
-                for (size_t f = 0; f <= (size_t)frames; f++) ymin = std::fmin(ymin, pos[s][f].y);
-                for (size_t f = 0; f < pos[s].size(); f++) {
-                    const Vec3& p = pos[s][f];
-                    if ((int)f >= settle) {   // lift and sink: after the settle cycle (what is seen)
-                        st.maxSink = std::fmax(st.maxSink, (ny - p.y) / H);
-                        st.maxLift = std::fmax(st.maxLift, (p.y - ny) / H);
-                    }
-                    if (f > (size_t)frames) continue;   // V1: the first 8 counts, unfiltered start included
-                    const float dist = std::hypot(p.x - nx, p.z - nz) / H;
-                    st.maxDist = std::fmax(st.maxDist, dist);
-                    if (f > 0 && p.y <= ymin + 0.01f * H) {
-                        const Vec3& q = pos[s][f - 1];
-                        const float sp = (float)(std::hypot(p.x - q.x, p.z - q.z) / H / dt);
-                        st.maxLowSpeed = std::fmax(st.maxLowSpeed, sp);
-                    }
-                }
-            }
+            L.span = 8.f; L.stretch = false; L.count = 0;
+            const FootStats st = MeasureFeet(rig, bc, reg, &L, 1, 8, m.durationCounts, act);   // settle: one motion cycle
             printf("  V1 %-20s i %s  dist %.4f h  low-foot speed %.4f h/s  lift %.4f h  sink %.4f h\n", m.id.c_str(),
                    act > 0.5f ? "1.0" : "min", st.maxDist, st.maxLowSpeed, st.maxLift, st.maxSink);
             if (st.maxDist > 0.08f || st.maxLowSpeed > 0.15f) { printf("  V1 FAIL %s\n", m.id.c_str()); CHECK(false); }
-            if (st.maxLift > 0.01f || st.maxSink > 0.01f) { printf("  V1 FEET FAIL %s\n", m.id.c_str()); CHECK(false); }
+            if (st.maxLift > liftLimit || st.maxSink > 0.01f) { printf("  V1 FEET FAIL %s\n", m.id.c_str()); CHECK(false); }
         }
     }
     CHECK(checked >= 8);
+}
+
+// V1 on whole phrases that contain a step motion, composed as the engine does (RunPlayer: accents, windows, weights,
+// region masks). The phrase length plus one settle cycle, activities 1.0 and 0.0. Skips while no such phrase exists.
+TEST(TestLibrary_StepPhrasesV1)
+{
+    Registry reg;
+    RigModel rig;
+    CHECK(LoadLibrary(&reg));
+    CHECK(LoadShippedRig(&rig));
+    if (rig.joints.empty()) return;
+    DescriptorChoice ch = ChooseDescriptor(rig, "skeleton-30k-slim.glb", nullptr, reg);
+    BoundCharacter bc;
+    BindCharacter(rig, ch.desc, reg, &bc);
+    int checked = 0;
+    for (int pi = 0; pi < (int)reg.phrases.size(); pi++) {
+        const Phrase& ph = reg.phrases[pi];
+        bool step = false;
+        double settle = 0;
+        for (const Layer& l : ph.layers) {
+            const int mi = reg.FindMotion(l.motion);
+            if (mi < 0) continue;
+            const Motion& m = reg.motions[mi];
+            if (HasTag(m, "step")) step = true;
+            if (m.kind == "tracks") settle = std::fmax(settle, (double)m.durationCounts);
+        }
+        if (!step) continue;
+        checked++;
+        for (float act : { 1.f, 0.f }) {
+            RunPlayer rp;
+            rp.Bind(rig, reg, bc);
+            RunPlan plan; plan.phrase = pi; plan.countRate = 1.f; plan.plays = 1; plan.safeMotion = -1;
+            rp.Start(plan, 0, 0);
+            const float lead = TrackLeadCounts((float)reg.tuning.smoothingSec, 120.f, 1.f);
+            const FootStats st = MeasureFeetFrom(rig, bc, reg,
+                [&](double c, double t, ActiveLayer* out) { return rp.Update(c, t, 1.f / 60, 120.f, lead, out); },
+                ph.lengthCounts, settle, act);
+            printf("  V1 phrase %-28s i %s  dist %.4f h  low-foot speed %.4f h/s  lift %.4f h  sink %.4f h\n",
+                   ph.id.c_str(), act > 0.5f ? "1.0" : "0.0", st.maxDist, st.maxLowSpeed, st.maxLift, st.maxSink);
+            if (st.maxDist > 0.08f || st.maxLowSpeed > 0.15f || st.maxLift > 0.08f || st.maxSink > 0.01f) {
+                printf("  V1 PHRASE FAIL %s\n", ph.id.c_str());
+                CHECK(false);
+            }
+        }
+    }
+    if (checked == 0) printf("  StepPhrasesV1: no phrase has a motion tagged \"step\" yet; skipped\n");
 }
 
 TEST(TestLibrary_Calm)
