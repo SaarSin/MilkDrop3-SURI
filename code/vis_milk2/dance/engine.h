@@ -39,6 +39,8 @@ struct EngineStatus {
     const char* styleName;   // its name; "" when none
     const char* phraseId;    // the playing (incoming) run's phrase; "" for the safe motion, neutral and when stopped
     bool styleLocked;
+    bool stylePending;       // a SetStyle request waits for the next Normal planning (run end or return to Normal)
+    const char* pendingStyleId;   // that request's style id; "" when none or when the request is Auto
     bool fading;
     const char* status;      // "OK" | "NO_ELIGIBLE_CONTENT" | "RIG_UNSUPPORTED" | "NOT_STARTED"
     int nonFinite;           // PoseComposer::NonFiniteCount() (13.1 debug counter)
@@ -50,6 +52,8 @@ struct EngineRunInfo {
     float countRate;
     int lengthCounts;        // its phrase length (8 for the safe motion and neutral)
     long long runsStarted;   // every run start since Start (state changes and run ends)
+    long long runsContinued; // run ends that drew the playing phrase (or safe motion) again at the same countRate:
+                             // the run was extended in place (no new run, no fade)
     bool byStateChange;      // the playing run was started by a state change (or by Start)
     PlanSource source;       // where its plan came from (Neutral = NO_ELIGIBLE_CONTENT)
     int safeMotion;          // registry motion of a safe-motion run, else -1
@@ -57,13 +61,18 @@ struct EngineRunInfo {
     float fadeSeconds;       // the length of the last fade started
 };
 
+// Not copyable or movable: its run players and composer keep pointers into its own registry and binding, so a copy
+// would read the source's content. Hold one engine in one place (by value, or through a unique_ptr).
 class DanceEngine {
 public:
     DanceEngine();
+    DanceEngine(const DanceEngine&) = delete;              // also suppresses the implicit moves
+    DanceEngine& operator=(const DanceEngine&) = delete;
 
     // 13.5 (M4: only while stopped; returns false and changes nothing while started). Loads root with LoadContent;
     // on an error the old content stays and diag gets the diagnostics (diag may be nullptr). A successful load
-    // drops the registered character (call RegisterCharacter again: its indices belong to the old registry).
+    // drops the registered character (call RegisterCharacter again: its indices belong to the old registry) and the
+    // style lock, the pending SetStyle and the current style.
     bool LoadContent(const std::wstring& root, Diagnostics* diag);
 
     // 5.3: ChooseDescriptor(rig, modelFileName, sidecar, registry) then BindCharacter, and sizes every per-frame
@@ -75,6 +84,8 @@ public:
 
     // Starts a session: clock, state machine (WarmUp), PRNG(seed), history, a WarmUp run at beat 0, and a fade of
     // stateFadeSec from the neutral pose. Without content or a registered character the engine stays NOT_STARTED.
+    // The style comes from s.styleId only: a SetStyle request still pending (made while stopped, or not yet applied)
+    // is dropped, so the UI passes the user's style through SessionConfig at turn-on.
     void Start(const SessionConfig& s);
 
     // One frame (see the order in engine.cpp and architecture.md). *out is resized only when its joint count differs
@@ -82,8 +93,8 @@ public:
     // rig, *out is the neutral pose.
     void Update(const MusicSnapshot& m, float dtSec, Pose* out);
 
-    // "" = Auto. Applied at the next planning in Normal (the next run end, or the return to Normal). An unknown id
-    // or a core style counts as Auto. Not per frame: it looks the id up (no allocation, but a string compare loop).
+    // "" = Auto. Applied at the next planning in Normal (the next run end, or the return to Normal); until then
+    // Status() shows it as stylePending / pendingStyleId. An unknown id or a core style counts as Auto. Not per frame: it looks the id up (no allocation, but a string compare loop).
     void SetStyle(const std::string& styleId);
     // Clamped to 0..1 (NaN ignored). The intensities follow at once; the plays and activityFit at the next plan.
     void SetActivity(float a);
@@ -131,7 +142,7 @@ private:
     double countsInStyle_, secondsInStyle_;
     float energy_, confidence_;                  // last valid inputs for the planner (13.1)
     PlanSource source_;
-    long long runsStarted_;
+    long long runsStarted_, runsContinued_;
     bool byStateChange_;
 
     // per-frame buffers (sized in RegisterCharacter)

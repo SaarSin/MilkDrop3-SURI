@@ -21,8 +21,13 @@
 #include <filesystem>
 #include <new>
 #include <string>
+#include <type_traits>
 #include <vector>
 
+// Coverage: only operator new(size_t) and the plain and sized deletes are replaced. On MSVC the array and nothrow
+// forms forward to operator new(size_t), so they are counted too; the aligned forms (operator new(size_t,
+// std::align_val_t), used for over-aligned types) and direct malloc/calloc calls are NOT counted, so do not rely on
+// this hook for those.
 bool g_testCountNew = false;
 long g_testNewCount = 0;
 void* operator new(size_t n)
@@ -36,6 +41,11 @@ void operator delete(void* p, size_t) noexcept { std::free(p); }
 
 using namespace dance;
 namespace fs = std::filesystem;
+
+// review I1: the engine's run players and composer point into the engine itself
+static_assert(!std::is_copy_constructible<DanceEngine>::value, "DanceEngine must not be copyable");
+static_assert(!std::is_copy_assignable<DanceEngine>::value, "DanceEngine must not be copy-assignable");
+static_assert(!std::is_move_constructible<DanceEngine>::value, "DanceEngine must not be movable");
 
 namespace {
 
@@ -505,7 +515,7 @@ TEST(TestEngine_LongSessionNoAllocation)
     }
 
     BoundaryCheck bH, bD;
-    long long safeRuns = 0, lastDogRuns = 0, freeRunFrames = 0, silenceFrames = 0, peakFrames = 0;
+    long long safeRuns = 0, lastDogRuns = 0, dogContinued = 0, freeRunFrames = 0, silenceFrames = 0, peakFrames = 0;
     bool monotonic = true, finite = true, allOk = true;
     double lastBeat = human.BeatPosition();
     const long framesH = 2L * 3600 * 30, framesD = 10L * 60 * 30;
@@ -529,22 +539,25 @@ TEST(TestEngine_LongSessionNoAllocation)
         const EngineRunInfo r = dog.RunInfo();
         bD.Add(r);
         if (r.runsStarted != lastDogRuns) { lastDogRuns = r.runsStarted; if (r.safeMotion >= 0) safeRuns++; }
+        dogContinued = r.runsContinued;
         if ((f & 1023) == 0 && !PoseFinite(outD)) finite = false;
     }
     g_testCountNew = false;
     const long allocs = g_testNewCount - before;
     printf("  2 h human: beat %.3f, %d run-end boundaries (worst %.3g counts), free-run %lld, silence %lld, peak %lld "
-           "frames; dog: %lld safe-motion runs of %lld; %ld allocations\n", lastBeat, bH.checked, bH.worst,
-           freeRunFrames, silenceFrames, peakFrames, safeRuns, lastDogRuns, allocs);
+           "frames, %lld runs continued in place; dog: %lld safe-motion runs of %lld, %lld continued in place; %ld "
+           "allocations\n", lastBeat, bH.checked, bH.worst, freeRunFrames, silenceFrames, peakFrames,
+           human.RunInfo().runsContinued, safeRuns, lastDogRuns, dogContinued, allocs);
     CHECK(allocs == 0);
     CHECK(monotonic);
     CHECK(finite);
     CHECK(allOk);
-    CHECK(bH.checked >= 500);
+    CHECK(bH.checked + human.RunInfo().runsContinued >= 500);   // every run end: a new run or one continued in place
     CHECK(!bH.badK && bH.worst <= 1e-6);
     CHECK(!bD.badK && bD.worst <= 1e-6);
     CHECK(freeRunFrames > 0 && silenceFrames > 0 && peakFrames > 0);
-    CHECK(safeRuns >= 10 && safeRuns == lastDogRuns);
+    CHECK(safeRuns >= 3 && safeRuns == lastDogRuns);   // the dog's runs now start only at state changes ...
+    CHECK(dogContinued >= 10);                          // ... and its safe motion carries on at every run end
     CHECK(PoseFinite(outH) && PoseFinite(outD));
 }
 
@@ -658,4 +671,94 @@ TEST(TestEngine_NoContent)
     u.Update(MusicSnapshot{}, 1.0f / 60, &up);
     CHECK(!std::strcmp(u.Status().status, "RIG_UNSUPPORTED"));
     CHECK(up.local.empty());
+}
+
+// Review M3: Silence whose only idle phrase is drawn again at every run end carries on in place: after the state fade,
+// three run ends pass with no fade, the phrase stays core.idle and no new run is started.
+TEST(TestEngine_SamePhraseNoSelfFade)
+{
+    DanceEngine e;
+    CHECK(Setup(&e, HumanRig(), "skeleton-30k-slim.glb"));
+    e.Start(Session(4));
+    Music mu;
+    Pose out;
+    SpeedCheck sp;
+    const float dt = 1.0f / 60.0f;
+    double silenceAt = -1;
+    long long runsAtSilence = 0, continuedAtSilence = 0;
+    bool fadeAfter = false, notIdle = false;
+    for (int f = 1; f <= 70 * 60; f++) {
+        const double t = f / 60.0;
+        const bool silent = t > 10.0;   // the clock keeps its tempo (held, then free-run), so runs still end
+        e.Update(mu.Step(dt, 120.f, 0.9f, 0.6f, silent), dt, &out);
+        const EngineStatus s = e.Status();
+        const EngineRunInfo r = e.RunInfo();
+        if (silent && silenceAt < 0 && s.state == DanceState::Silence) {
+            silenceAt = t;
+            runsAtSilence = r.runsStarted;
+            continuedAtSilence = r.runsContinued;
+        }
+        if (silenceAt > 0) {
+            sp.Add(out, dt, t);
+            if (t > silenceAt + 2.1 && s.fading) fadeAfter = true;   // stateFadeSec 2 s
+            if (std::strcmp(s.phraseId, "core.idle") != 0) notIdle = true;
+        }
+    }
+    const EngineRunInfo r = e.RunInfo();
+    printf("  silence at %.2f s: %lld run ends continued in place, %lld new runs, worst joint step %.4f of the limit\n",
+           silenceAt, r.runsContinued - continuedAtSilence, r.runsStarted - runsAtSilence, sp.worst);
+    CHECK(silenceAt > 0);
+    CHECK(r.runsContinued - continuedAtSilence >= 3);
+    CHECK(r.runsStarted == runsAtSilence);
+    CHECK(!fadeAfter);
+    CHECK(!notIdle);
+    CHECK(sp.worst <= 1.01);
+}
+
+// Review M2 and M1: a SetStyle request shows in Status until it is applied at the next Normal planning; Start takes
+// SessionConfig.styleId and drops a pending request; LoadContent clears the style lock and the request.
+TEST(TestEngine_PendingStyle)
+{
+    DanceEngine e;
+    CHECK(Setup(&e, HumanRig(), "skeleton-30k-slim.glb"));
+    e.Start(Session(6));
+    Music mu;
+    Pose out;
+    const float dt = 1.0f / 60.0f;
+    for (int f = 1; f <= 10 * 60; f++) e.Update(mu.Step(dt, 124.f, 0.9f, 0.6f), dt, &out);
+    CHECK(e.Status().state == DanceState::Normal);
+    CHECK(!e.Status().stylePending);
+    e.SetStyle("chillout.style");
+    EngineStatus s = e.Status();
+    CHECK(s.stylePending);
+    CHECK(!std::strcmp(s.pendingStyleId, "chillout.style"));
+    CHECK(!s.styleLocked);
+    bool applied = false, appliedLocked = false;
+    for (int f = 1; f <= 30 * 60; f++) {
+        e.Update(mu.Step(dt, 124.f, 0.9f, 0.6f), dt, &out);
+        s = e.Status();
+        if (!s.stylePending) {
+            applied = true;
+            appliedLocked = s.styleLocked && !std::strcmp(s.styleId, "chillout.style") && s.pendingStyleId[0] == 0;
+            break;
+        }
+    }
+    CHECK(applied && appliedLocked);
+    CHECK(StartsWith(e.Status().phraseId, "chillout."));
+
+    e.SetStyle("");   // Auto, pending
+    CHECK(e.Status().stylePending && e.Status().pendingStyleId[0] == 0);
+    e.Stop();
+    e.SetStyle("hiphop.style");
+    e.Start(Session(6, "house.style"));   // Start wins: the pending request is dropped
+    s = e.Status();
+    CHECK(!s.stylePending);
+    CHECK(s.styleLocked && !std::strcmp(s.styleId, "house.style"));
+
+    e.Stop();
+    e.SetStyle("hiphop.style");
+    Diagnostics d;
+    CHECK(e.LoadContent(ContentRoot(), &d));   // M1: no style index of the old registry survives
+    s = e.Status();
+    CHECK(!s.styleLocked && !s.stylePending && s.styleId[0] == 0 && s.pendingStyleId[0] == 0);
 }

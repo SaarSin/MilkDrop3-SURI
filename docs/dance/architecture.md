@@ -71,10 +71,11 @@ How one frame's pose is made (spec 6-7, 9, 10.4, 13.1):
    per canonical joint a character-space rotation delta, and a Hips `translationH` delta, from step, linear
    or Catmull-Rom keys. A `clip` layer samples the model clip with `SampleClip(rig, clip, player.Time())`,
    which gives an absolute local pose.
-3. **Clip time.** Each clip layer owns a `ClipPlayer`. The caller (the M4 run player; the preview exporter) calls `Advance(dt, bpmS, clipBpm, rateMin, rateMax, duration)` once per frame before `Compose`;
-   `Compose` only reads `Time()`. The rate is `bpmS / clipBpm` clamped to `rateMin..rateMax` (1 when
-   either is 0) and slewed at 0.5 per second; the first Advance after `Start` takes the target directly.
-   Clips are tempo-matched, not phase-locked to the beat.
+3. **Clip time.** Each clip layer owns a `ClipPlayer`. The caller (the M4 run player; the preview exporter)
+   calls `Advance(dt, bpmS, clipBpm, rateMin, rateMax, duration)` once per frame before `Compose`; `Compose`
+   only reads `Time()`. The rate is `bpmS / clipBpm` clamped to `rateMin..rateMax` (1 when either is 0) and
+   slewed at 0.5 per second; the first Advance after `Start` takes the target directly. Clips are
+   tempo-matched, not phase-locked to the beat.
 4. **Composition.** `PoseComposer::Compose` makes one parent-first sweep over the model joints (regions in
    5.1 order). Each joint starts from N and takes its layers in a canonical order (primaries, then accents;
    then by motion index, regions, weight, ...), so the order of the layer array never changes the result.
@@ -93,8 +94,8 @@ How one frame's pose is made (spec 6-7, 9, 10.4, 13.1):
      sanitised in `Bind`, and H is `RigHeight(rig)` (1 when the height is not finite or not positive).
 5. **Post-processing, on the whole pose.** A speed limiter (`maxJointSpeedDegPerSec`, 720; the Hips
    translation at most 1 h/s in character space) followed by a first-order low-pass toward the limiter's
-   output (`smoothingSec`, 0.09 in `tuning.json`; the built-in default is 0.12). A `dt` of 0 or NaN holds the pose. `ResetFilter()` makes the next output
-   the unfiltered result.
+   output (`smoothingSec`, 0.09 in `tuning.json`; the built-in default is 0.12). A `dt` of 0 or NaN holds
+   the pose. `ResetFilter()` makes the next output the unfiltered result.
 
 M4 split `Compose` for the 8.5 crossfade (M3a final review, I4): `ComposeLayers` (no state, joint limits included),
 `BlendPoses` and `PostProcess` (speed limit and smoothing, with state). `Compose` = `ComposeLayers` + `PostProcess`.
@@ -122,6 +123,8 @@ throw nothing and touch no files (`TestEngine_LongSessionNoAllocation` counts he
    played; in the other states the state's phrase is drawn again. It starts at the outgoing run's `EndBeat`, and the
    fade lasts `CrossfadeSeconds` of the incoming phrase (2 counts for the safe motion and neutral), fixed at its start
    (13.3).
+   When the plan is the playing phrase (or safe motion) at the same `countRate`, the run is extended in place
+   instead (`RunPlayer::Extend`): no new run and no fade, so the figure never fades into itself.
 5. During a fade from the live outgoing run, that run is updated too: it keeps advancing and looping.
 6. `ComposeLayers` of the incoming run; during a fade, `BlendPoses(outgoing raw or the frozen pose, incoming raw,
    weight)`; then one `PostProcess` into the visible pose, which is copied to `out`; then `Crossfade::Advance(dt)`.
@@ -134,9 +137,12 @@ throw nothing and touch no files (`TestEngine_LongSessionNoAllocation` counts he
 - **Boundaries** live in counts (`(beat - startBeat) * countRate`), so a tempo change never moves one.
 - **Fallback chain (13.2):** the style's pool, its `fallbackStyle` chain, the character's safe motion (resolved at bind
   time, played as a one-layer 8-count phrase), then the neutral pose with status `NO_ELIGIBLE_CONTENT`.
-- **Track lead:** tracks are evaluated at `count + smoothingSec * bpmS / 60 * countRate` to compensate the smoothing lag.
-- **`SetStyle`** (`""` = Auto; an unknown id counts as Auto) is applied at the next planning in `Normal`; `SetActivity`
-  changes the intensities at once and the plays and `activityFit` at the next plan.
+- **Track lead:** tracks are evaluated at `count + smoothingSec * bpmS / 60 * countRate` to compensate the
+  smoothing lag.
+- **`SetStyle`** (`""` = Auto; an unknown id counts as Auto) is applied at the next planning in `Normal` and shows
+  in `Status()` as `stylePending` / `pendingStyleId` until then. `Start` takes `SessionConfig.styleId` and drops a
+  pending request. `SetActivity` changes the intensities at once and the plays and `activityFit` at the next plan.
+- **Not copyable or movable:** the run players and the composer point into the engine's own registry and binding.
 - **Start:** a `WarmUp` run at beat 0, faded in from the neutral pose over `stateFadeSec`.
 
 **Determinism (PL2):** `code/tests/dance/fixtures/snapshots/engine-120s.txt` holds one line per second of a scripted

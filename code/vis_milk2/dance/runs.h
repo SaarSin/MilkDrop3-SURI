@@ -46,6 +46,11 @@ public:
     // nowSec as Start. Allocates nothing (the synthetic layer is built in Bind).
     void StartSafe(int motion, double startBeat, double nowSec);
 
+    // Continues the current run past its end instead of starting the same phrase again: adds `plays` whole phrases
+    // (< 1 counts as 1) to the run end and measures a new minimum hold from boundarySec (the time of the boundary just
+    // reached; see Start). Counts, clip players and layer state carry on, so nothing restarts. Allocates nothing.
+    void Extend(int plays, double boundarySec);
+
     // One frame. count = (beatPosition - startBeat) * countRate (8.1); a layer is active while
     // start <= countInPhrase < end. Its count is countInPhrase - start, except that a whole-phrase layer
     // (start 0, end lengthCounts) of a looping motion counts from the run start (planning ruling "Clip time across

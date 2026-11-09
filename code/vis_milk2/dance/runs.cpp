@@ -131,6 +131,13 @@ void RunPlayer::StartSafe(int motion, double startBeat, double nowSec)
     AddLayer(motion, false, 1.f, LayerRegionMask(*reg_, reg_->motions[motion], safeLayer_), 0.f, (float)length_, false);
 }
 
+void RunPlayer::Extend(int plays, double boundarySec)
+{
+    const long long add = plays >= 1 ? plays : 1;
+    if (endPlays_ < (1LL << 40)) endPlays_ += add;
+    if (Finite(boundarySec)) startSec_ = boundarySec;
+}
+
 double RunPlayer::RunCount(double beatPosition) const
 {
     if (!Finite(beatPosition)) return lastRunCount_;

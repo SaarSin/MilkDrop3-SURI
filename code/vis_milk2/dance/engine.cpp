@@ -10,7 +10,9 @@
 //   4. The incoming run is updated. Without a state change, when it is at its end: the next run is planned (Normal:
 //      the style is chosen with hysteresis unless locked; free-run: only core free-run phrases; the other states:
 //      the state's phrase again), it starts at the outgoing run's EndBeat, and the fade lasts CrossfadeSeconds of
-//      the incoming phrase (Retarget when a fade is still active). The new run is then updated.
+//      the incoming phrase (Retarget when a fade is still active). The new run is then updated. When the plan is
+//      the playing phrase (or safe motion) at the same countRate, the run is extended in place instead: no new run
+//      and no fade, so the figure never fades into itself.
 //   5. During a fade from the live outgoing run, that run is updated too (it keeps advancing and looping).
 //   6. ComposeLayers of the incoming run; during a fade BlendPoses(outgoing raw or the frozen pose, incoming raw,
 //      Weight()); then PostProcess once into the visible pose; then Crossfade::Advance(dt).
@@ -48,7 +50,7 @@ DanceEngine::DanceEngine()
     : content_(false), rig_(nullptr), registered_(false), rigUnsupported_(false), coreStyle_(-1), in_(0), rng_(0),
       started_(false), nowSec_(0), activity_(0.65f), lockedStyle_(-1), pendingStyle_(-1), stylePending_(false),
       style_(-1), countsInStyle_(0), secondsInStyle_(0), energy_(0), confidence_(0), source_(PlanSource::Neutral),
-      runsStarted_(0), byStateChange_(true)
+      runsStarted_(0), runsContinued_(0), byStateChange_(true)
 {
     for (int i = 0; i < kMaxComposeLayers; i++) { layersIn_[i] = ActiveLayer{}; layersOut_[i] = ActiveLayer{}; }
 }
@@ -65,6 +67,8 @@ bool DanceEngine::LoadContent(const std::wstring& root, Diagnostics* diag)
     registered_ = false;          // the bound indices belong to the old registry
     rigUnsupported_ = false;
     rig_ = nullptr;
+    style_ = lockedStyle_ = pendingStyle_ = -1;   // indices into the old registry
+    stylePending_ = false;
     coreStyle_ = CoreStyle();
     clock_ = MusicalClock(reg_.tuning.timing);
     state_ = DanceStateMachine(reg_.tuning);
@@ -87,6 +91,8 @@ CompatibilityReport DanceEngine::RegisterCharacter(const RigModel& rig, const Ch
     rig_ = &rig;
     registered_ = rep.status == "OK";
     rigUnsupported_ = !registered_;
+    style_ = lockedStyle_ = pendingStyle_ = -1;   // a new session chooses again (Start)
+    stylePending_ = false;
 
     // every per-frame buffer, sized once
     const size_t n = rig.joints.size();
@@ -126,7 +132,7 @@ void DanceEngine::Start(const SessionConfig& s)
     countsInStyle_ = secondsInStyle_ = 0;
     energy_ = 0;
     confidence_ = 0;
-    runsStarted_ = 0;
+    runsStarted_ = runsContinued_ = 0;
     in_ = 0;
 
     // the first run: WarmUp (the state machine's start state) at beat 0, faded in from the neutral pose
@@ -258,17 +264,29 @@ void DanceEngine::Update(const MusicSnapshot& m, float dtSec, Pose* out)
     bool outDone = false;
     if (!sc.changed && runs_[in_].AtEnd(beat, nowSec_)) {
         const double endBeat = runs_[in_].EndBeat(nowSec_);
-        for (int i = 0; i < nIn; i++) layersOut_[i] = layersIn_[i];   // this frame's outgoing layers
-        nOut = nIn;
-        outDone = true;
         RunPlan plan;
         const PlanSource src = PlanFor(st, false, &plan);
-        const float counts = plan.phrase >= 0 ? reg_.phrases[plan.phrase].crossfadeCounts : kSafeCrossfadeCounts;
-        const float sec = CrossfadeSeconds(counts, bpmS, reg_.tuning.fade);   // fixed from now on (13.3)
-        if (fade_.Active()) fade_.Retarget(visible_, sec);
-        else fade_.Start(sec);
-        StartRun(plan, src, endBeat, false);
-        nIn = UpdateRun(in_, dt, layersIn_);
+        const RunPlayer& cur = runs_[in_];
+        const bool same = plan.phrase == cur.Phrase() && plan.safeMotion == cur.SafeMotion() &&
+                          (plan.phrase >= 0 || plan.safeMotion >= 0) && SafeRate(plan.countRate) == cur.CountRate();
+        if (same) {
+            // the same phrase (or safe motion) at the same rate: the run carries on in place, with no fade into
+            // itself; this frame's layers stay valid (the run was already updated this frame)
+            runs_[in_].Extend(plan.plays, GridStartSec(endBeat));
+            history_.Push(plan.phrase);
+            source_ = src;
+            runsContinued_++;
+        } else {
+            for (int i = 0; i < nIn; i++) layersOut_[i] = layersIn_[i];   // this frame's outgoing layers
+            nOut = nIn;
+            outDone = true;
+            const float counts = plan.phrase >= 0 ? reg_.phrases[plan.phrase].crossfadeCounts : kSafeCrossfadeCounts;
+            const float sec = CrossfadeSeconds(counts, bpmS, reg_.tuning.fade);   // fixed from now on (13.3)
+            if (fade_.Active()) fade_.Retarget(visible_, sec);
+            else fade_.Start(sec);
+            StartRun(plan, src, endBeat, false);
+            nIn = UpdateRun(in_, dt, layersIn_);
+        }
     }
 
     // 5. the live outgoing run keeps advancing during its fade
@@ -309,6 +327,9 @@ EngineStatus DanceEngine::Status() const
     const int ph = started_ ? runs_[in_].Phrase() : -1;
     s.phraseId = (ph >= 0 && ph < (int)reg_.phrases.size()) ? reg_.phrases[ph].id.c_str() : "";
     s.styleLocked = lockedStyle_ >= 0;
+    s.stylePending = stylePending_;
+    s.pendingStyleId = (stylePending_ && pendingStyle_ >= 0 && pendingStyle_ < (int)reg_.styles.size())
+                     ? reg_.styles[pendingStyle_].id.c_str() : "";
     s.fading = started_ && fade_.Active();
     if (rigUnsupported_) s.status = "RIG_UNSUPPORTED";
     else if (!started_) s.status = "NOT_STARTED";
@@ -326,6 +347,7 @@ EngineRunInfo DanceEngine::RunInfo() const
     r.countRate = rp.CountRate();
     r.lengthCounts = rp.LengthCounts();
     r.runsStarted = runsStarted_;
+    r.runsContinued = runsContinued_;
     r.byStateChange = byStateChange_;
     r.source = source_;
     r.safeMotion = rp.SafeMotion();
