@@ -19,6 +19,9 @@ $out = Join-Path $root 'build\dance-preview'
 if ($LASTEXITCODE -ne 0) { throw "build or unit tests failed ($LASTEXITCODE)" }
 
 New-Item -ItemType Directory -Force $out | Out-Null
+# engine files of an earlier export (a stale preview-engine.json or a higher-numbered preview-engine-<n>.json) would be
+# published with the new ones
+Get-ChildItem $out -Filter 'preview-engine*.json' | Remove-Item -Force
 $exe = Join-Path $root 'build\tests\Release\unit_tests.exe'
 & $exe --dance-preview (Join-Path $out 'preview.json')
 if ($LASTEXITCODE -ne 0) { throw "dance-preview export failed ($LASTEXITCODE)" }

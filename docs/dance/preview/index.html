@@ -121,18 +121,22 @@ function engineFilesOf(listJson) {
   return names.length ? names : null;
 }
 // END engineFiles
-async function fetchJson(url) {
+// required: warn on 404 too (a file named by preview-engines.json); optional files may be absent quietly.
+async function fetchJson(url, required = false) {
   try {
     const r = await fetch(url);
     if (r.ok) return await r.json();
-    if (r.status !== 404) console.warn(url + ': HTTP ' + r.status);
+    if (required || r.status !== 404) console.warn(url + ': HTTP ' + r.status);
   } catch (e) { console.warn(url + ': ' + e.message); }
   return null;
 }
 // Engine clips in list order: preview-engines.json, else preview-engine.json, else none. The files load in parallel.
 async function loadEngineClips() {
-  const names = engineFilesOf(await fetchJson('preview-engines.json')) || ['preview-engine.json'];
-  const parts = await Promise.all(names.map(fetchJson));
+  const listed = engineFilesOf(await fetchJson('preview-engines.json'));
+  const names = listed || ['preview-engine.json'];
+  const parts = await Promise.all(names.map(n => fetchJson(n, !!listed)));
+  const loaded = parts.filter(d => d && Array.isArray(d.clips)).length;
+  if (listed && loaded < names.length) console.warn(loaded + ' of ' + names.length + ' engine runs loaded');
   return parts.reduce((all, d) => d && Array.isArray(d.clips) ? all.concat(d.clips) : all, []);
 }
 
