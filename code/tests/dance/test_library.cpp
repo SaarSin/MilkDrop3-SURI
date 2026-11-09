@@ -118,7 +118,8 @@ TEST(TestLibrary_Loads)
 
     const char* motions[] = { "core.head-nod", "core.sway", "core.knee-bounce", "core.arm-wave", "core.body-wave",
                               "house.jacking", "hiphop.bounce", "chillout.slow-wave", "clip.idle", "clip.walk",
-                              "clip.hiphop", "clip.house", "clip.peak", "clip.run" };
+                              "clip.hiphop", "clip.house", "clip.peak", "clip.run", "core.step-touch",
+                              "core.two-step", "core.shoulder-roll", "core.head-isolation", "core.arm-lift" };
     for (const char* id : motions) { if (reg.FindMotion(id) < 0) { printf("  missing motion %s\n", id); CHECK(false); } }
     const char* styles[] = { "core.style", "house.style", "hiphop.style", "chillout.style" };
     for (const char* id : styles) { if (reg.FindStyle(id) < 0) { printf("  missing style %s\n", id); CHECK(false); } }
