@@ -9,6 +9,8 @@
   "phrasePool": [
     {"phrase": "house.basic-eight", "weight": 4},
     {"phrase": "house.hand-sway", "weight": 2},
-    {"phrase": "house.jack-and-wave", "weight": 2}
+    {"phrase": "house.jack-and-wave", "weight": 2},
+    {"phrase": "house.shuffle-eight", "weight": 2},
+    {"phrase": "house.step-and-jack", "weight": 2}
   ]
 }

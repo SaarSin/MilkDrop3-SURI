@@ -8,6 +8,7 @@
   "phrasePool": [
     {"phrase": "chillout.slow-wave-eight", "weight": 4},
     {"phrase": "chillout.hand-sway", "weight": 2},
-    {"phrase": "chillout.sway-and-float", "weight": 3}
+    {"phrase": "chillout.sway-and-float", "weight": 3},
+    {"phrase": "chillout.shoulder-float", "weight": 2}
   ]
 }

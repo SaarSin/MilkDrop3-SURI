@@ -9,6 +9,8 @@
   "phrasePool": [
     {"phrase": "hiphop.bounce-eight", "weight": 4},
     {"phrase": "hiphop.groove", "weight": 2},
-    {"phrase": "hiphop.bounce-and-wave", "weight": 2}
+    {"phrase": "hiphop.bounce-and-wave", "weight": 2},
+    {"phrase": "hiphop.rock-and-pop", "weight": 2},
+    {"phrase": "hiphop.roll-and-step", "weight": 2}
   ]
 }
