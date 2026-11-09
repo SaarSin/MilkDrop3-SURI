@@ -9,7 +9,7 @@
 //
 // M4 Task 7b: without a phrase id `--dance-preview` also appends the engine clips (format 2; `--dance-preview-engine <out>`
 // writes only those). Each phrase clip gets "kind":"phrase". An engine clip ("kind":"engine", "style" = locked style id or
-// "auto", "styleName" = House / Hip-Hop / Chillout / Auto) is DanceEngine's output at 30 fps driven by synthetic
+// "auto", "styleName" = House / Hip-Hop / Chillout / Auto) is DanceEngine's output at 15 fps (simulated at 60 Hz) driven by synthetic
 // MusicSnapshots (seed 1): per dance style 64 counts at mid BPM, energy 0.6, after a 25 s pre-roll; Auto = 90 s walk
 // 124 > 90 > 70 BPM, 3 s silence, 124 BPM and a drop. Extra field "timeline":[{"frame","state","phrase","fading"}]: an entry
 // at frame 0 and at every change of state, phrase or fading ("phrase" is "" for the safe motion and the neutral pose).
@@ -194,14 +194,14 @@ struct Exporter {
     // Writes one clip object: head is the opening "{" plus the identifying fields (no trailing comma); rec holds the
     // output poses; tail (may be empty) is extra fields such as ",\"timeline\":[...]" appended before the closing "}".
     void WriteClip(const std::string& head, const std::vector<std::vector<JointPose> >& rec, float bpm, int counts,
-                   int frames, float fps, std::string* json, const std::string& extra, int rotDecimals = 4) const
+                   int frames, float fps, std::string* json, const std::string& extra, int rotDecimals = 3, float restDeg = 0.1f) const
     {
         const int n = (int)rig.joints.size();
         std::vector<int> moving;                           // joints whose rotation ever leaves the rest pose
         for (int j = 0; j < n; j++) {
             bool mv = false;
             for (int f = 0; f < frames && !mv; f++)
-                if (AngleBetweenDeg(rig.joints[j].restR, rec[f][j].r) > 0.1f) mv = true;
+                if (AngleBetweenDeg(rig.joints[j].restR, rec[f][j].r) > restDeg) mv = true;
             if (mv) moving.push_back(j);
         }
         const int hips = bc.modelJoint[(int)Joint::Hips];
@@ -250,7 +250,9 @@ struct Exporter {
         eng.Start(cfg);
         if (std::string(eng.Status().status) != "OK") { error = std::string("engine status ") + eng.Status().status; return false; }
 
-        const double dt = 1.0 / 30.0;
+        const double dt = 1.0 / 60.0;                       // simulated at 60 Hz, every 4th frame recorded (15 fps keeps the file small)
+        const int kStride = 4;
+        long long stepNo = 0;
         double beats = 0;
         Pose out;
         std::vector<std::vector<JointPose> > rec;
@@ -267,7 +269,7 @@ struct Exporter {
             if (g.bpm > 0) beats += g.bpm / 60.0 * dt;
             snap.beatPhase = (float)(beats - std::floor(beats));
             eng.Update(snap, (float)dt, &out);
-            if (!record) return;
+            if (!record || (stepNo++ % kStride) != 0) return;
             EngineStatus st = eng.Status();
             std::string state = DanceStateName(st.state), phrase = st.phraseId ? st.phraseId : "";
             if (entries == 0 || state != lastState || phrase != lastPhrase || st.fading != lastFading) {
@@ -289,8 +291,8 @@ struct Exporter {
         pre.drop = false;
         for (int i = 0, np = (int)std::lround(preRollSec / dt); i < np; i++) stepSeg(pre, false, false);
         if (counts > 0) {                                  // fixed length: counts of the first segment's tempo
-            const int frames = (int)std::lround(counts * 60.0 / bpm0 * 30.0);
-            for (int f = 0; f < frames; f++) stepSeg(script[0], true, false);
+            const int frames = (int)std::lround(counts * 60.0 / bpm0 * 15.0);
+            for (int f = 0; f < frames * kStride; f++) stepSeg(script[0], true, false);
         } else {
             for (const Seg& g : script)
                 for (int i = 0, ns = (int)std::lround(g.sec / dt); i < ns; i++) stepSeg(g, true, i == 0);
@@ -299,13 +301,13 @@ struct Exporter {
         const int frames = (int)rec.size();
         float bpmOut = (float)bpm0;
         int countsOut = counts;
-        float fps = 30.0f;
+        float fps = 15.0f;
         if (counts > 0) fps = (float)(frames / (counts * 60.0 / bpm0));
         else { double tot = 0; for (const Seg& g : script) tot += g.sec; countsOut = (int)std::lround(beats * 1.0); fps = (float)(frames / tot); bpmOut = (float)(beats * 60.0 / tot); }
 
         std::string head = "{\"kind\":\"engine\",\"style\":"; AppendStr(&head, cfg.styleId.empty() ? std::string("auto") : cfg.styleId);
         head.append(",\"styleName\":"); AppendStr(&head, label);
-        WriteClip(head, rec, bpmOut, countsOut, frames, fps, json, timeline, 3);   // 3 decimals (0.06 deg) keep preview.json under ~16 MB
+        WriteClip(head, rec, bpmOut, countsOut, frames, fps, json, timeline, 3, 0.5f);   // engine clips: joints within 0.5 deg of rest stay at rest
         return true;
     }
 
@@ -422,7 +424,7 @@ TEST(TestPreview_ExportSmall)
     for (size_t i = 0; i + 3 < c["rot"].size(); i += 4) {
         double x = c["rot"][i], y = c["rot"][i + 1], z = c["rot"][i + 2], w = c["rot"][i + 3];
         double len = std::sqrt(x * x + y * y + z * z + w * w);
-        if (!std::isfinite(len) || std::fabs(len - 1.0) > 1e-3) allUnit = false;
+        if (!std::isfinite(len) || std::fabs(len - 1.0) > 3e-3) allUnit = false;
     }
     CHECK(allUnit);
 }
@@ -487,7 +489,7 @@ TEST(TestPreview_EngineExport)
         CHECK(sorted);
         CHECK(c["rot"].size() == (size_t)c["frames"].get<int>() * c["joints"].size() * 4);
         if (c["styleName"] == "House") { house = true; CHECK(phrases.size() >= 2); }
-        if (c["styleName"] == "Auto") { auto_ = true; CHECK(silence); CHECK(peak); CHECK(c["frames"].get<int>() == 2700); }
+        if (c["styleName"] == "Auto") { auto_ = true; CHECK(silence); CHECK(peak); CHECK(c["frames"].get<int>() == 1350); }
         else CHECK(c["counts"] == 64);
     }
     Exporter ex;
