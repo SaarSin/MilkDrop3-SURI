@@ -14,16 +14,22 @@
 //     Calm (each active track layer at full weight and intensity, 130 BPM) and the phrase-level V1 of StepPhrasesV1
 //     (track-only phrases; a clip phrase plays the clip's own footwork, outside V1 as in SpecV1).
 //   * DogHeadNod: the char.dog-head rig (Neck, Head only) can do core.head-nod and no leg or arm motion.
+//   * StepPhrasesV1 (M3b): phrase-level V1 at every count rate of the styles whose pools hold the phrase.
+//   * AutoStyleStable124 (M3b review focus 2): Auto at a steady 124 BPM does not flip between the overlapping styles.
+//   * DogBindsNewStyles (M3b review focus 4): the dog binds the whole library; an unusable phrase has a reason.
 
 #include "../mini_test.h"
 #include "dance/bind.h"
 #include "dance/compose.h"
 #include "dance/content_json.h"
+#include "dance/engine.h"
 #include "dance/motion.h"
 #include "dance/runs.h"
 #include "figure/figure_model.h"
 
+#include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <filesystem>
 #include <functional>
 #include <string>
@@ -156,13 +162,29 @@ FootStats MeasureFeetFrom(const RigModel& rig, const BoundCharacter& bc, const R
             st.maxDist = std::fmax(st.maxDist, dist);
             if (f > 0 && p.y <= ymin + 0.01f * H) {
                 const Vec3& q = pos[s][f - 1];
-                const float sp = (float)(std::hypot(p.x - q.x, p.z - q.z) / H / dt);
-                st.maxLowSpeed = std::fmax(st.maxLowSpeed, sp);
+                const float sp = (float)(std::hypot(p.x - q.x, p.z - q.z) / H / dt);                st.maxLowSpeed = std::fmax(st.maxLowSpeed, sp);
             }
         }
     }
     return st;
 }
+
+// synthetic snapshots with a continuous beat phase (copied from test_engine.cpp's Music; no shared header)
+struct Music {
+    double beats = 0.3;
+    MusicSnapshot Step(float dt, float bpm, float conf, float energy)
+    {
+        beats += (double)bpm / 60.0 * (double)dt;
+        MusicSnapshot s;
+        s.bpm = bpm;
+        s.confidence = conf;
+        s.beatPhase = (float)(beats - std::floor(beats));
+        s.energy = energy;
+        s.silent = false;
+        s.drop = false;
+        return s;
+    }
+};
 
 // the same for fixed layers: each layer's count is the counts elapsed
 FootStats MeasureFeet(const RigModel& rig, const BoundCharacter& bc, const Registry& reg, const ActiveLayer* layers,
@@ -201,11 +223,14 @@ TEST(TestLibrary_Loads)
                               "house.shuffle", "house.groove-step", "hiphop.rock", "hiphop.body-roll",
                               "hiphop.chest-pop" };
     for (const char* id : motions) { if (reg.FindMotion(id) < 0) { printf("  missing motion %s\n", id); CHECK(false); } }
-    const char* styles[] = { "core.style", "house.style", "hiphop.style", "chillout.style", "trance.style" };
+    const char* styles[] = { "core.style", "house.style", "hiphop.style", "chillout.style", "trance.style",
+                             "deephouse.style" };
     for (const char* id : styles) { if (reg.FindStyle(id) < 0) { printf("  missing style %s\n", id); CHECK(false); } }
     const char* phrases[] = { "core.idle", "core.warmup", "core.peak", "core.free-run", "trance.pulse-eight",
                               "trance.reach-and-pulse", "trance.hands-up", "house.shuffle-eight",
-                              "house.step-and-jack", "hiphop.rock-and-pop", "hiphop.roll-and-step" };
+                              "house.step-and-jack", "hiphop.rock-and-pop", "hiphop.roll-and-step",
+                              "deephouse.groove-eight", "deephouse.roll-and-two-step", "deephouse.smooth-sway",
+                              "chillout.shoulder-float" };
     for (const char* id : phrases) { if (reg.FindPhrase(id) < 0) { printf("  missing phrase %s\n", id); CHECK(false); } }
     int hh = reg.FindStyle("hiphop.style");
     CHECK(hh >= 0 && reg.styles[hh].countRates.size() == 2 && reg.styles[hh].countRates[0] == 1.f &&
@@ -283,7 +308,8 @@ TEST(TestLibrary_SpecV1)
 }
 
 // V1 on whole phrases that contain a step motion, composed as the engine does (RunPlayer: accents, windows, weights,
-// region masks). The phrase length plus one settle cycle, activities 1.0 and 0.0. Skips while no such phrase exists.
+// region masks). The phrase length plus one settle cycle, activities 1.0 and 0.0, at every count rate of every style
+// whose pool holds the phrase (rate 1 for a phrase in no pool; Task 3 review I1). Skips while no such phrase exists.
 TEST(TestLibrary_StepPhrasesV1)
 {
     Registry reg;
@@ -308,20 +334,35 @@ TEST(TestLibrary_StepPhrasesV1)
         }
         if (!step) continue;
         checked++;
-        for (float act : { 1.f, 0.f }) {
-            RunPlayer rp;
-            rp.Bind(rig, reg, bc);
-            RunPlan plan; plan.phrase = pi; plan.countRate = 1.f; plan.plays = 1; plan.safeMotion = -1;
-            rp.Start(plan, 0, 0);
-            const float lead = TrackLeadCounts((float)reg.tuning.smoothingSec, 120.f, 1.f);
-            const FootStats st = MeasureFeetFrom(rig, bc, reg,
-                [&](double c, double t, ActiveLayer* out) { return rp.Update(c, t, 1.f / 60, 120.f, lead, out); },
-                ph.lengthCounts, settle, act);
-            printf("  V1 phrase %-28s i %s  dist %.4f h  low-foot speed %.4f h/s  lift %.4f h  sink %.4f h\n",
-                   ph.id.c_str(), act > 0.5f ? "1.0" : "0.0", st.maxDist, st.maxLowSpeed, st.maxLift, st.maxSink);
-            if (st.maxDist > 0.08f || st.maxLowSpeed > 0.15f || st.maxLift > 0.08f || st.maxSink > 0.01f) {
-                printf("  V1 PHRASE FAIL %s\n", ph.id.c_str());
-                CHECK(false);
+        // every count rate of every style whose pool holds the phrase (a style without countRates plays at 1);
+        // a phrase in no pool is measured at rate 1
+        std::vector<float> rates;
+        for (const Style& s : reg.styles) {
+            bool inPool = false;
+            for (const auto& e : s.phrasePool) if (e.phrase == ph.id) inPool = true;
+            if (!inPool) continue;
+            const std::vector<float> sr = s.countRates.empty() ? std::vector<float>{ 1.f } : s.countRates;
+            for (float r : sr) if (std::find(rates.begin(), rates.end(), r) == rates.end()) rates.push_back(r);
+        }
+        if (rates.empty()) rates.push_back(1.f);
+        for (float rate : rates) {
+            RunPlan plan; plan.phrase = pi; plan.countRate = rate; plan.plays = 1; plan.safeMotion = -1;
+            const double beats = ph.lengthCounts / rate;   // one whole phrase
+            for (float act : { 1.f, 0.f }) {
+                RunPlayer rp;
+                rp.Bind(rig, reg, bc);
+                rp.Start(plan, 0, 0);
+                const float lead = TrackLeadCounts((float)reg.tuning.smoothingSec, 120.f, rate);
+                const FootStats st = MeasureFeetFrom(rig, bc, reg,
+                    [&](double c, double t, ActiveLayer* out) { return rp.Update(c, t, 1.f / 60, 120.f, lead, out); },
+                    beats, settle / rate, act);
+                printf("  V1 phrase %-28s rate %.1f i %s  dist %.4f h  low-foot speed %.4f h/s  lift %.4f h  sink %.4f h\n",
+                       ph.id.c_str(), rate, act > 0.5f ? "1.0" : "0.0", st.maxDist, st.maxLowSpeed, st.maxLift,
+                       st.maxSink);
+                if (st.maxDist > 0.08f || st.maxLowSpeed > 0.15f || st.maxLift > 0.08f || st.maxSink > 0.01f) {
+                    printf("  V1 PHRASE FAIL %s rate %.1f\n", ph.id.c_str(), rate);
+                    CHECK(false);
+                }
             }
         }
     }
@@ -511,4 +552,97 @@ TEST(TestLibrary_DogHeadNod)
         if (bc.motionUsable[i]) { printf("  dog can do %s\n", m.id.c_str()); CHECK(false); }
     }
     CHECK(limbMotions >= 4);   // knee-bounce, arm-wave, hiphop.bounce, chillout.slow-wave
+}
+
+// Review focus 2: Deep House (110-125) and Trance (125-145) overlap House (115-130). In Auto (no lock, seed 1), a steady
+// 124 BPM at energy 0.6 for 120 s: after the first 20 s the style changes at most 3 times, and no two style changes
+// are less than styleHoldCounts counts apart (counts = beats * the playing run's countRate, as in PL4).
+TEST(TestLibrary_AutoStyleStable124)
+{
+    RigModel rig;   // outlives the engine
+    CHECK(LoadShippedRig(&rig));
+    if (rig.joints.empty()) return;
+    DanceEngine e;
+    Diagnostics d;
+    CHECK(e.LoadContent((Repo() / "content" / "dance").wstring(), &d));
+    CHECK(d.items.empty());
+    const CompatibilityReport rep = e.RegisterCharacter(rig, nullptr, "skeleton-30k-slim.glb");
+    CHECK(rep.status == "OK");
+    Registry reg;   // the same library, for the style list and the tuning
+    CHECK(LoadLibrary(&reg));
+    CHECK(reg.FindStyle("deephouse.style") >= 0);
+    SessionConfig sc;
+    sc.styleId = ""; sc.seed = 1; sc.activity = 0.65f;
+    e.Start(sc);
+    Music mu;
+    Pose out;
+    const float dt = 1.0f / 60.0f;
+    const double hold = (double)reg.tuning.styleHoldCounts;
+    std::string cur;
+    double lastChangeBeat = -1;
+    int changesAfter20 = 0, changes = 0;
+    bool tooClose = false;
+    for (int f = 1; f <= 120 * 60; f++) {
+        const double t = f / 60.0;
+        e.Update(mu.Step(dt, 124.f, 0.9f, 0.6f), dt, &out);
+        const EngineStatus s = e.Status();
+        if (s.state != DanceState::Normal || !s.styleId[0]) continue;
+        if (cur == s.styleId) continue;
+        if (!cur.empty()) {
+            changes++;
+            if (t > 20.0) changesAfter20++;
+            const double counts = (e.BeatPosition() - lastChangeBeat) * (double)e.RunInfo().countRate;
+            printf("  Auto124: %s -> %s at %.2f s, %.1f counts after the last change\n", cur.c_str(), s.styleId, t,
+                   lastChangeBeat >= 0 ? counts : -1.0);
+            if (lastChangeBeat >= 0 && counts < hold - 1.0) tooClose = true;
+            lastChangeBeat = e.BeatPosition();
+        } else {
+            printf("  Auto124: first style %s at %.2f s\n", s.styleId, t);
+        }
+        cur = s.styleId;
+    }
+    printf("  Auto124: %d style changes, %d after 20 s, last style %s\n", changes, changesAfter20, cur.c_str());
+    CHECK(!cur.empty());
+    CHECK(changesAfter20 <= 3);
+    CHECK(!tooClose);
+}
+
+// Review focus 4: the dog-head character (Neck and Head only) binds the whole library, the new styles included, with
+// no error; every phrase is usable or reported unusable with a reason (a primary layer's motion reported unusable).
+TEST(TestLibrary_DogBindsNewStyles)
+{
+    Registry reg;
+    CHECK(LoadLibrary(&reg));
+    CHECK(reg.FindStyle("deephouse.style") >= 0);
+    const int ci = reg.FindCharacter("char.dog-head");
+    CHECK(ci >= 0);
+    if (ci < 0) return;
+    RigModel rig = DogRig();
+    BoundCharacter bc;
+    CompatibilityReport rep = BindCharacter(rig, reg.characters[ci], reg, &bc);
+    CHECK(rep.status == "OK");
+    CHECK(bc.phraseUsable.size() == reg.phrases.size());
+    CHECK(rep.motions.size() == reg.motions.size());
+    CHECK(rep.phrasesPerStyle.size() == reg.styles.size());
+    if (bc.phraseUsable.size() != reg.phrases.size() || rep.motions.size() != reg.motions.size()) return;
+    int usable = 0, unusable = 0;
+    for (size_t p = 0; p < reg.phrases.size(); p++) {
+        const Phrase& ph = reg.phrases[p];
+        if (bc.phraseUsable[p]) { usable++; continue; }
+        unusable++;
+        std::string reason;
+        for (const Layer& l : ph.layers) {
+            if (l.role != "primary") continue;
+            const int mi = reg.FindMotion(l.motion);
+            if (mi < 0) { reason = "missing motion " + l.motion; break; }
+            if (!rep.motions[mi].usable) { reason = rep.motions[mi].id + ": " + rep.motions[mi].reason; break; }
+        }
+        if (reason.empty()) { printf("  dog: phrase %s unusable with no reason\n", ph.id.c_str()); CHECK(false); }
+    }
+    for (const auto& ps : rep.phrasesPerStyle)
+        printf("  dog: %-16s %d usable phrases\n", ps.first.c_str(), (int)ps.second.size());
+    printf("  dog: %d phrases usable, %d unusable with a reason\n", usable, unusable);
+    // every Deep House phrase moves the legs, so the dog has none of them
+    for (const auto& ps : rep.phrasesPerStyle)
+        if (ps.first == "deephouse.style" && !ps.second.empty()) { printf("  dog can do Deep House\n"); CHECK(false); }
 }
