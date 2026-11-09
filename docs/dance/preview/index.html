@@ -113,6 +113,29 @@ function timelineAt(timeline, frame) {
 }
 // END timelineAt
 
+// BEGIN engineFiles
+// The file names listed by preview-engines.json ({"files": [...]}), in order; null when the list is missing or malformed.
+function engineFilesOf(listJson) {
+  if (!listJson || !Array.isArray(listJson.files)) return null;
+  const names = listJson.files.filter(f => typeof f === 'string' && f.length > 0);
+  return names.length ? names : null;
+}
+// END engineFiles
+async function fetchJson(url) {
+  try {
+    const r = await fetch(url);
+    if (r.ok) return await r.json();
+    if (r.status !== 404) console.warn(url + ': HTTP ' + r.status);
+  } catch (e) { console.warn(url + ': ' + e.message); }
+  return null;
+}
+// Engine clips in list order: preview-engines.json, else preview-engine.json, else none. The files load in parallel.
+async function loadEngineClips() {
+  const names = engineFilesOf(await fetchJson('preview-engines.json')) || ['preview-engine.json'];
+  const parts = await Promise.all(names.map(fetchJson));
+  return parts.reduce((all, d) => d && Array.isArray(d.clips) ? all.concat(d.clips) : all, []);
+}
+
 // BEGIN beatHelpers
 // Pure helpers (also unit-tested by preview_timeline_check.js, which extracts this block).
 // beatsOf(clip): beat times in seconds from the start of the clip: clip.beats when present (engine clips), else
@@ -413,12 +436,9 @@ async function main() {
       fetch('preview.json').then(r => { if (!r.ok) throw new Error('preview.json: HTTP ' + r.status); return r.json(); })
     ]);
     data = res;
-    // The engine runs live in their own file (30 fps, with their beat times); phrase clips alone still work without it.
-    try {
-      const er = await fetch('preview-engine.json');
-      if (er.ok) { const ed = await er.json(); if (ed && Array.isArray(ed.clips)) data.clips = data.clips.concat(ed.clips); }
-      else if (er.status !== 404) console.warn('preview-engine.json: HTTP ' + er.status);
-    } catch (e) { console.warn('preview-engine.json: ' + e.message); }
+    // The engine runs live in their own files (30 fps, with their beat times), listed by preview-engines.json; an older
+    // single preview-engine.json still works, and phrase clips alone work without any of them.
+    data.clips = data.clips.concat(await loadEngineClips());
     figure = gltf.scene;
     bodyMat = makeBodyMaterial();
     figure.traverse(o => {

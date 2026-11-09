@@ -9,6 +9,15 @@ const timelineAt = new Function(m[1] + '; return timelineAt;')();
 const mb = html.match(/\/\/ BEGIN beatHelpers\r?\n([\s\S]*?)\/\/ END beatHelpers/);
 assert(mb, 'beatHelpers not found');
 const { beatsOf, lastAtOrBefore, drumEvents } = new Function(mb[1] + '; return { beatsOf, lastAtOrBefore, drumEvents };')();
+const mf = html.match(/\/\/ BEGIN engineFiles\r?\n([\s\S]*?)\/\/ END engineFiles/);
+assert(mf, 'engineFiles not found');
+const engineFilesOf = new Function(mf[1] + '; return engineFilesOf;')();
+assert.deepStrictEqual(engineFilesOf({ files: ['preview-engine-0.json', 'preview-engine-1.json'] }), ['preview-engine-0.json', 'preview-engine-1.json']);
+assert.strictEqual(engineFilesOf(null), null);
+assert.strictEqual(engineFilesOf({}), null);
+assert.strictEqual(engineFilesOf({ files: 'x' }), null);
+assert.strictEqual(engineFilesOf({ files: [] }), null);
+assert.deepStrictEqual(engineFilesOf({ files: ['a.json', 3, ''] }), ['a.json']);
 const d = JSON.parse(fs.readFileSync(path.join(root, 'code/tests/dance/fixtures/preview/format2-sample.json'), 'utf8'));
 assert.strictEqual(d.format, 2);
 for (const c of d.clips) {
