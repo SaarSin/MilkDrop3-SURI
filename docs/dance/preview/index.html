@@ -89,7 +89,7 @@
     <label id="engineL">Engine run <select id="engine"></select></label>
     <button id="play" class="primary" type="button">Pause</button>
     <label>Speed <input id="speed" type="range" min="0.5" max="1.5" step="0.05" value="1"><span id="speedv">1.00x</span></label>
-    <label><input id="tick" type="checkbox"> Beat tick</label>
+    <label>Beat <select id="beat"><option value="off">Off</option><option value="click">Click</option><option value="drums">Drums</option></select></label>
     <button id="turn" type="button" title="Turn the figure around">Turn</button>
     <div class="readout">BPM <b id="bpm">-</b> &middot; count <b id="count">-</b></div>
   </div>
@@ -112,6 +112,40 @@ function timelineAt(timeline, frame) {
   return timeline[lo];
 }
 // END timelineAt
+
+// BEGIN beatHelpers
+// Pure helpers (also unit-tested by preview_timeline_check.js, which extracts this block).
+// beatsOf(clip): beat times in seconds from the start of the clip: clip.beats when present (engine clips), else
+// i*60/bpm for the clip's counts (phrase clips).
+function beatsOf(clip) {
+  if (clip.beats) return clip.beats;
+  const out = [], period = 60 / clip.bpm;
+  for (let i = 0; i < clip.counts; i++) out.push(i * period);
+  return out;
+}
+// lastAtOrBefore(times, t): index of the last element <= t in a sorted number array, or -1 when t is before the first.
+function lastAtOrBefore(times, t) {
+  let lo = 0, hi = times.length - 1, r = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (times[mid] <= t) { r = mid; lo = mid + 1; } else hi = mid - 1;
+  }
+  return r;
+}
+// drumEvents(beats, dur): the drum pattern as {t: [...], kind: [...]} sorted by time. kind: 'k' kick (every beat),
+// 'kc' kick + clap (beats 2 and 4 of each bar of 4, i.e. beat index % 4 is 1 or 3), 'h' closed hi-hat (off-beat, half way
+// to the next beat; after the last beat the previous interval is reused).
+function drumEvents(beats, dur) {
+  const t = [], kind = [];
+  for (let i = 0; i < beats.length; i++) {
+    t.push(beats[i]); kind.push(i % 4 === 1 || i % 4 === 3 ? 'kc' : 'k');
+    const next = i + 1 < beats.length ? beats[i + 1] : (i > 0 ? beats[i] + (beats[i] - beats[i - 1]) : beats[i] + 0.5);
+    const off = beats[i] + (next - beats[i]) / 2;
+    if (off < dur && off - beats[i] < 1.0) { t.push(off); kind.push('h'); }
+  }
+  return { t, kind };
+}
+// END beatHelpers
 </script>
 
 <script type="module">
@@ -170,7 +204,7 @@ new ResizeObserver(resize).observe(stageEl);
 
 // ---- model and bones ----
 // GLTFLoader sanitizes node names (PropertyBinding.sanitizeNodeName strips ':' '.' '/' '[' ']' and turns spaces into
-// '_'), so "mixamorig:Hips" in preview.json is "mixamorigHips" on the loaded bone. Bones are looked up by the
+// '_'), so "mixamorig:Hips" in the preview files is "mixamorigHips" on the loaded bone. Bones are looked up by the
 // sanitized form of the name in the JSON.
 const bones = new Map();
 let figure = null, turned = false;
@@ -190,14 +224,15 @@ function frameCamera() {
 }
 
 // ---- playback state ----
-let data = null, clip = null, lastEntry = null, t = 0, playing = true, speed = 1, lastIdx = -1, last = 0;
+let data = null, clip = null, lastEntry = null, t = 0, playing = true, speed = 1, last = 0;
 const boneOf = name => bones.get(THREE.PropertyBinding.sanitizeNodeName(name)) || null;
 
 function selectClip(c) {
-  clip = c; t = 0; lastIdx = -1; lastEntry = null; $('caption').textContent = '';
+  clip = c; t = 0; lastEntry = null; $('caption').textContent = '';
   clip.bones = clip.joints.map(boneOf);
   clip.hipsBone = clip.hipsJoint ? boneOf(clip.hipsJoint) : null;
   $('bpm').textContent = c.bpm.toFixed(1);
+  setupBeats();
   pose(0);
   updateCaption(0);
 }
@@ -217,8 +252,8 @@ function pose(time) {
   for (let j = 0; j < J; j++) {
     const b = clip.bones[j]; if (!b) continue;
     const a = (i0 * J + j) * 4, c = (i1 * J + j) * 4;
-    qa.set(r[a], r[a + 1], r[a + 2], r[a + 3]);
-    qb.set(r[c], r[c + 1], r[c + 2], r[c + 3]);
+    qa.set(r[a], r[a + 1], r[a + 2], r[a + 3]).normalize();      // values are rounded to 3 decimals
+    qb.set(r[c], r[c + 1], r[c + 2], r[c + 3]).normalize();
     b.quaternion.slerpQuaternions(qa, qb, k);
   }
   if (clip.hipsBone) {
@@ -227,15 +262,15 @@ function pose(time) {
   }
 }
 
-// ---- beat tick ----
-let audio = null;
+// ---- beat sound (Off / Click / Drums) ----
+let audio = null, noiseBuf = null;
 function audioCtx() {
   audio = audio || new (window.AudioContext || window.webkitAudioContext)();
   if (audio.state === 'suspended') audio.resume();
   return audio;
 }
+const beatMode = () => $('beat').value;
 function click(accent) {
-  if (!$('tick').checked) return;
   try {
     const ac = audioCtx(), now = ac.currentTime;
     const o = ac.createOscillator(), g = ac.createGain();
@@ -245,6 +280,75 @@ function click(accent) {
     g.gain.exponentialRampToValueAtTime(0.0001, now + 0.06);
     o.connect(g).connect(ac.destination); o.start(now); o.stop(now + 0.07);
   } catch (e) { /* audio unavailable */ }
+}
+function noise(ac) {
+  if (!noiseBuf) {
+    noiseBuf = ac.createBuffer(1, ac.sampleRate * 0.5, ac.sampleRate);
+    const d = noiseBuf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  }
+  const s = ac.createBufferSource(); s.buffer = noiseBuf; return s;
+}
+function kick(ac, now) {
+  const o = ac.createOscillator(), g = ac.createGain();
+  o.frequency.setValueAtTime(150, now);
+  o.frequency.exponentialRampToValueAtTime(45, now + 0.12);
+  g.gain.setValueAtTime(0.9, now);
+  g.gain.exponentialRampToValueAtTime(0.0001, now + 0.25);
+  o.connect(g).connect(ac.destination); o.start(now); o.stop(now + 0.27);
+}
+function hat(ac, now) {
+  const s = noise(ac), f = ac.createBiquadFilter(), g = ac.createGain();
+  f.type = 'highpass'; f.frequency.value = 7000;
+  g.gain.setValueAtTime(0.25, now);
+  g.gain.exponentialRampToValueAtTime(0.0001, now + 0.05);
+  s.connect(f).connect(g).connect(ac.destination); s.start(now, Math.random() * 0.4, 0.06);
+}
+function clap(ac, now) {
+  const s = noise(ac), f = ac.createBiquadFilter(), g = ac.createGain();
+  f.type = 'bandpass'; f.frequency.value = 1500; f.Q.value = 0.8;
+  g.gain.setValueAtTime(0.0001, now);
+  for (const d of [0, 0.012, 0.024]) {
+    g.gain.setValueAtTime(0.5, now + d);
+    g.gain.exponentialRampToValueAtTime(0.05, now + d + 0.01);
+  }
+  g.gain.setValueAtTime(0.5, now + 0.036);
+  g.gain.exponentialRampToValueAtTime(0.0001, now + 0.16);
+  s.connect(f).connect(g).connect(ac.destination); s.start(now, Math.random() * 0.3, 0.2);
+}
+function playEvent(kind, beatNo) {
+  const mode = beatMode();
+  if (mode === 'click') { if (kind !== 'h') click(beatNo % 8 === 0); return; }
+  if (mode !== 'drums') return;
+  try {
+    const ac = audioCtx(), now = ac.currentTime;
+    if (kind === 'h') hat(ac, now); else { kick(ac, now); if (kind === 'kc') clap(ac, now); }
+  } catch (e) { /* audio unavailable */ }
+}
+
+// Beat state of the selected clip: beat times, drum events (sorted), and the last event / beat already handled.
+let beatTimes = [], ev = { t: [], kind: [] }, lastEv = -1, lastBeat = -1;
+function setupBeats() {
+  beatTimes = beatsOf(clip);
+  ev = drumEvents(beatTimes, clip.frames / clip.fps);
+  lastEv = lastBeat = -1;
+  $('count').textContent = '-';
+}
+// Called every frame with the clip time: plays the events passed since the last call. After a wrap (time went back) the
+// pattern restarts; a big jump (speed change, seek) plays only the latest event.
+function tickBeats(time) {
+  const bi = lastAtOrBefore(beatTimes, time);
+  if (bi !== lastBeat) { lastBeat = bi; if (bi >= 0) $('count').textContent = (bi % clip.counts) + 1; }
+  const ei = lastAtOrBefore(ev.t, time);
+  if (ei === lastEv) return;
+  if (ei > lastEv && ei - lastEv <= 3) { for (let k = lastEv + 1; k <= ei; k++) emit(k); }
+  else if (ei >= 0) emit(ei);
+  lastEv = ei;
+}
+function emit(k) {
+  const kind = ev.kind[k];
+  if (kind === 'h') { playEvent(kind, 0); return; }
+  playEvent(kind, beatTimes.indexOf(ev.t[k]));
 }
 
 // ---- UI ----
@@ -281,7 +385,11 @@ $('engine').onchange = pickEngine;
 function setPlaying(p) { playing = p; $('play').textContent = p ? 'Pause' : 'Play'; }
 $('play').onclick = () => setPlaying(!playing);
 $('speed').oninput = e => { speed = +e.target.value; $('speedv').textContent = speed.toFixed(2) + 'x'; };
-$('tick').onchange = e => { if (e.target.checked) { try { audioCtx(); } catch (err) { /* ignore */ } click(true); } };
+$('beat').onchange = () => {            // the first non-Off choice is the user gesture that lets the browser start sound
+  if (beatMode() !== 'off') { try { audioCtx(); } catch (err) { /* ignore */ } }
+  lastEv = lastBeat = -1;
+  if (clip) tickBeats(t);
+};
 $('turn').onclick = () => { turned = !turned; if (figure) figure.rotation.y = turned ? Math.PI : 0; };
 
 function loop(now) {
@@ -292,8 +400,7 @@ function loop(now) {
     t = (t + dt * speed) % dur;
     pose(t);
     updateCaption(Math.floor(t * clip.fps) % clip.frames);
-    const period = 60 / clip.bpm, idx = Math.floor(t / period);
-    if (idx !== lastIdx) { click(idx % 8 === 0); lastIdx = idx; $('count').textContent = (idx % clip.counts) + 1; }
+    tickBeats(t);
   }
   renderer.render(scene, camera);
 }
@@ -306,6 +413,12 @@ async function main() {
       fetch('preview.json').then(r => { if (!r.ok) throw new Error('preview.json: HTTP ' + r.status); return r.json(); })
     ]);
     data = res;
+    // The engine runs live in their own file (30 fps, with their beat times); phrase clips alone still work without it.
+    try {
+      const er = await fetch('preview-engine.json');
+      if (er.ok) { const ed = await er.json(); if (ed && Array.isArray(ed.clips)) data.clips = data.clips.concat(ed.clips); }
+      else if (er.status !== 404) console.warn('preview-engine.json: HTTP ' + er.status);
+    } catch (e) { console.warn('preview-engine.json: ' + e.message); }
     figure = gltf.scene;
     bodyMat = makeBodyMaterial();
     figure.traverse(o => {
