@@ -10,6 +10,9 @@
 //   * Calm: no track motion turns any joint faster than 360 deg/s at 130 BPM, measured on the motion itself
 //     (EvaluateTracks deltas at full weight and intensity, before the speed limit and the smoothing).
 //   * SpecL1Adjacent: adjacent accents and adjacent same-region primaries are valid layer layouts.
+//   * HipHopHalfTime: every phrase of the hiphop.style pool, played by the RunPlayer at count rate 1 and 0.5, passes
+//     Calm (each active track layer at full weight and intensity, 130 BPM) and the phrase-level V1 of StepPhrasesV1
+//     (track-only phrases; a clip phrase plays the clip's own footwork, outside V1 as in SpecV1).
 //   * DogHeadNod: the char.dog-head rig (Neck, Head only) can do core.head-nod and no leg or arm motion.
 
 #include "../mini_test.h"
@@ -194,12 +197,15 @@ TEST(TestLibrary_Loads)
                               "house.jacking", "hiphop.bounce", "chillout.slow-wave", "clip.idle", "clip.walk",
                               "clip.hiphop", "clip.house", "clip.peak", "clip.run", "core.step-touch",
                               "core.two-step", "core.shoulder-roll", "core.head-isolation", "core.arm-lift",
-                              "trance.pulse-bounce", "trance.reach" };
+                              "trance.pulse-bounce", "trance.reach",
+                              "house.shuffle", "house.groove-step", "hiphop.rock", "hiphop.body-roll",
+                              "hiphop.chest-pop" };
     for (const char* id : motions) { if (reg.FindMotion(id) < 0) { printf("  missing motion %s\n", id); CHECK(false); } }
     const char* styles[] = { "core.style", "house.style", "hiphop.style", "chillout.style", "trance.style" };
     for (const char* id : styles) { if (reg.FindStyle(id) < 0) { printf("  missing style %s\n", id); CHECK(false); } }
     const char* phrases[] = { "core.idle", "core.warmup", "core.peak", "core.free-run", "trance.pulse-eight",
-                              "trance.reach-and-pulse", "trance.hands-up" };
+                              "trance.reach-and-pulse", "trance.hands-up", "house.shuffle-eight",
+                              "house.step-and-jack", "hiphop.rock-and-pop", "hiphop.roll-and-step" };
     for (const char* id : phrases) { if (reg.FindPhrase(id) < 0) { printf("  missing phrase %s\n", id); CHECK(false); } }
     int hh = reg.FindStyle("hiphop.style");
     CHECK(hh >= 0 && reg.styles[hh].countRates.size() == 2 && reg.styles[hh].countRates[0] == 1.f &&
@@ -383,6 +389,103 @@ TEST(TestLibrary_SpecL1Adjacent)
         CheckPhraseLayers(p, "test.json", reg, &d);
         CHECK(HasCode(d, "LAYER_CONFLICT"));
     }
+}
+
+// Review focus 3: Hip-Hop plays at count rate 0.5 (half time) as well as 1. Every phrase of its pool, played by the
+// RunPlayer at both rates, passes Calm (each active track layer's own rotation speed, full weight and intensity,
+// 130 BPM, measured on the layer's motion as TestLibrary_Calm does) and the phrase-level V1 of StepPhrasesV1.
+TEST(TestLibrary_HipHopHalfTime)
+{
+    Registry reg;
+    RigModel rig;
+    CHECK(LoadLibrary(&reg));
+    CHECK(LoadShippedRig(&rig));
+    if (rig.joints.empty()) return;
+    DescriptorChoice ch = ChooseDescriptor(rig, "skeleton-30k-slim.glb", nullptr, reg);
+    BoundCharacter bc;
+    BindCharacter(rig, ch.desc, reg, &bc);
+    const int si = reg.FindStyle("hiphop.style");
+    CHECK(si >= 0);
+    if (si < 0) return;
+    int checked = 0;
+    for (const auto& entry : reg.styles[si].phrasePool) {
+        const int pi = reg.FindPhrase(entry.phrase);
+        if (pi < 0) { printf("  missing phrase %s\n", entry.phrase.c_str()); CHECK(false); continue; }
+        const Phrase& ph = reg.phrases[pi];
+        checked++;
+        double settle = 0;
+        bool clip = false;
+        for (const Layer& l : ph.layers) {
+            const int mi = reg.FindMotion(l.motion);
+            if (mi < 0) continue;
+            if (reg.motions[mi].kind == "tracks") settle = std::fmax(settle, (double)reg.motions[mi].durationCounts);
+            else clip = true;
+        }
+        for (float rate : { 1.f, 0.5f }) {
+            RunPlan plan; plan.phrase = pi; plan.countRate = rate; plan.plays = 1; plan.safeMotion = -1;
+            const double beats = ph.lengthCounts / rate;   // one whole phrase
+
+            // Calm: per active track layer (keyed by motion and region mask), the joint speed between frames
+            {
+                const double bpm = 130, fps = 240, dt = 1.0 / fps;
+                RunPlayer rp;
+                rp.Bind(rig, reg, bc);
+                rp.Start(plan, 0, 0);
+                ActiveLayer layers[kMaxComposeLayers];
+                struct Prev { int motion; unsigned mask; MotionDeltas d; };
+                std::vector<Prev> prev, cur;
+                float maxSpeed = 0;
+                std::string where = "-";
+                const int frames = (int)std::lround(beats * 60.0 / bpm * fps);
+                for (int f = 0; f <= frames; f++) {
+                    const double t = f * dt;
+                    const int n = rp.Update(bpm / 60.0 * t, t, (float)dt, (float)bpm, 0.f, layers);
+                    cur.clear();
+                    for (int k = 0; k < n; k++) {
+                        const ActiveLayer& L = layers[k];
+                        if (L.motion < 0 || reg.motions[L.motion].kind != "tracks") continue;
+                        Prev p; p.motion = L.motion; p.mask = L.regionMask;
+                        EvaluateTracks(reg.motions[L.motion], L.count, L.span, L.stretch, &p.d);
+                        for (const Prev& q : prev) {
+                            if (q.motion != p.motion || q.mask != p.mask) continue;
+                            for (int j = 0; j < (int)Joint::Count; j++) {
+                                if (!p.d.joint[j].hasRot || !q.d.joint[j].hasRot) continue;
+                                const float sp = (float)(AngleBetweenDeg(q.d.joint[j].rot, p.d.joint[j].rot) / dt);
+                                if (sp > maxSpeed) {
+                                    maxSpeed = sp;
+                                    where = reg.motions[L.motion].id + " " + JointName((Joint)j);
+                                }
+                            }
+                        }
+                        cur.push_back(p);
+                    }
+                    prev.swap(cur);
+                }
+                printf("  Calm phrase %-24s rate %.1f  max %.1f deg/s (%s)\n", ph.id.c_str(), rate, maxSpeed, where.c_str());
+                if (maxSpeed > 360.f) { printf("  Calm PHRASE FAIL %s\n", ph.id.c_str()); CHECK(false); }
+            }
+
+            // V1 at 120 BPM, activities 1.0 and 0.0, the phrase plus one settle cycle. Like SpecV1, V1 covers track
+            // motions only: a phrase with a clip layer (hiphop.groove) plays the clip's own footwork and is skipped.
+            if (clip) { printf("  V1 phrase %-26s rate %.1f  skipped (clip layer)\n", ph.id.c_str(), rate); continue; }
+            for (float act : { 1.f, 0.f }) {
+                RunPlayer rp;
+                rp.Bind(rig, reg, bc);
+                rp.Start(plan, 0, 0);
+                const float lead = TrackLeadCounts((float)reg.tuning.smoothingSec, 120.f, rate);
+                const FootStats st = MeasureFeetFrom(rig, bc, reg,
+                    [&](double c, double t, ActiveLayer* out) { return rp.Update(c, t, 1.f / 60, 120.f, lead, out); },
+                    beats, settle / rate, act);
+                printf("  V1 phrase %-26s rate %.1f i %s  dist %.4f h  low-foot speed %.4f h/s  lift %.4f h  sink %.4f h\n",
+                       ph.id.c_str(), rate, act > 0.5f ? "1.0" : "0.0", st.maxDist, st.maxLowSpeed, st.maxLift, st.maxSink);
+                if (st.maxDist > 0.08f || st.maxLowSpeed > 0.15f || st.maxLift > 0.08f || st.maxSink > 0.01f) {
+                    printf("  V1 HALF-TIME FAIL %s\n", ph.id.c_str());
+                    CHECK(false);
+                }
+            }
+        }
+    }
+    CHECK(checked >= 3);
 }
 
 TEST(TestLibrary_DogHeadNod)
