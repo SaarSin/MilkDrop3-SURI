@@ -1,7 +1,7 @@
 {
   "schemaVersion": "3.1.0",
   "tuning": "tuning.json",
-  "styles": ["styles/core.json", "styles/house.json", "styles/hiphop.json", "styles/chillout.json"],
+  "styles": ["styles/core.json", "styles/house.json", "styles/hiphop.json", "styles/chillout.json", "styles/trance.json"],
   "phrases": [
     "phrases/core/idle.json",
     "phrases/core/warmup.json",
@@ -16,7 +16,10 @@
     "phrases/hiphop/bounce-and-wave.json",
     "phrases/chillout/slow-wave-eight.json",
     "phrases/chillout/hand-sway.json",
-    "phrases/chillout/sway-and-float.json"
+    "phrases/chillout/sway-and-float.json",
+    "phrases/trance/pulse-eight.json",
+    "phrases/trance/reach-and-pulse.json",
+    "phrases/trance/hands-up.json"
   ],
   "motions": [
     "motions/core/knee-bounce.json",
@@ -32,6 +35,8 @@
     "motions/house/jacking.json",
     "motions/hiphop/bounce.json",
     "motions/chillout/slow-wave.json",
+    "motions/trance/pulse-bounce.json",
+    "motions/trance/reach.json",
     "motions/clips/idle.json",
     "motions/clips/walk.json",
     "motions/clips/hiphop.json",
