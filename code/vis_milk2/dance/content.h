@@ -123,6 +123,12 @@ std::vector<Region> MotionRegions(const Motion& m);   // tracks: the regions of 
 // (UNKNOWN_REFERENCE is LoadContent's job) but still counts as covering every count.
 void CheckPhraseLayers(const Phrase& p, const std::string& file, const Registry& reg, Diagnostics* d);
 
+// Phase 17 M5: a character descriptor file outside the content folder (5.2 step 1: the <model stem>.dance.json
+// sidecar next to the model). The same checks as a content character file: size (TOO_LARGE over 1 MB), JSON
+// (PARSE_ERROR, depth), the field walker and the value checks. Diagnostics name the file by its file name. On any error
+// returns false with the diagnostics sorted, and *out is left untouched. Never throws.
+bool LoadCharacterFile(const std::filesystem::path& file, Character* out, Diagnostics* d);
+
 // Reads index.json, every listed file, validates all (per file + cross-file), sorts diagnostics.
 // On any error: returns false, *out untouched. Lists stay in index order (= content order, 4.1).
 bool LoadContent(const std::filesystem::path& root, Registry* out, Diagnostics* d);

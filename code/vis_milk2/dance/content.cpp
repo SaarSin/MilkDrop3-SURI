@@ -1050,4 +1050,40 @@ void CheckIndexComplete(const std::filesystem::path& root, const ContentIndex& i
         if (!listed.count(rel)) d->Add("INDEX_MISMATCH", rel, "", "file is not listed in index.json");
 }
 
+bool LoadCharacterFile(const std::filesystem::path& file, Character* out, Diagnostics* d)
+{
+    namespace fs = std::filesystem;
+    Diagnostics diag;
+    std::string name = "sidecar";
+    try {
+        name = file.filename().u8string();
+        std::error_code ec;
+        if (!fs::is_regular_file(file, ec)) diag.Add("PARSE_ERROR", name, "", "file not found");
+        else {
+            const uintmax_t sz = fs::file_size(file, ec);
+            if (ec) diag.Add("PARSE_ERROR", name, "", "cannot read file");
+            else if (sz > kMaxFileBytes) diag.Add("TOO_LARGE", name, "", "file is larger than 1 MB");
+            else {
+                std::ifstream f(file, std::ios::binary);
+                if (!f) diag.Add("PARSE_ERROR", name, "", "cannot open file");
+                else {
+                    std::string text((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+                    json j;
+                    Character c;
+                    if (ParseJsonText(text, name, &j, &diag) && ParseCharacter(j, name, &c, &diag) && !diag.HasErrors()) {
+                        *out = c;
+                        return true;
+                    }
+                }
+            }
+        }
+    } catch (...) {
+        diag.Add("PARSE_ERROR", name, "", "internal error while reading the file");
+    }
+    if (diag.items.empty()) diag.Add("PARSE_ERROR", name, "", "the file could not be read");
+    diag.Sort();
+    if (d) d->items.insert(d->items.end(), diag.items.begin(), diag.items.end());
+    return false;
+}
+
 }  // namespace dance

@@ -101,6 +101,8 @@ public:
     void Stop();
 
     EngineStatus Status() const;
+    // The loaded content (the style list and the tuning profile for the UI). Empty until a LoadContent succeeds.
+    const Registry& Content() const { return reg_; }
     double BeatPosition() const { return clock_.BeatPosition(); }   // tests
     EngineRunInfo RunInfo() const;                                  // tests and the preview
     // Tests: the pose of the last Update before PostProcess (the fade blend when a fade was active, else the incoming
