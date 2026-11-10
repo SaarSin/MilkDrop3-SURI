@@ -897,6 +897,19 @@ BEGIN
     IDS_MENU_AF_STRONG              "Anti-flicker: Strong"
     IDS_MENU_CALM_METER             "Calm meter"
     IDS_MENU_CALM_APPLY             "Apply suggestion"
+    IDS_MENU_FIGURE                 "Figure"
+    IDS_MENU_FIGURE_PRESET          "For this preset"
+    IDS_MENU_FIGURE_FOLLOW          "Follow global"
+    IDS_MENU_FIGURE_ON              "On"
+    IDS_MENU_FIGURE_OFF             "Off"
+    IDS_MENU_FIGURE_GLOBAL          "On for all presets"
+    IDS_MENU_FIGURE_STYLE           "Style"
+    IDS_MENU_FIGURE_STYLE_AUTO      "Auto"
+    IDS_MENU_FIGURE_STYLE_SLOT      "Style"
+    IDS_MENU_FIGURE_ACTIVITY        "Activity"
+    IDS_MENU_FIGURE_LOW             "Low"
+    IDS_MENU_FIGURE_MEDIUM          "Medium"
+    IDS_MENU_FIGURE_HIGH            "High"
 END
 
 #endif    // English (United Kingdom) resources

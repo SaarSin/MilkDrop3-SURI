@@ -17,7 +17,12 @@ static std::wstring AutoChangeLabel(float seconds)
 static std::wstring ItemText(Cmd c, UINT labelId, const AppSnapshot& s)
 {
     std::wstring text = LoadResString(labelId);
-    if (c == Cmd::FpsLimitCycle)
+    int slot = FigureStyleSlotOf(c);
+    if (slot >= 0 && slot < 8) {   // SURI: a style slot shows the style's own name ('&' would be a mnemonic)
+        text.clear();
+        for (wchar_t ch : s.figureStyleName[slot]) { if (ch == L'&') text += L'&'; text += ch; }
+    }
+    else if (c == Cmd::FpsLimitCycle)
         text += L": " + FpsLimitMessage(s.fpsLimit);
     else if (c == Cmd::AutoChangeCycle)
         text += L": " + AutoChangeLabel(s.autoChangeSeconds);
@@ -42,6 +47,7 @@ static void AppendNodes(HMENU menu, const std::vector<MenuNode>& nodes, const Ap
             break;
         }
         case MenuNodeKind::Item: {
+            if (!CmdVisible(n.cmd, s)) break;   // SURI: style slots past the content's style count
             CmdState st = QueryState(n.cmd, s);
             UINT flags = MF_STRING | (st.enabled ? 0 : MF_GRAYED) | (st.checked ? MF_CHECKED : 0);
             AppendMenuW(menu, flags, CmdToMenuId(n.cmd), ItemText(n.cmd, n.labelId, s).c_str());

@@ -42,6 +42,17 @@ UINT CmdLabelId(Cmd c)
     case Cmd::AntiFlickerStrong:  return IDS_MENU_AF_STRONG;
     case Cmd::CalmMeterToggle:    return IDS_MENU_CALM_METER;       // SURI: calm meter (phase 15)
     case Cmd::CalmApplySuggestion: return IDS_MENU_CALM_APPLY;
+    case Cmd::FigureGlobalToggle:  return IDS_MENU_FIGURE_GLOBAL;   // SURI: dancing figure (phase 17)
+    case Cmd::FigurePresetFollow:  return IDS_MENU_FIGURE_FOLLOW;
+    case Cmd::FigurePresetOn:      return IDS_MENU_FIGURE_ON;
+    case Cmd::FigurePresetOff:     return IDS_MENU_FIGURE_OFF;
+    case Cmd::FigureStyleAuto:     return IDS_MENU_FIGURE_STYLE_AUTO;
+    case Cmd::FigureStyle0: case Cmd::FigureStyle1: case Cmd::FigureStyle2: case Cmd::FigureStyle3:
+    case Cmd::FigureStyle4: case Cmd::FigureStyle5: case Cmd::FigureStyle6: case Cmd::FigureStyle7:
+        return IDS_MENU_FIGURE_STYLE_SLOT;   // the Win32 builder shows the style's own name
+    case Cmd::FigureActivityLow:    return IDS_MENU_FIGURE_LOW;
+    case Cmd::FigureActivityMedium: return IDS_MENU_FIGURE_MEDIUM;
+    case Cmd::FigureActivityHigh:   return IDS_MENU_FIGURE_HIGH;
     case Cmd::FpsLimitCycle:      return IDS_MENU_FPS_LIMIT;
     case Cmd::AutoChangeCycle:    return IDS_MENU_AUTO_CHANGE;
     case Cmd::FxMirrorX: return IDS_MENU_FX_MIRROR_X;
@@ -139,6 +150,24 @@ const std::vector<MenuNode>& MenuLayout()
                 Separator(),
                 Item(Cmd::CalmMeterToggle),     // SURI: calm meter (phase 15)
                 Item(Cmd::CalmApplySuggestion),
+            }),
+            Submenu(IDS_MENU_FIGURE, {   // SURI: dancing figure (phase 17). Ctrl+5 and Ctrl+6 are key-only.
+                Submenu(IDS_MENU_FIGURE_PRESET, {
+                    Item(Cmd::FigurePresetFollow),
+                    Item(Cmd::FigurePresetOn),
+                    Item(Cmd::FigurePresetOff),
+                }),
+                Item(Cmd::FigureGlobalToggle),
+                Submenu(IDS_MENU_FIGURE_STYLE, {
+                    Item(Cmd::FigureStyleAuto),
+                    Item(Cmd::FigureStyle0), Item(Cmd::FigureStyle1), Item(Cmd::FigureStyle2), Item(Cmd::FigureStyle3),
+                    Item(Cmd::FigureStyle4), Item(Cmd::FigureStyle5), Item(Cmd::FigureStyle6), Item(Cmd::FigureStyle7),
+                }),
+                Submenu(IDS_MENU_FIGURE_ACTIVITY, {
+                    Item(Cmd::FigureActivityLow),
+                    Item(Cmd::FigureActivityMedium),
+                    Item(Cmd::FigureActivityHigh),
+                }),
             }),
         }),
         Submenu(IDS_MENU_EFFECTS, {
