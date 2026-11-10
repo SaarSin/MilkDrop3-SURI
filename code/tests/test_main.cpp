@@ -16,12 +16,16 @@ int ExportDancePreviewEngine(const std::string& outPath);
 // dance/test_engine.cpp: `unit_tests.exe --write-golden` rewrites fixtures/snapshots/engine-120s.txt (PL2) instead of
 // running the tests; only for an intended change of output
 int WriteEngineGolden();
+// dance/dance_probe.cpp (AIST spike branch): `unit_tests.exe --dance-probe` logs Hips yaw jumps of the AIST styles
+int DanceProbe();
 
 int main(int argc, char** argv) {
     if (argc >= 3 && strcmp(argv[1], "--dance-preview") == 0)
         return ExportDancePreview(argv[2], argc >= 4 ? argv[3] : std::string());
     if (argc >= 3 && strcmp(argv[1], "--dance-preview-engine") == 0)
         return ExportDancePreviewEngine(argv[2]);
+    if (argc >= 2 && strcmp(argv[1], "--dance-probe") == 0)
+        return DanceProbe();
     if (argc >= 2 && strcmp(argv[1], "--write-golden") == 0)
         return WriteEngineGolden();
     return RunAllTests();
