@@ -244,6 +244,7 @@ public:
 	CalmSettings		m_calm;			// SURI: Speed / Sensitivity / Anti-flicker of this preset (stored in the preset file)
 	CalmSlew			m_calmSlew;		// SURI: anti-flicker history of this state's outputs (POD)
 	double				m_fAnimStart;	// SURI: animation-clock time when this preset started (set with m_fPresetStartTime)
+	int					m_nFigure;		// SURI: dancing figure of this preset (nFigure): -1 follow global (key missing), 0 off, 1 on
 	// post-processing:
 	CBlendableFloat		m_fGammaAdj;	// +0 -> +1.0 (double), +2.0 (triple)...
 	CBlendableFloat		m_fVideoEchoZoom;

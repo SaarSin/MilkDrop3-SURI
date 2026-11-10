@@ -226,6 +226,9 @@
     <ClCompile Include="figure\figure_render_win32.cpp">
       <Filter>figure</Filter>
     </ClCompile>
+    <ClCompile Include="figure\figure_session.cpp">
+      <Filter>figure</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <Image Include="plugin_icon.ico">
@@ -348,6 +351,9 @@
       <Filter>figure</Filter>
     </ClInclude>
     <ClInclude Include="figure\figure_render_win32.h">
+      <Filter>figure</Filter>
+    </ClInclude>
+    <ClInclude Include="figure\figure_session.h">
       <Filter>figure</Filter>
     </ClInclude>
     <ClInclude Include="resstrings.h">

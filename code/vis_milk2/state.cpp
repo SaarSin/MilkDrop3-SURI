@@ -217,6 +217,7 @@ CState::CState()
 	m_pp_codehandle = NULL;
 	m_calmSlew.Reset();   // SURI
 	m_fAnimStart = 0;     // SURI
+	m_nFigure = -1;       // SURI
 	m_pf_eel = NSEEL_VM_alloc();
 	m_pv_eel = NSEEL_VM_alloc();
     for (int i=0; i<MAX_CUSTOM_WAVES; i++)
@@ -533,6 +534,7 @@ void CState::Default(DWORD ApplyFlags)
     {
         m_fRating				= 3.0f;
         m_calm                  = CalmSettings();   // SURI
+        m_nFigure               = -1;               // SURI: follow the global figure setting
 	    m_fDecay				= 0.98f;	// 1.0 = none, 0.95 = heavy decay
 	    m_fGammaAdj				= 2.0f;		// 1.0 = reg; +2.0 = double, +3.0 = triple...
 	    m_fVideoEchoZoom		= 2.0f;
@@ -854,6 +856,8 @@ bool CState::Export(const wchar_t *szIniFile)
 			for (wchar_t c : k.value) v += (char)c;
 			fprintf(fOut, "%s=%s\n", n.c_str(), v.c_str());
 		}
+	if (m_nFigure == 0 || m_nFigure == 1)   // SURI: dancing figure; -1 (follow global) writes no key
+		fprintf(fOut, "%s=%d\n", "nFigure", m_nFigure);
 	fprintf(fOut, "%s=%.3f\n", "fGammaAdj",              m_fGammaAdj.eval(-1));
 	fprintf(fOut, "%s=%.3f\n", "fDecay",                 m_fDecay.eval(-1));
 	fprintf(fOut, "%s=%.3f\n", "fVideoEchoZoom",         m_fVideoEchoZoom.eval(-1));
@@ -1254,6 +1258,10 @@ bool CState::Import(const wchar_t *szIniFile, float fTime, double fAnimTime, CSt
             float fSens  = GetFastFloat("fCalmSensitivity", NAN, f);
             float fAF    = GetFastFloat("nCalmAntiFlicker", NAN, f);
             m_calm = ClampSettings(fSpeed, fSens, (fAF == fAF) ? (int)fAF : 0);
+        }
+        {   // SURI: dancing figure: 0 / 1 override the global setting, anything else (or no key) follows it
+            const int nFig = GetFastInt("nFigure", -1, f);
+            m_nFigure = (nFig == 0 || nFig == 1) ? nFig : -1;
         }
 	    m_fDecay                = GetFastFloat("fDecay",m_fDecay.eval(-1),f);
 	    m_fGammaAdj             = GetFastFloat("fGammaAdj" ,m_fGammaAdj.eval(-1),f);

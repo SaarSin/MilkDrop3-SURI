@@ -71,6 +71,7 @@ Order of Function Calls
 #include "features/title_anim.h"
 #include "features/preset_history.h"   // SURI
 #include "features/preset_filter.h"
+#include "figure/figure_session.h"   // SURI: dancing figure (phase 17); C++17, so this file is built with stdcpp17
 #include <assert.h>
 #include <algorithm>
 #include <memory>
@@ -622,6 +623,16 @@ void CPlugin::MyPreInitialize()
 	m_bCalmMeterFailed = false;
 	m_nCalmCopyFails = 0;
 	m_calmMeasureTime = 0;
+	// SURI: dancing figure (phase 17): off; nothing is loaded until it is first turned on
+	m_bFigure = false;
+	m_bFigureOn = false;
+	m_bFigureWasOn = false;
+	m_bFigureFailed = false;
+	m_nFigureStyleLock = -1;
+	m_nFigureActivity = 1;
+	m_figSession = NULL;
+	m_figLastQpc = 0;
+	m_bFigureSkinned = false;
 	for (int ci = 0; ci < 3; ci++) { m_presetImm[ci] = 1.0f; m_presetAtt[ci] = 1.0f; }
 	memset(m_calmWave, 0, sizeof(m_calmWave));
 	memset(m_calmSpec, 0, sizeof(m_calmSpec));
@@ -727,6 +738,12 @@ void CPlugin::MyReadConfig()
 	m_bShowSongTitle	= GetPrivateProfileBoolW(L"settings",L"bShowSongTitle", m_bShowSongTitle	,pIni);
 	m_bShowSongTime		= GetPrivateProfileBoolW(L"settings",L"bShowSongTime",  m_bShowSongTime	,pIni);
 	m_bShowSongLen		= GetPrivateProfileBoolW(L"settings",L"bShowSongLen",   m_bShowSongLen		,pIni);
+	// SURI: dancing figure (phase 17): all presets (default off) and the activity (0 Low, 1 Medium, 2 High)
+	m_bFigure           = GetPrivateProfileBoolW(L"settings",L"bFigure",m_bFigure,pIni);
+	m_nFigureActivity   = GetPrivateProfileIntW(L"settings",L"nFigureActivity",m_nFigureActivity,pIni);
+	if (m_nFigureActivity < 0) m_nFigureActivity = 0;
+	if (m_nFigureActivity > 2) m_nFigureActivity = 2;
+	FigureApplyEffective();   // SURI: start-up event (the first preset load repeats it with that preset's own setting)
 
 	int nTemp = GetPrivateProfileBoolW(L"settings",L"bFixPinkBug",-1,pIni);
 	if (nTemp == 0)
@@ -1016,6 +1033,9 @@ void CPlugin::CleanUpMyNonDx9Stuff()
 
     // SURI: the now-playing thread waits at most kNowPlayingJoinMs
     m_nowPlaying.Stop();
+
+    // SURI: dancing figure - the model, the content and the engine (the D3D side went in CleanUpMyDX9Stuff)
+    SafeDelete(m_figSession);
 
     DeleteCriticalSection(&g_cs);
 
@@ -1848,6 +1868,11 @@ int CPlugin::AllocateMyDX9Stuff()
     }
     else
         LoadShaders(&m_shaders, m_pState, false);  // Also force-load the shaders - otherwise they'd only get compiled on a preset switch.
+
+    // SURI: dancing figure - remake its D3D resources after a device reset / resize (the back buffer size may
+    // have changed). FigureDraw uploads the last skinned mesh again. A failure only turns the figure off (toast).
+    if (m_bFigureOn && m_bFigureWasOn && m_figSession && m_figSession->Loaded() && !m_figRender.Ready())
+        FigureCreateResources();
 
 	return true;
 }
@@ -3177,6 +3202,9 @@ void CPlugin::CleanUpMyDX9Stuff(int final_cleanup)
     m_calmFrame = 0;
     m_bCalmMeterFailed = false;
     m_nCalmCopyFails = 0;
+    // SURI: dancing figure - VB and depth surface are D3DPOOL_DEFAULT; everything goes before the device Reset
+    // and is made again in AllocateMyDX9Stuff while the figure is on
+    m_figRender.Release();
     // just force this:
     m_pState->m_bBlending = false;
 
@@ -3404,12 +3432,25 @@ void CPlugin::MyRenderFn(int redraw)
     if (!redraw)
         DoCustomSoundAnalysis();    // emulates old pre-vms milkdrop sound analysis
 
+    // SURI: dancing figure (phase 17): the beat tracker and the dance engine, once per displayed frame; costs
+    // nothing while it is off
+    if (m_bFigureOn || m_bFigureWasOn)
+        FigureUpdate(redraw);
+
     m_fCalmStepFps = StepFps(GetFps());   // SURI: at most 60 steps/s; what presets see as fps
     // SURI: the preset steps at most 60 times per second; other display frames show the last image
-    if (redraw || !m_bCalmPrevValid || StepDue(&m_calmStepAccum, 1.0f / max(GetFps(), 1.0f)))
+    const bool bStep = redraw || !m_bCalmPrevValid || StepDue(&m_calmStepAccum, 1.0f / max(GetFps(), 1.0f));
+    if (bStep)
         RenderFrame(redraw);  // see milkdropfs.cpp
     else
         CalmHoldFrame();
+
+    // SURI: dancing figure (phase 17): drawn on top of the finished frame (the back buffer, after the composite
+    // pass and after CalmPostFrame saved the image, so hold frames re-show the preset without it) and before the
+    // UI (MyRenderUI runs after this function). Drawn on every displayed frame, hold frames too; skinned only on
+    // preset steps. Nothing while it is off.
+    if (m_bFigureOn)
+        FigureDraw(bStep && !redraw);
 
     if (!redraw)
     {
@@ -3421,6 +3462,341 @@ void CPlugin::MyRenderFn(int redraw)
     }
 
     LeaveCriticalSection(&g_cs);
+}
+
+//----------------------------------------------------------------------
+// SURI: dancing figure (phase 17). See figure/figure_session.h (model, content, beat tracker, dance engine,
+// skinning) and figure/figure_render_win32.h (D3D). FigureUpdate and FigureDraw run only while the figure is on
+// (or on the frame it was turned off), so the figure costs nothing while it is off.
+//----------------------------------------------------------------------
+
+// UTF-8 (content names, session texts) -> UTF-16
+static std::wstring FigureWide(const std::string& s)
+{
+    if (s.empty())
+        return std::wstring();
+    const int n = MultiByteToWideChar(CP_UTF8, 0, s.data(), (int)s.size(), NULL, 0);
+    if (n <= 0)
+        return std::wstring();
+    std::wstring w((size_t)n, L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, s.data(), (int)s.size(), &w[0], n);
+    return w;
+}
+
+// SURI: dance-errors.txt next to milk2.ini (spec 13.5, plan ruling 9): UTF-8, written by a failed load that has
+// errors to report, deleted by a successful load so a stale file cannot mislead
+static void FigureWriteErrorsFile(const wchar_t* iniFile, const std::string& text, bool bDelete)
+{
+    wchar_t path[MAX_PATH];
+    lstrcpynW(path, iniFile, MAX_PATH);
+    wchar_t* slash = wcsrchr(path, L'\\');
+    const wchar_t kName[] = L"dance-errors.txt";
+    if (!slash || (size_t)(slash + 1 - path) + _countof(kName) > MAX_PATH)
+        return;
+    lstrcpyW(slash + 1, kName);
+    if (bDelete)
+    {
+        DeleteFileW(path);   // no file is fine
+        return;
+    }
+    FILE* f = NULL;
+    if (_wfopen_s(&f, path, L"wb") == 0 && f)
+    {
+        fwrite(text.data(), 1, text.size(), f);
+        fclose(f);
+    }
+    else
+        LOG(L"Figure: could not write %.300s", path);
+}
+
+void CPlugin::FigureFail(const std::wstring& reason)
+{
+    m_figRender.Release();
+    if (m_figSession)
+        m_figSession->Stop();
+    m_bFigureOn = false;
+    m_bFigureFailed = true;   // SURI: no retry and no new toast until the user toggles the figure again
+    m_bFigureWasOn = false;
+    m_bFigureSkinned = false;
+    std::wstring msg = L"Figure: " + reason;
+    AddError(&msg[0], 2.5f, ERR_NOTIFY, false);
+}
+
+// SURI: the effective switch: the preset's nFigure (0 / 1), otherwise the global bFigure. Called ONLY on events
+// (start-up, preset load, the figure commands), never per frame, so a failed load (m_bFigureFailed) is not
+// retried by the next frame or the next preset.
+void CPlugin::FigureApplyEffective()
+{
+    const int nPreset = m_pState ? m_pState->m_nFigure : -1;
+    m_bFigureOn = FigureEffective(nPreset, m_bFigure) && !m_bFigureFailed;
+}
+
+// SURI: a directory scan of <exe>\plugins\Milkdrop2\models\ (subfolders too); commands and menus only
+bool CPlugin::FigureModelExists() const
+{
+    if (m_figSession && m_figSession->Loaded())
+        return true;   // in memory
+    std::filesystem::path found;
+    try
+    {
+        return dance::FindFigureModel(std::filesystem::path(std::wstring(m_szMilkdrop2Path) + L"models"), &found);
+    }
+    catch (...)
+    {
+        return false;
+    }
+}
+
+// SURI: writes nFigure into the current preset file like SaveCalmToPreset; -1 (follow global) deletes the key
+bool CPlugin::SaveFigureToPreset(int nFigure)
+{
+    if (!m_szCurrentPresetFile[0])
+        return false;
+    const wchar_t* value = (nFigure == 1) ? L"1" : (nFigure == 0) ? L"0" : NULL;
+    return WritePrivateProfileStringW(L"preset00", L"nFigure", value, m_szCurrentPresetFile) != FALSE;
+}
+
+// SURI: Ctrl+5 / Ctrl+Shift+5 / Ctrl+6 and the View > Figure menu. Changing the figure setting (not the style or
+// the activity) clears the failure latch, so toggling is the user's way to try again.
+bool CPlugin::FigureCommand(Cmd c)
+{
+    const AppSnapshot snap = GetAppSnapshot();   // one directory scan (figureHasModel)
+    if (snap.textEditActive || snap.inputModeOpen)
+        return true;   // a prompt, list or menu has the keys (ruling 23): do nothing
+    if (!snap.figureHasModel)
+    {
+        wchar_t msg[] = L"Figure: no model";
+        AddError(msg, 2.5f, ERR_NOTIFY, false);
+        return true;
+    }
+    if (!QueryState(c, snap).enabled)
+        return true;   // no preset file, or a style command while the figure is off
+
+    std::wstring msg;
+    const int nStyles = snap.figureStyleCount;
+    const int slot = FigureStyleSlotOf(c);
+    const int activity = FigureActivityOf(c);
+    if (c == Cmd::FigureToggle || c == Cmd::FigurePresetFollow || c == Cmd::FigurePresetOn || c == Cmd::FigurePresetOff)
+    {
+        int v = -1;
+        if (c == Cmd::FigureToggle)         v = FigureNextPresetSetting(m_pState->m_nFigure);
+        else if (c == Cmd::FigurePresetOn)  v = 1;
+        else if (c == Cmd::FigurePresetOff) v = 0;
+        if (!SaveFigureToPreset(v))
+        {
+            wchar_t err[] = L"Couldn't save to the preset file";
+            AddError(err, 6.0f, ERR_MISC, false);
+            return true;   // nothing changes
+        }
+        m_pState->m_nFigure = v;
+        m_bFigureFailed = false;
+        msg = FigurePresetMessage(v, m_bFigure);
+    }
+    else if (c == Cmd::FigureGlobalToggle)
+    {
+        m_bFigure = !m_bFigure;
+        WritePrivateProfileIntW(m_bFigure, L"bFigure", GetConfigIniFile(), L"settings");
+        m_bFigureFailed = false;
+        msg = FigureGlobalMessage(m_bFigure, m_pState ? m_pState->m_nFigure : -1);   // notes a differing preset override
+    }
+    else if (c == Cmd::FigureStyleLockCycle || slot >= -1)
+    {
+        // a session setting, not saved (ruling 10); the menu shows at most 8 slots, Ctrl+6 cycles through all
+        const int lock = (c == Cmd::FigureStyleLockCycle) ? NextStyleLock(m_nFigureStyleLock, nStyles) : slot;
+        if (lock >= nStyles || !m_figSession)
+            return true;
+        m_nFigureStyleLock = lock;
+        m_figSession->SetStyle(lock >= 0 ? m_figSession->DanceStyleId(lock) : std::string());
+        msg = StyleLockMessage(lock, lock >= 0 ? FigureWide(m_figSession->DanceStyleName(lock)) : std::wstring());
+    }
+    else if (activity >= 0)
+    {
+        m_nFigureActivity = activity;
+        WritePrivateProfileIntW(m_nFigureActivity, L"nFigureActivity", GetConfigIniFile(), L"settings");
+        if (m_figSession && m_figSession->Started())
+        {
+            const dance::ActivityLevels& lv = m_figSession->TuningProfile().activityLevels;
+            m_figSession->SetActivity((float)(activity == 0 ? lv.low : activity == 2 ? lv.high : lv.medium));
+        }
+        static const wchar_t* const kNames[] = { L"Low", L"Medium", L"High" };
+        msg = std::wstring(L"Figure: activity ") + kNames[activity];
+    }
+    else
+        return false;
+
+    FigureApplyEffective();
+    AddError(&msg[0], 2.5f, ERR_NOTIFY, false);
+    return true;
+}
+
+// SURI: the info-card line while the figure is on (ruling 13). Card() allocates, so this runs only while the
+// card is drawn.
+std::wstring CPlugin::FigureCardText() const
+{
+    if (!m_bFigureOn || !m_bFigureWasOn || !m_figSession || !m_figSession->Started())
+        return L"";
+    const dance::FigureCardInfo info = m_figSession->Card();
+    FigureCard card;
+    switch (info.state)
+    {
+    case dance::DanceState::Silence: card.state = 1; break;
+    case dance::DanceState::WarmUp:  card.state = 2; break;
+    case dance::DanceState::Peak:    card.state = 3; break;
+    default:                         card.state = 0; break;
+    }
+    if (card.state != 1)   // Silence shows no tempo
+    {
+        card.bpm = info.bpm;
+        card.freeRun = info.mode == dance::TimingMode::FreeRun;
+    }
+    if (card.state == 0)   // the style, the phrase and the style lock belong to Normal only
+    {
+        card.style = FigureWide(info.styleName);
+        card.phrase = FigureWide(info.phrase);
+        card.locked = info.locked;
+    }
+    return FigureCardLine(card);
+}
+
+bool CPlugin::FigureCreateResources()
+{
+    std::wstring err;
+    if (m_figSession && m_figRender.Init(GetDevice(), m_figSession->Model(), m_figSession->Placement(), &err))
+        return true;
+    FigureFail(err.empty() ? std::wstring(L"the figure could not be drawn") : err);
+    return false;
+}
+
+void CPlugin::FigureUpdate(int redraw)
+{
+    if (!m_bFigureOn)
+    {
+        // turned off: stop the session and free the D3D resources; the model, the rig and the content stay in
+        // memory, so turning it on again does not reload them (ruling 24)
+        if (m_figSession)
+            m_figSession->Stop();
+        m_figRender.Release();
+        m_bFigureSkinned = false;
+        m_bFigureWasOn = false;
+        return;
+    }
+
+    if (!m_bFigureWasOn)
+    {
+        // turned on: load the model and the content the first time, make the D3D resources, start a new session
+        if (!m_figSession)
+        {
+            try { m_figSession = new dance::FigureSession(); }
+            catch (...) { m_figSession = NULL; }
+            if (!m_figSession)
+            {
+                FigureFail(L"out of memory");
+                return;
+            }
+        }
+        const std::wstring root = m_szMilkdrop2Path;   // ends in a backslash
+        const int loadsBefore = m_figSession->LoadCount();
+        dance::FigureLoadResult r;
+        try
+        {
+            r = m_figSession->Load(std::filesystem::path(root + L"models"), std::filesystem::path(root + L"dance"));
+        }
+        catch (...)
+        {
+            r = dance::FigureLoadResult();
+            r.toast = "the figure could not be loaded";
+        }
+        if (m_figSession->LoadCount() != loadsBefore || !r.ok)   // a load that did the work (not the cached result)
+        {
+            if (r.ok)
+                FigureWriteErrorsFile(GetConfigIniFile(), std::string(), true);
+            else if (!r.errorsText.empty())
+                FigureWriteErrorsFile(GetConfigIniFile(), r.errorsText, false);
+            for (size_t i = 0; i < r.log.size(); i++)
+                LOG(L"Figure: %.400s", FigureWide(r.log[i]).c_str());
+        }
+        if (!r.ok)
+        {
+            FigureFail(r.toast.empty() ? std::wstring(L"the figure could not be loaded") : FigureWide(r.toast));
+            return;
+        }
+        if (!m_figRender.Ready() && !FigureCreateResources())
+            return;
+
+        LARGE_INTEGER qpc;
+        QueryPerformanceCounter(&qpc);
+        const uint64_t seed = (uint64_t)GetTickCount64() ^ (uint64_t)qpc.QuadPart;   // ruling 14
+        const int nStyles = m_figSession->DanceStyleCount();
+        if (m_nFigureStyleLock >= nStyles)
+            m_nFigureStyleLock = -1;
+        const std::string lockId = (m_nFigureStyleLock >= 0) ? m_figSession->DanceStyleId(m_nFigureStyleLock) : std::string();
+        const dance::ActivityLevels& lv = m_figSession->TuningProfile().activityLevels;
+        const double level = (m_nFigureActivity == 0) ? lv.low : (m_nFigureActivity == 2) ? lv.high : lv.medium;
+        m_figSession->Start(lockId, seed, (float)level);
+        LOG(L"Figure: on, seed %llu", (unsigned long long)seed);
+        m_figLastQpc = 0;   // the first update uses dt = 0 (ruling 4)
+        m_bFigureSkinned = false;
+        m_bFigureWasOn = true;
+    }
+
+    if (redraw)
+        return;
+
+    // the dance dt is the wall-clock time between displayed frames (ruling 4), not 1/fps and not the calm-Speed
+    // clock: the musical clock must follow real time. The session sanitises it (a long hitch is clamped).
+    LARGE_INTEGER now, freq;
+    QueryPerformanceCounter(&now);
+    QueryPerformanceFrequency(&freq);
+    float dt = 0.0f;
+    if (m_figLastQpc != 0 && freq.QuadPart > 0)
+        dt = (float)((double)(now.QuadPart - m_figLastQpc) / (double)freq.QuadPart);
+    m_figLastQpc = now.QuadPart;
+
+    dance::FigureFrameInput in;
+    in.bass = mysound.imm[0];
+    in.mid = mysound.imm[1];
+    in.treb = mysound.imm[2];
+    in.dtSec = dt;
+    in.wave[0] = (float)*m_pState->var_pf_wave_r;   // the preset's wave colour (its last step)
+    in.wave[1] = (float)*m_pState->var_pf_wave_g;
+    in.wave[2] = (float)*m_pState->var_pf_wave_b;
+    in.bassRel = mysound.imm_rel[0];
+    m_figSession->Update(in);
+
+    if (m_figSession->TakeNoDanceToast())
+    {
+        wchar_t msg[] = L"Figure: no dance fits this model";
+        AddError(msg, 2.5f, ERR_NOTIFY, false);
+    }
+}
+
+void CPlugin::FigureDraw(bool bSkin)
+{
+    if (!m_bFigureOn || !m_bFigureWasOn || !m_figSession || !m_figRender.Ready())
+        return;
+
+    // skin once per preset step; hold frames and redraws draw the last skinned mesh
+    if (bSkin || !m_bFigureSkinned)
+    {
+        m_figSession->Skin();
+        m_bFigureSkinned = true;
+        m_figRender.Upload(GetDevice(), m_figSession->Positions(), m_figSession->Normals());
+    }
+    else if (!m_figRender.HasMesh())
+        m_figRender.Upload(GetDevice(), m_figSession->Positions(), m_figSession->Normals());   // the VB is new (device reset)
+
+    float colour[3];
+    m_figSession->Colour(colour);
+
+    // the visible part of the back buffer: with a canvas margin the back buffer is larger than the window and
+    // Present shows only its centre (see CPluginShell::DrawAndDisplay)
+    const int mx = GetCanvasMarginX(), my = GetCanvasMarginY();
+    RECT view;
+    SetRect(&view, mx, my, GetWidth() - mx, GetHeight() - my);
+    // faces front with a gentle sway and now and then one slow full turn (figure_motion.h); on the animation
+    // clock, so calm Speed applies (spec 16)
+    const float yaw = dance::FigureYaw(m_animClock.Now());
+    m_figRender.Draw(GetDevice(), view, yaw, colour, m_figSession->Glow());
 }
 
 //----------------------------------------------------------------------
@@ -4695,9 +5071,19 @@ void CPlugin::DrawInfoCard(RECT* pCard, int* upper_right_corner_y, int xL, int x
         }
     }
 
-    const int innerW = min(max(max(nameW, metaW), meterW), maxInnerW);
+    // SURI: dancing figure (phase 17): "Figure: House \x00B7 basic-eight \x00B7 124 BPM", only while the figure is on
+    const std::wstring figLine = FigureCardText();
+    int figW = 0, figH = 0;
+    if (!figLine.empty())
+    {
+        RECT r = { 0, 0, 4096, 0 };
+        figH = UiMeasure(fMeta, figLine.c_str(), &r, DT_SINGLELINE);
+        figW = r.right - r.left;
+    }
+
+    const int innerW = min(max(max(max(nameW, metaW), meterW), figW), maxInnerW);
     const int innerH = nameH + (nameH && metaH ? lineGap : 0) + metaH + (meterH ? lineGap + meterH : 0) +
-                       (meter2H ? lineGap + meter2H : 0);
+                       (meter2H ? lineGap + meter2H : 0) + (figH ? lineGap + figH : 0);
     const int right = xR + UiPx(TEXT_MARGIN) - UiPx(28);   // SURI: 28 px in from the window edge (xR is the scaled margin in)
     const int top = *upper_right_corner_y - UiPx(TEXT_MARGIN) + UiPx(28);
     SetRect(pCard, right - innerW - 2*padX, top, right, top + innerH + 2*padY);
@@ -4730,6 +5116,12 @@ void CPlugin::DrawInfoCard(RECT* pCard, int* upper_right_corner_y, int xL, int x
             RECT r2 = { pCard->left + padX, my2, pCard->left + padX + innerW, my2 + meter2H };
             UiText(fMeta, meter2.c_str(), &r2, DT_SINGLELINE, CARD_TEXT_2);
         }
+    }
+    if (figH)
+    {
+        const int fy = y + metaH + (meterH ? lineGap + meterH : 0) + (meter2H ? lineGap + meter2H : 0) + lineGap;
+        RECT r = { pCard->left + padX, fy, pCard->left + padX + innerW, fy + figH };
+        UiText(fMeta, figLine.c_str(), &r, DT_SINGLELINE, CARD_TEXT_2);
     }
     *upper_right_corner_y = pCard->bottom + UiPx(10);
 }
@@ -5502,8 +5894,21 @@ LRESULT CPlugin::MyWindowProc(HWND hWnd, unsigned uMsg, WPARAM wParam, LPARAM lP
 				const KeyScope scope = (GetKeyState(VK_SHIFT) & 0x8000) ? KeyScope::VKeyCtrlShift : KeyScope::VKeyCtrl;
 				Cmd ctrlCmd = LookupKey(scope, (unsigned)wParam);
 				// a list, menu or K / Y prompt has the keys: swallow the key so it neither acts nor closes them
-				if (ctrlCmd != Cmd::None && !QueryState(ctrlCmd, GetAppSnapshot()).enabled)
-					return 0;
+				if (ctrlCmd != Cmd::None)
+				{
+					const AppSnapshot snap = GetAppSnapshot();
+					if (!QueryState(ctrlCmd, snap).enabled)
+					{
+						// SURI: a figure key with no model (and no prompt open) still says why (spec 17)
+						const bool bFigureKey = ctrlCmd >= Cmd::FigureToggle && ctrlCmd <= Cmd::FigureActivityHigh;
+						if (bFigureKey && !snap.figureHasModel && !snap.textEditActive && !snap.inputModeOpen)
+						{
+							wchar_t msg[] = L"Figure: no model";
+							AddError(msg, 2.5f, ERR_NOTIFY, false);
+						}
+						return 0;
+					}
+				}
 				if (ctrlCmd != Cmd::None && DispatchCommand(ctrlCmd, hWnd))
 					return 0; // we processed (or absorbed) the key
 			}
@@ -6267,6 +6672,14 @@ bool CPlugin::DispatchCommand(Cmd c, HWND hWnd)
 		}
 		return true;
 
+	// SURI: dancing figure (phase 17)
+	case Cmd::FigureToggle: case Cmd::FigureGlobalToggle: case Cmd::FigureStyleLockCycle:
+	case Cmd::FigurePresetFollow: case Cmd::FigurePresetOn: case Cmd::FigurePresetOff:
+	case Cmd::FigureStyleAuto: case Cmd::FigureStyle0: case Cmd::FigureStyle1: case Cmd::FigureStyle2:
+	case Cmd::FigureStyle3: case Cmd::FigureStyle4: case Cmd::FigureStyle5: case Cmd::FigureStyle6:
+	case Cmd::FigureStyle7: case Cmd::FigureActivityLow: case Cmd::FigureActivityMedium: case Cmd::FigureActivityHigh:
+		return FigureCommand(c);
+
 	case Cmd::MessageRandom:
 		{
 			ReadCustomMessages();	// pick up edits made since the start
@@ -6320,6 +6733,19 @@ AppSnapshot CPlugin::GetAppSnapshot() const
 	s.antiFlicker        = (int)m_pState->m_calm.antiFlicker;   // SURI: calm motion
 	s.hasPresetFile      = m_szCurrentPresetFile[0] != 0;
 	s.calmMeterOn        = m_bCalmMeter;   // SURI: calm meter (phase 15)
+	// SURI: dancing figure (phase 17); FigureModelExists is a directory scan, so only menus and commands get here
+	s.figureHasModel     = FigureModelExists();
+	s.figurePreset       = m_pState->m_nFigure;
+	s.figureGlobal       = m_bFigure;
+	s.figureOn           = m_bFigureOn && m_figSession && m_figSession->Loaded();
+	if (m_figSession && m_figSession->Loaded())
+	{
+		s.figureStyleCount = m_figSession->DanceStyleCount();
+		for (int i = 0; i < s.figureStyleCount && i < (int)_countof(s.figureStyleName); i++)
+			s.figureStyleName[i] = FigureWide(m_figSession->DanceStyleName(i));
+	}
+	s.figureStyleLock    = m_nFigureStyleLock;
+	s.figureActivity     = m_nFigureActivity;
 	// SURI: sprites (phase 9)
 	for (int i=0; i<NUM_TEX; i++)
 		if (m_texmgr.m_tex[i].pSurface)
@@ -8057,6 +8483,7 @@ void CPlugin::LoadPreset(const wchar_t *szPresetFilename, float fBlendTime)
 
 	    m_fPresetStartTime = GetTime();
 	    CalmMeterReset();   // SURI: the meter measures the new preset from scratch
+	    FigureApplyEffective();   // SURI: the new preset's own figure setting (nFigure), else the global one
 	    m_fNextPresetTime = -1.0f;		// flags UpdateTime() to recompute this
 
         // release stuff from m_OldShaders, then move m_shaders to m_OldShaders, then load the new shaders.
@@ -8131,6 +8558,7 @@ void CPlugin::LoadPresetTick()
 
 	    m_fPresetStartTime = GetTime();
 	    CalmMeterReset();   // SURI: the meter measures the new preset from scratch
+	    FigureApplyEffective();   // SURI: the new preset's own figure setting (nFigure), else the global one
 	    m_fNextPresetTime = -1.0f;		// flags UpdateTime() to recompute this
 
         // release stuff from m_OldShaders, then move m_shaders to m_OldShaders, then load the new shaders.

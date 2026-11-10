@@ -48,7 +48,12 @@ OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #include "features/sprite_preset.h"
 #include "features/playlist.h"
 #include "features/playlist_screen.h"
+#include "figure/figure_render_win32.h"   // SURI: dancing figure (phase 17)
 #include <string>
+
+// SURI: dancing figure (phase 17). FigureSession (figure/figure_session.h) needs C++17 (<filesystem>), and
+// this header is also compiled as C++14 (menu.cpp, milkdropfs.cpp, ...), so only plugin.cpp (C++17) sees it.
+namespace dance { class FigureSession; }
 
 extern "C" int (*warand)(void);
 
@@ -496,6 +501,29 @@ public:
         void           CalmMeasureFrame();
         void           CalmMeterReset();                // meter on, or a new preset: start measuring afresh
         CalmStats      CalmCurrentStats() const;
+
+        // SURI: dancing figure (phase 17, figure/figure_*). Nothing below loads, runs or allocates while the
+        // figure is off (m_bFigureOn false now and on the previous frame). m_bFigureOn is recomputed ONLY on events
+        // (start-up, preset load, the figure commands) by FigureApplyEffective, never per frame.
+        bool           m_bFigure;                       // global setting: bFigure in milk2.ini [settings], default 0
+        bool           m_bFigureOn;                     // effective on / off
+        bool           m_bFigureWasOn;                  // m_bFigureOn of the previous frame (start / stop)
+        bool           m_bFigureFailed;                 // latch: a load / setup failed; cleared by the user's next figure toggle
+        int            m_nFigureStyleLock;              // -1 Auto, else the locked dance style (this session only)
+        int            m_nFigureActivity;               // nFigureActivity in milk2.ini: 0 Low, 1 Medium, 2 High
+        dance::FigureSession* m_figSession;             // made on the first turn-on, deleted in CleanUpMyNonDx9Stuff; NULL until then
+        FigureRenderer m_figRender;                     // D3D resources (released in CleanUpMyDX9Stuff and on turn-off)
+        long long      m_figLastQpc;                    // QueryPerformanceCounter of the last update; 0 = the first frame after a turn-on (dt 0)
+        bool           m_bFigureSkinned;                // the session's mesh of this run was skinned and uploaded
+        void           FigureApplyEffective();          // m_bFigureOn = preset nFigure (0 / 1) else bFigure, unless latched off
+        bool           FigureModelExists() const;       // directory scan of models\ (commands and menus only, never per frame)
+        bool           SaveFigureToPreset(int nFigure); // writes / deletes nFigure in the current preset file
+        bool           FigureCommand(Cmd c);            // DispatchCommand's figure commands (keys and menu)
+        void           FigureUpdate(int redraw);        // per display frame (MyRenderFn), only while on or on the frame it turns off
+        void           FigureDraw(bool bSkin);          // every displayed frame, on top of the finished frame; skins when bSkin
+        bool           FigureCreateResources();         // false: toast shown, figure turned off
+        void           FigureFail(const std::wstring& reason);   // toast "Figure: <reason>", turn off and latch
+        std::wstring   FigureCardText() const;          // info-card line, L"" while the figure is off
 
         // stuff for displaying text to user:
         bool		m_bShowFPS;
