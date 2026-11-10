@@ -63,6 +63,9 @@ if ($PresetSet -eq 'Curated' -and -not ($Package -or $StageOnly)) {
 }
 
 if ($Package -or $StageOnly) {
+    # Only these model files may ship (paths relative to content\models). A local, untracked
+    # or unlicensed .glb can never be packaged by accident; a new character is a one-line edit.
+    $ShippedModels = @('skeleton\skeleton-30k-slim.glb')
     # Version comes from defines.h; the stage is assembled from SOURCE files only
     # (never from build\<Config>\plugins, which holds the user's ini/log/dragged presets).
     $defs = Get-Content -LiteralPath (Join-Path $root 'code\vis_milk2\defines.h') -Raw
@@ -99,6 +102,18 @@ if ($Package -or $StageOnly) {
         Copy-Item -LiteralPath (Join-Path $root "code\resources\Milkdrop2\$d2") -Destination $m2 -Recurse
     }
     Copy-Item -LiteralPath (Join-Path $root 'content\textures') -Destination $m2 -Recurse
+    # Dance content, the allow-listed model(s) and the model licence (at the root and next to the models).
+    Copy-Item -LiteralPath (Join-Path $root 'content\MODELS-LICENSE.md') -Destination $stage
+    Copy-Item -LiteralPath (Join-Path $root 'content\dance') -Destination (Join-Path $m2 'dance') -Recurse
+    $modelsDst = Join-Path $m2 'models'
+    foreach ($sm in $ShippedModels) {
+        $msrc = Join-Path $root "content\models\$sm"
+        if (-not (Test-Path -LiteralPath $msrc -PathType Leaf)) { throw "shipped model missing: $sm" }
+        $mdst = Join-Path $modelsDst $sm
+        New-Item -ItemType Directory -Force (Split-Path -Parent $mdst) | Out-Null
+        Copy-Item -LiteralPath $msrc -Destination $mdst
+    }
+    Copy-Item -LiteralPath (Join-Path $root 'content\MODELS-LICENSE.md') -Destination $modelsDst
     $presetsSrc = Join-Path $root 'content\presets'
     if ($PresetSet -eq 'Curated') {
         $pdst = Join-Path $m2 'presets'

@@ -1,6 +1,6 @@
 # Content provenance
 
-This file records where everything in `content/` comes from. None of it was made for this build; it is redistributed from public sources.
+This file records where everything in `content/` comes from. The presets and textures are redistributed from public sources; the dance content is our own; the 3D model is third-party and has its own licence.
 
 | Folder | Source | License |
 |---|---|---|
@@ -8,6 +8,8 @@ This file records where everything in `content/` comes from. None of it was made
 | `presets/Milkdrop2077/` (762 files) | The **Milkdrop2077** preset folder shipped with **Milkwave** (presets by MilkDrop2077 and other authors named in the file names): https://github.com/IkeC/Milkwave, path `Visualizer/resources/presets/Milkdrop2077` (commit `002dedcb9f2ea731b16392ca8e70ca87a9bcf1d7`). Copied byte for byte; `Webcam.milk` is left out (no webcam features in this build). | No specific license; Milkwave's README: "The presets themselves are not covered by either of these licenses, they either have their own license or none." |
 | `textures/` (67 of the 98 files) | projectM's **Milkdrop Texture Pack** (the original MilkDrop textures and more): https://github.com/projectM-visualizer/presets-milkdrop-texture-pack (commit `6368812f27bc747b517218fbf89d21d59afce4d9`) | No license stated in the pack |
 | `textures/`, the other 31 files: `MilkDrop3_002.jpg`, `MilkDrop3_002b.jpg`, `MilkDrop3_003.jpg`, `MilkDrop3_004.jpg`, `MilkDrop3_008.jpg`, `MilkDrop3_010.jpg`, `MilkDrop3_016.jpg`, `MilkDrop3_017.jpg`, `MilkDrop3_019.jpg`, `MilkDrop3_020.jpg`, `MilkDrop3_022.jpg`, `Pattern_001.jpg`, `Pattern_002.jpg`, `Pattern_008.jpg`, `Pattern_009.jpg`, `Pattern_010.jpg`, `Pattern_011.jpg`, `Pattern_015.png`, `Pattern_017.jpg`, `Pattern_028.jpg`, `Pattern_030.jpg`, `Pattern_031.jpg`, `Pattern_039.jpg`, `Pattern_040.jpg`, `Pattern_041.jpg`, `Pattern_045.jpg`, `Pattern_046.jpg`, `Pattern_047.jfif`, `clipboard03.jpg`, `grace.jpg`, `stoy_london.jpg` | **Milkwave**'s texture folder: https://github.com/IkeC/Milkwave, path `Visualizer/resources/textures` (commit `002dedcb9f2ea731b16392ca8e70ca87a9bcf1d7`), copied byte for byte. They are used by the Milkdrop2077 presets. | No license stated. Some are renders, others are third-party photos or illustrations (for example `stoy_london` comes from Shadertoy's texture set); their authors are not named |
+| `dance/` (styles, phrases, keyframe motions, character descriptors, `tuning.json`) | Written for this build (our own work) | Covered by `LICENSE.txt` like the rest of this build's changes |
+| `models/` (the dancing figure's 3D model, shipped as `skeleton/skeleton-30k-slim.glb`) | Third-party character model; origin, author and terms are in `MODELS-LICENSE.md` | **Not** covered by `LICENSE.txt`: see `MODELS-LICENSE.md` (non-commercial use only). It is packaged with a copy of that file at the root and in `plugins\Milkdrop2\models\` |
 
 **projectM's notice about the presets** ([LICENSE.md](https://github.com/projectM-visualizer/presets-cream-of-the-crop/blob/master/LICENSE.md) of the pack), quoted in full:
 
