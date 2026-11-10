@@ -244,6 +244,14 @@ xcopy /Y /Q "$(RepoRoot)content\MODELS-LICENSE.md" "$(OutDir)plugins\Milkdrop2\m
       <LanguageStandard>stdcpp17</LanguageStandard>
       <ForceConformanceInForLoopScope>true</ForceConformanceInForLoopScope>
     </ClCompile>
+    <ClCompile Include="figure\figure_motion.cpp">
+      <LanguageStandard>stdcpp17</LanguageStandard>
+      <ForceConformanceInForLoopScope>true</ForceConformanceInForLoopScope>
+    </ClCompile>
+    <ClCompile Include="figure\figure_render_win32.cpp">
+      <LanguageStandard>stdcpp17</LanguageStandard>
+      <ForceConformanceInForLoopScope>true</ForceConformanceInForLoopScope>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <Image Include="plugin_icon.ico" />
@@ -287,6 +295,8 @@ xcopy /Y /Q "$(RepoRoot)content\MODELS-LICENSE.md" "$(OutDir)plugins\Milkdrop2\m
     <ClInclude Include="dance\runs.h" />
     <ClInclude Include="dance\seeded_random.h" />
     <ClInclude Include="figure\figure_model.h" />
+    <ClInclude Include="figure\figure_motion.h" />
+    <ClInclude Include="figure\figure_render_win32.h" />
     <ClInclude Include="..\audio\cleanup.h" />
     <ClInclude Include="..\audio\common.h" />
     <ClInclude Include="..\audio\device-watch.h" />
