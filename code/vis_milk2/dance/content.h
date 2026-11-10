@@ -62,6 +62,7 @@ struct Tuning {
     double accentMaxDeg = 15;
     double accentMaxH = 0.02;
     double latencyMs = 0;
+    double layerBlendCounts = 0.5;   // 7.5: the blend of a layer that starts or ends inside a phrase, in counts
 };
 
 // Every *.json under root except index.json listed exactly once; INDEX_MISMATCH per offending path.

@@ -1,9 +1,10 @@
 // test_compose.cpp
 //
 // Phase 17 M3a Task 4: layer composition, joint limits, speed limit and smoothing
-// (dance/compose.*; spec 6.7, 7.3-7.5, 9.3, 10.4, 13.1). Runs on the shipped model with the Mixamo descriptor.
+// (dance/compose.*; spec 6.7, 7.3-7.6, 9.3, 10.4, 13.1). Runs on the shipped model with the Mixamo descriptor.
 // Phase 17 M4 Task 2: the composer split (ComposeLayers, BlendPoses, PostProcess, LayerRegionMask; spec 7.1, 7.4,
-// 7.5, 8.5), partly on the shipped library (content/dance).
+// 7.6, 8.5), partly on the shipped library (content/dance).
+// Phase 17 layer blend: outgoing layers are composed first (spec 7.5 rule 8).
 
 #include "../mini_test.h"
 #include "dance/bind.h"
@@ -904,4 +905,40 @@ TEST(TestCompose_RegionMaskHelper)
     CHECK(LayerRegionMask(reg, clip, l) == (RegionBit(Region::Core) | RegionBit(Region::RightLeg)));
     const int walk = reg.FindMotion("clip.walk");
     CHECK(walk >= 0 && LayerRegionMask(reg, reg.motions[walk], l) != 0u);
+}
+
+// 7.5 rule 8: an outgoing primary A at weight 1 and an incoming primary B at weight t on one joint give
+// slerp(A, B, t), whichever of the two has the lower motion index (outgoing layers are composed first).
+TEST(TestCompose_OutgoingFirstGivesCrossfade)
+{
+    Fx f;
+    CHECK(f.Load());
+    if (!f.ok) return;
+    Motion a = ConstRot("a", Joint::Spine, 20, 0, -10);
+    Motion b = ConstRot("b", Joint::Spine, -15, 10, 5);
+    a.intensityMin = a.intensityMax = 1.f;
+    b.intensityMin = b.intensityMax = 1.f;
+    f.reg.motions.push_back(a);
+    f.reg.motions.push_back(b);
+    f.Bind();
+    PoseComposer pc;
+    pc.Bind(f.rig, f.bc, NoSmoothing());
+    const int spine = f.J(Joint::Spine);
+    float worst = 0;
+    for (int order = 0; order < 2; order++) {
+        const int ma = order == 0 ? 0 : 1, mb = 1 - ma;   // the outgoing motion has the lower, then the higher index
+        Pose pa = SizedPose(f.n), pb = SizedPose(f.n), pr = SizedPose(f.n);
+        const ActiveLayer la = L(ma, false, 1.f, kAllRegions), lb = L(mb, false, 1.f, kAllRegions);
+        pc.ComposeLayers(f.reg, &la, 1, 1.f, 1.f, &pa);
+        pc.ComposeLayers(f.reg, &lb, 1, 1.f, 1.f, &pb);
+        for (float t : { 0.f, 0.25f, 0.5f, 0.8f, 1.f }) {
+            ActiveLayer both[2] = { L(mb, false, t, kAllRegions), L(ma, false, 1.f, kAllRegions) };
+            both[1].outgoing = true;
+            pc.ComposeLayers(f.reg, both, 2, 1.f, 1.f, &pr);
+            const Quat want = Slerp(pa.local[spine].r, pb.local[spine].r, t);
+            worst = std::fmax(worst, AngleBetweenDeg(pr.local[spine].r, want));
+        }
+    }
+    printf("  worst deviation from slerp(outgoing, incoming, t): %.6f deg\n", worst);
+    CHECK(worst < 1e-4f * 57.2958f);   // 1e-4 rad
 }

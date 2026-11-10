@@ -259,8 +259,10 @@ void DanceEngine::Update(const MusicSnapshot& m, float dtSec, Pose* out)
         StartRun(plan, src, startBeat, true);
     }
 
-    // 4. the incoming run; its end plans the next one
-    int nIn = UpdateRun(in_, dt, layersIn_);
+    // 4. the incoming run; its end plans the next one. AtEnd and EndBeat do not depend on this frame's Update (the
+    // minimum-hold extension in Update only happens while AtEnd is false), so the end is decided first: a run that
+    // carries on is extended before its Update, and the tails of its last play wrap into the next one (7.5 rule 5).
+    int nIn = 0;
     int nOut = 0;
     bool outDone = false;
     if (!sc.changed && runs_[in_].AtEnd(beat, nowSec_)) {
@@ -272,12 +274,14 @@ void DanceEngine::Update(const MusicSnapshot& m, float dtSec, Pose* out)
                           SafeRate(plan.countRate) == cur.CountRate();   // Neutral -> Neutral counts too (no fade to itself)
         if (same) {
             // the same phrase (or safe motion) at the same rate: the run carries on in place, with no fade into
-            // itself; this frame's layers stay valid (the run was already updated this frame)
+            // itself
             runs_[in_].Extend(plan.plays, GridStartSec(endBeat));
             history_.Push(plan.phrase);
             source_ = src;
             runsContinued_++;
+            nIn = UpdateRun(in_, dt, layersIn_);
         } else {
+            nIn = UpdateRun(in_, dt, layersIn_);                             // the ended run's last frame (no wrap)
             for (int i = 0; i < nIn; i++) layersOut_[i] = layersIn_[i];   // this frame's outgoing layers
             nOut = nIn;
             outDone = true;
@@ -288,6 +292,8 @@ void DanceEngine::Update(const MusicSnapshot& m, float dtSec, Pose* out)
             StartRun(plan, src, endBeat, false);
             nIn = UpdateRun(in_, dt, layersIn_);
         }
+    } else {
+        nIn = UpdateRun(in_, dt, layersIn_);
     }
 
     // 5. the live outgoing run keeps advancing during its fade

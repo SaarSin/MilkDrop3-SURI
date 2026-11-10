@@ -4,6 +4,8 @@
 // run), held for at least tuning.minRunSec, with the layer spans, one ClipPlayer per layer and the track lead that
 // compensates the smoothing lag (planning ruling "Smoothing lag").
 // Phase 17 M4 Task 4: the crossfade between runs and the frozen-pose retarget (spec 8.5, 13.3).
+// Phase 17 layer blend: a layer that starts or ends inside a phrase blends in and out over tuning.layerBlendCounts
+// (spec 7.5).
 // Per-frame code: RunPlayer Start, StartSafe and Update and every Crossfade call except Bind allocate nothing and
 // throw nothing (every buffer is a fixed array or sized in Bind).
 #pragma once
@@ -27,7 +29,8 @@ public:
     RunPlayer();
 
     // rig, reg and bc must outlive the player (or the next Bind). Clears the current run. Also builds the synthetic
-    // layer StartSafe uses, so a safe-motion run start allocates nothing.
+    // layer StartSafe uses, so a safe-motion run start allocates nothing. Reads reg.tuning.minRunSec and
+    // reg.tuning.layerBlendCounts (non-finite or negative: 0, no blend).
     void Bind(const RigModel& rig, const Registry& reg, const BoundCharacter& bc);
 
     // Starts a run of plan.phrase (count 0 at startBeat). plan.phrase == -1 with plan.safeMotion >= 0 calls StartSafe;
@@ -58,7 +61,15 @@ public:
     // when a partial layer becomes active or starts a new play, and once per run for whole-phrase layers; otherwise
     // they advance by dtSec at the rate of 9.2. Fills `layers` (room for kMaxComposeLayers) with the active ones and
     // returns their count. Also extends the run by whole phrases while its end boundary is reached before minRunSec
-    // (8.4), so call it every frame before AtEnd.
+    // (8.4), so call it every frame (AtEnd does not depend on it: it may be asked before or after Update).
+    // 7.5, with b = layerBlendCounts > 0: a layer that is not whole-phrase ramps in over [start, start + b) (weight *
+    // smoothstep) and keeps playing for b counts past its end (a tail: outgoing = true, its count and clip time
+    // continue). A tail holds its weight while the incoming primaries of this frame cover its regions, else (and
+    // always for an accent) it ramps down. A tail past the phrase end plays in [0, b) of the next play only when the
+    // run continued into that play (it was extended, or planned with more plays), and a layer at count 0 ramps in
+    // only then (and only when it was not playing at the end of the previous play). A layer that becomes active
+    // again ends its tail at once. Each slot gives at most one layer, so the count never exceeds
+    // kMaxComposeLayers.
     int Update(double beatPosition, double nowSec, float dtSec, float bpmS, float leadCounts, ActiveLayer* layers);
 
     // True once the run's end boundary (plays phrases, plus the phrases added by the minimum hold) is reached and
@@ -91,9 +102,8 @@ private:
         bool whole;            // covers the whole phrase and counts from the run start
         bool clip;             // a clip motion (has a player)
         float clipDuration;
-        bool wasActive;
-        bool needStart;        // restart the player on the next active frame
-        long long lastPlay;    // play index of the last (re)start, -1 = none
+        bool needStart;        // whole layers: restart the player on the next active frame
+        long long lastAct;     // the activation (play index) the layer played last frame, window or tail; -1 = absent
     };
 
     void Clear(double startBeat, double nowSec);
@@ -110,6 +120,7 @@ private:
     double startBeat_, startSec_;
     double lastRunCount_;      // the run count of the last Update
     double minRunSec_;
+    double blend_;             // layerBlendCounts (7.5), >= 0
     int nSlots_;
     Slot slots_[kMaxComposeLayers];
     ClipPlayer players_[kMaxComposeLayers];

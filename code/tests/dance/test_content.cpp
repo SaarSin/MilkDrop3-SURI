@@ -104,6 +104,7 @@ TEST(TestContent_TuningDefaults)
     CHECK(t.accentMaxDeg == 15);
     CHECK(t.accentMaxH == 0.02);
     CHECK(t.latencyMs == 0);
+    CHECK(t.layerBlendCounts == 0.5);
 
     Diagnostics d2;
     Tuning t2;
@@ -257,6 +258,34 @@ TEST(TestContent_DiagText)
     s.Add("C", "a.json", "/a", "m");
     s.Sort();
     CHECK(s.items[0].code == "C" && s.items[1].code == "A" && s.items[2].code == "B" && s.items[3].file == "z.json");
+}
+
+// 7.5: layerBlendCounts is 0..2; out of range gives OUT_OF_RANGE and keeps the default, missing gives 0.5.
+TEST(TestContent_LayerBlendCountsRange)
+{
+    for (const char* bad : { "-0.1", "2.5" }) {
+        Diagnostics d;
+        Tuning t;
+        CHECK(!ParseTuning(J(std::string("{\"schemaVersion\":\"3.1.0\",\"layerBlendCounts\":") + bad + "}"),
+                           "tuning.json", &t, &d));
+        CHECK(Count(d, "OUT_OF_RANGE", "/layerBlendCounts") == 1 && d.items.size() == 1);
+        CHECK(t.layerBlendCounts == 0.5);
+    }
+    for (double good : { 0.0, 1.25, 2.0 }) {
+        Diagnostics d;
+        Tuning t;
+        CHECK(ParseTuning(J("{\"schemaVersion\":\"3.1.0\",\"layerBlendCounts\":" + std::to_string(good) + "}"),
+                          "tuning.json", &t, &d));
+        CHECK(d.items.empty() && t.layerBlendCounts == good);
+    }
+    Diagnostics d;
+    Tuning t;
+    t.layerBlendCounts = 1.7;
+    CHECK(ParseTuning(J("{\"schemaVersion\":\"3.1.0\"}"), "tuning.json", &t, &d));
+    CHECK(t.layerBlendCounts == 0.5);
+    Diagnostics dw;
+    ParseTuning(J("{\"schemaVersion\":\"3.1.0\",\"layerBlendCounts\":\"x\"}"), "tuning.json", &t, &dw);
+    CHECK(Count(dw, "WRONG_TYPE", "/layerBlendCounts") == 1 && t.layerBlendCounts == 0.5);
 }
 
 TEST(TestContent_KnownFieldsTuning)

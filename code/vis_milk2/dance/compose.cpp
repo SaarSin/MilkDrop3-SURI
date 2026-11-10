@@ -1,6 +1,6 @@
 // compose.cpp
 //
-// Phase 17 M3a: layer composition and global post-processing (spec 7.3-7.5, 6.7, 9.3, 10.4, 13.1).
+// Phase 17 M3a: layer composition and global post-processing (spec 7.3-7.6, 6.7, 9.3, 10.4, 13.1).
 // Phase 17 M4: split into ComposeLayers, BlendPoses and PostProcess (ruling I4); Compose calls the two halves.
 //
 // ComposeLayers: one parent-first sweep over the model joints (regions in 5.1 order, parents first) builds the raw
@@ -55,10 +55,12 @@ void CopyPose(const Pose& from, Pose* to, int n)
     for (int k = 0; k < n; k++) to->local[k] = from.local[k];
 }
 
-// canonical layer order (7.3): primaries before accents, then by motion, regions, weight, time
+// canonical layer order (7.3): primaries before accents; outgoing layers (7.5 rule 8) first; then by motion, regions,
+// weight, time
 bool Before(const ActiveLayer& a, const ActiveLayer& b)
 {
     if (a.accent != b.accent) return !a.accent;
+    if (a.outgoing != b.outgoing) return a.outgoing;
     if (a.motion != b.motion) return a.motion < b.motion;
     if (a.regionMask != b.regionMask) return a.regionMask < b.regionMask;
     if (a.weight != b.weight) return a.weight < b.weight;
@@ -413,7 +415,7 @@ void PoseComposer::PostProcess(const Pose& raw, float dtSec, Pose* out)
     const float dt = SanitizeDt(dtSec);
     const float H = RigHeight(*rig_);   // 1 when rig.height is not finite or <= 0
 
-    // ---- 7.5: speed limit, then smoothing ----
+    // ---- 7.6: speed limit, then smoothing ----
     if (!hasState_) {
         for (int j = 0; j < n; j++) {
             const bool ok = FiniteJ(raw.local[j]);   // 13.1: a caller's (blended) raw pose may not be finite

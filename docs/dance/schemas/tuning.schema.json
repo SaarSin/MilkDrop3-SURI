@@ -60,7 +60,8 @@
     "maxJointSpeedDegPerSec": { "type": "number", "minimum": 30, "maximum": 3600, "default": 720 },
     "accentMaxDeg": { "type": "number", "minimum": 0, "maximum": 45, "default": 15 },
     "accentMaxH": { "type": "number", "minimum": 0, "maximum": 0.1, "default": 0.02 },
-    "latencyMs": { "type": "number", "minimum": -500, "maximum": 500, "default": 0 }
+    "latencyMs": { "type": "number", "minimum": -500, "maximum": 500, "default": 0 },
+    "layerBlendCounts": { "type": "number", "minimum": 0, "maximum": 2, "default": 0.5 }
   },
   "required": ["schemaVersion"],
   "additionalProperties": false

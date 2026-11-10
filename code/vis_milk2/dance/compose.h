@@ -1,6 +1,6 @@
 // compose.h
 //
-// Phase 17 M3a: layer composition and global post-processing (spec 7.3-7.5, 6.7, 9.3, 10.4, 13.1).
+// Phase 17 M3a: layer composition and global post-processing (spec 7.3-7.6, 6.7, 9.3, 10.4, 13.1).
 // Phase 17 M4: the composer is split (ruling I4) into a stateless layer pass (ComposeLayers), a pose blend
 // (BlendPoses) and a stateful post-process (PostProcess), so a crossfade (8.5) blends two raw poses and
 // post-processes the visible result once. Compose = ComposeLayers + PostProcess.
@@ -28,6 +28,7 @@ struct ActiveLayer {
     ClipPlayer* clip;        // the layer's player (clip motions); Compose reads Time(), the caller advances it
     float span;              // layer end - start in counts (tracks; EvaluateTracks)
     bool stretch;            // the layer's stretch flag (tracks; EvaluateTracks)
+    bool outgoing = false;   // in its blend tail past its end (7.5): composed before the other layers of its role
 };
 
 inline unsigned RegionBit(Region r) { return 1u << (int)r; }
@@ -49,7 +50,7 @@ public:
     // rig and bc must outlive the composer (or the next Bind).
     void Bind(const RigModel& rig, const BoundCharacter& bc, const Tuning& t);
 
-    // The layer pass of one frame (7.4 and 7.5 step 1), no filter state. layers: at most 4 (extra ones are ignored),
+    // The layer pass of one frame (7.4 and 7.6 step 1), no filter state. layers: at most 4 (extra ones are ignored),
     // already filtered to usable motions. intensityFactor: MusicalClock::IntensityFactorSmoothed(). Steps: neutral ->
     // primary (tracks: delta applied to N; clip: sampled pose, in-place Hips X/Z, only for the joints of
     // regionMask & the clip motion's declared regions) -> accent (delta*weight, Euler components clamped
@@ -57,12 +58,14 @@ public:
     // intensityFactor -> joint limits (own rotation). Non-finite joint -> neutral; *raw is always finite, even for a
     // non-finite bc.neutral or rig.height (13.1). A clip motion in the accent role is rejected by the content
     // validator; if one reaches here anyway it is skipped. The layers are applied in a canonical order (primaries,
-    // then accents; then by motion, regions, ...), so the order of the array does not change the result.
+    // then accents; within each, outgoing layers first (7.5); then by motion, regions, ...), so the order of the array
+    // does not change the result. An outgoing primary at weight 1 then an incoming one at weight t on the same joint
+    // give slerp(outgoing, incoming, t) (at intensity 1).
     // *raw must already have the joint count, else nothing is written.
     void ComposeLayers(const Registry& reg, const ActiveLayer* layers, int count, float activity, float intensityFactor,
                        Pose* raw);
 
-    // The post-process of one frame (7.5 steps 2-3), stateful: speed limit (rotation maxJointSpeedDegPerSec * dt,
+    // The post-process of one frame (7.6 steps 2-3), stateful: speed limit (rotation maxJointSpeedDegPerSec * dt,
     // Hips translation 1 h/s * dt, measured under the parent global of raw), then smoothing toward the limiter's
     // output. A non-finite raw joint counts as its neutral. The output and the filter state are always finite.
     // raw and *out must already have the joint count, else nothing is written (and the state is not advanced).

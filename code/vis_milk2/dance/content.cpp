@@ -106,6 +106,7 @@ std::vector<FieldSpec> BuildTuningFields()
         { "/accentMaxDeg", "number", false },
         { "/accentMaxH", "number", false },
         { "/latencyMs", "number", false },
+        { "/layerBlendCounts", "number", false },
     };
 }
 
@@ -688,6 +689,7 @@ bool ParseTuning(const json& j, const std::string& file, Tuning* out, Diagnostic
     RangedNum(j, "accentMaxDeg", "/accentMaxDeg", 0, 45, &out->accentMaxDeg, file, d);
     RangedNum(j, "accentMaxH", "/accentMaxH", 0, 0.1, &out->accentMaxH, file, d);
     RangedNum(j, "latencyMs", "/latencyMs", -500, 500, &out->latencyMs, file, d);
+    RangedNum(j, "layerBlendCounts", "/layerBlendCounts", 0, 2, &out->layerBlendCounts, file, d);
     return d->items.size() == before;
 }
 
