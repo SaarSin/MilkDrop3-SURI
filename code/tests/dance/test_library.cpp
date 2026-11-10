@@ -16,6 +16,8 @@
 //     holds it (each count rate, the band's min and max), 120 BPM for a phrase in no dance pool; the step lift limit
 //     (0.08 h) only for a phrase with a step motion.
 //   * PhrasesCalm (M3b, review focus 3 included): Calm on every pooled phrase at each count rate, at the band's max.
+//   * PhrasesComposedSwitchSpeed (layer blend): the composed pose (before the speed limit and the smoothing) of every
+//     pooled track-only phrase during a layer switch, two plays, at the band's max, against 360 deg/s (reported only).
 //   * AutoStyleStable124 (M3b review focus 2): Auto at a steady 124 BPM does not flip between the overlapping styles;
 //     a tempo ramp makes it switch, and every switch keeps the styleHoldCounts spacing.
 //   * DogBindsNewStyles (M3b review focus 4): the dog binds the whole library; an unusable phrase has a reason.
@@ -439,7 +441,7 @@ TEST(TestLibrary_PhrasesV1)
     // every shipped stepping phrase is measured (a renamed step tag or a lost step layer drops coverage loudly)
     const char* stepping[] = { "core.step-and-roll", "trance.reach-and-pulse", "house.shuffle-eight",
                                "house.step-and-jack", "hiphop.roll-and-step", "deephouse.groove-eight",
-                               "deephouse.roll-and-two-step" };
+                               "deephouse.roll-and-two-step", "deephouse.smooth-sway" };
     for (const char* id : stepping) {
         if (std::find(stepChecked.begin(), stepChecked.end(), id) == stepChecked.end()) {
             printf("  V1 phrase %s not measured as a stepping phrase\n", id);
@@ -581,6 +583,91 @@ TEST(TestLibrary_PhrasesCalm)
     }
     CHECK(hipHopHalf);
     CHECK(checked >= 20);
+}
+
+// Calm at the layer switches (layer blend, spec 7.5): every track-only phrase of every dance style's pool, played by
+// the RunPlayer for two plays (so the wrap from the last window into the first one blends too) at each of the style's
+// count rates at the band's max count tempo. The composed pose (PoseComposer::ComposeLayers, before the speed limit
+// and the smoothing; activity 1, intensity factor 1): the fastest model joint turn on the frames of a switch, against
+// Calm's 360 deg/s (some layer is outgoing or ramping in, or was on the frame before). The speed over the whole phrase is printed
+// for reference only. A phrase with a clip layer is outside Calm, as in PhrasesCalm. For now the switch speed is
+// printed and counted, not asserted (see the note at the end).
+TEST(TestLibrary_PhrasesComposedSwitchSpeed)
+{
+    Registry reg;
+    RigModel rig;
+    CHECK(LoadLibrary(&reg));
+    CHECK(LoadShippedRig(&rig));
+    if (rig.joints.empty()) return;
+    DescriptorChoice ch = ChooseDescriptor(rig, "skeleton-30k-slim.glb", nullptr, reg);
+    BoundCharacter bc;
+    BindCharacter(rig, ch.desc, reg, &bc);
+    const int n = (int)rig.joints.size();
+    int checked = 0, switched = 0, over = 0;
+    for (int pi = 0; pi < (int)reg.phrases.size(); pi++) {
+        const Phrase& ph = reg.phrases[pi];
+        bool clip = false;
+        for (const Layer& l : ph.layers) {
+            const int mi = reg.FindMotion(l.motion);
+            if (mi >= 0 && reg.motions[mi].kind != "tracks") clip = true;
+        }
+        const std::vector<PhraseTempo> tempos = PoolTempos(reg, ph.id, true);
+        if (clip || tempos.empty()) continue;
+        checked++;
+        for (const PhraseTempo& tp : tempos) {
+            RunPlan plan; plan.phrase = pi; plan.countRate = tp.rate; plan.plays = 2; plan.safeMotion = -1;
+            const double bpm = tp.countBpm / tp.rate, fps = 240, dt = 1.0 / fps;
+            const double beats = 2.0 * ph.lengthCounts / tp.rate;   // two whole phrases
+            RunPlayer rp;
+            rp.Bind(rig, reg, bc);
+            rp.Start(plan, 0, 0);
+            PoseComposer pc;
+            pc.Bind(rig, bc, reg.tuning);
+            ActiveLayer layers[kMaxComposeLayers];
+            Pose prev, cur;
+            prev.local.resize(n);
+            cur.local.resize(n);
+            float maxSwitch = 0, maxAll = 0;
+            std::string whereSwitch = "-", whereAll = "-";
+            bool prevBlend = false;
+            int blendFrames = 0;
+            const int frames = (int)std::lround(beats * 60.0 / bpm * fps);
+            for (int f = 0; f < frames; f++) {   // the run's own end (no tail after AtEnd) is the engine's crossfade
+                const double t = f * dt;
+                const int cnt = rp.Update(bpm / 60.0 * t, t, (float)dt, (float)bpm, 0.f, layers);
+                bool blend = false;
+                for (int k = 0; k < cnt; k++) if (layers[k].outgoing || layers[k].ramp < 1.f) blend = true;
+                if (blend) blendFrames++;
+                pc.ComposeLayers(reg, layers, cnt, 1.f, 1.f, &cur);
+                if (f > 0) {
+                    for (int j = 0; j < n; j++) {
+                        const float sp = (float)(AngleBetweenDeg(prev.local[j].r, cur.local[j].r) / dt);
+                        if (sp <= maxAll && (!(blend || prevBlend) || sp <= maxSwitch)) continue;
+                        char at[64];
+                        snprintf(at, sizeof at, " @%.2f play %d", rp.CountInPhrase(bpm / 60.0 * t),
+                                 (int)(rp.RunCount(bpm / 60.0 * t) / ph.lengthCounts));
+                        if (sp > maxAll) { maxAll = sp; whereAll = rig.joints[j].name + at; }
+                        if ((blend || prevBlend) && sp > maxSwitch) { maxSwitch = sp; whereSwitch = rig.joints[j].name + at; }
+                    }
+                }
+                prevBlend = blend;
+                prev.local.swap(cur.local);
+            }
+            if (blendFrames) switched++;
+            printf("  Composed %-28s %-15s rate %.1f %5.1f BPM  switch max %.1f deg/s (%s)  whole max %.1f deg/s (%s)  "
+                   "%d blend frames\n", ph.id.c_str(), tp.style.c_str(), tp.rate, bpm, maxSwitch, whereSwitch.c_str(),
+                   maxAll, whereAll.c_str(), blendFrames);
+            if (maxSwitch > 360.f) {
+                over++;
+                printf("  Composed SWITCH OVER 360 %s %s rate %.1f\n", ph.id.c_str(), tp.style.c_str(), tp.rate);
+            }
+        }
+    }
+    // Reported, not asserted (layer blend Task 2): the Trance phrases go over 360 deg/s at 145 BPM (see the task
+    // report); the limit is not loosened, and the ruling is pending. Make this a CHECK once they are under it.
+    printf("  Composed: %d phrase tempos over 360 deg/s during a switch\n", over);
+    CHECK(checked >= 15);
+    CHECK(switched >= 10);   // the blend is really exercised
 }
 
 TEST(TestLibrary_DogHeadNod)

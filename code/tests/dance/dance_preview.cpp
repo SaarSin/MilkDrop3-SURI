@@ -4,8 +4,9 @@
 // Plays every phrase of every style of content/dance on the shipped model (skeleton-30k-slim.glb) through
 // PoseComposer for 16 counts at the middle of the style's bpmRange (activity 0.65, intensityFactor from a
 // MusicalClock driven by synthetic perfect beats) and writes the poses as JSON for docs/dance/preview/index.html.
-// Without the planner (M4) the layers come straight from the phrase: count-in-phrase = fmod(beats, lengthCounts);
-// a layer is active while start <= count < end; its ClipPlayer is started when the layer becomes active.
+// Phase 17 layer blend: the layers come from a RunPlayer, as in the engine (windows, weights, region masks, the track
+// lead, the clip players and the blend at layer switches of spec 7.5); the run has enough plays never to end, so the
+// phrase boundaries wrap with their tails. The phrase is looked up in the registry by id.
 //
 // M4 Task 7b: without a phrase id `--dance-preview <dir>/preview.json` also writes the engine clips to the sibling file
 // <dir>/preview-engine-<n>.json (format 2, same top-level shape, one engine clip per file) and the list
@@ -43,6 +44,7 @@
 #include "dance/engine.h"
 #include "dance/music.h"
 #include "dance/musical_clock.h"
+#include "dance/runs.h"
 #include "figure/figure_model.h"
 
 #include <algorithm>
@@ -50,7 +52,6 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
-#include <memory>
 #include <string>
 #include <vector>
 
@@ -83,22 +84,6 @@ void AppendStr(std::string* s, const std::string& v)
     s->push_back('"');
 }
 
-unsigned MotionMask(const Motion& m)
-{
-    unsigned mask = 0;
-    for (Region r : MotionRegions(m)) mask |= RegionBit(r);
-    return mask;
-}
-
-struct Lay {
-    int motion = -1;
-    ActiveLayer a{};
-    Layer src;
-    ClipPlayer player;
-    bool active = false;
-    float clipDur = 0;
-};
-
 struct Exporter {
     Registry reg;
     RigModel rig;
@@ -129,23 +114,13 @@ struct Exporter {
         const int frames = (int)std::lround(counts * 60.0 / bpm * 30.0);
         const double dt = counts * 60.0 / bpm / frames;      // the recorded frames span exactly 16 counts
 
-        std::vector<std::unique_ptr<Lay> > lays;             // stable addresses: ActiveLayer::clip points into them
-        for (const Layer& l : ph.layers) {
-            int mi = reg.FindMotion(l.motion);
-            if (mi < 0 || !bc.motionUsable[mi] || (int)lays.size() >= kMaxComposeLayers) continue;
-            std::unique_ptr<Lay> L(new Lay);
-            L->motion = mi; L->src = l;
-            L->a.motion = mi; L->a.accent = (l.role == "accent"); L->a.weight = l.weight;
-            unsigned mask = 0;
-            for (Region r : l.regions) mask |= RegionBit(r);
-            L->a.regionMask = mask ? mask : MotionMask(reg.motions[mi]);
-            L->a.count = 0; L->a.clip = nullptr; L->a.span = l.end - l.start; L->a.stretch = l.stretch;
-            if (reg.motions[mi].kind == "clip" && bc.motionClip[mi] >= 0) {
-                L->clipDur = rig.clips[bc.motionClip[mi]].duration;
-                L->a.clip = &L->player;
-            }
-            lays.push_back(std::move(L));
-        }
+        // the phrase plays as the engine plays it: one RunPlayer run (layer windows, weights, region masks, the track lead,
+        // clip players and the 7.5 blend at layer switches), with enough plays that the run never ends, so every phrase
+        // boundary (the recorded loop seam included) wraps with its tails as a continuing engine run does
+        const int pi = reg.FindPhrase(ph.id);
+        RunPlayer rp;
+        rp.Bind(rig, reg, bc);
+        RunPlan plan; plan.phrase = pi; plan.countRate = 1.f; plan.safeMotion = -1;
 
         PoseComposer pc;
         pc.Bind(rig, bc, reg.tuning);
@@ -156,8 +131,10 @@ struct Exporter {
         // pre-roll (whole phrases) so the clock's intensity factor and the composer's filters have settled
         const double prerollBeats = std::ceil(6.0 * bpm / 60.0 / counts) * counts;
         const double frameDt = 1.0 / 30.0;
-        double beats = 0;
-        std::vector<ActiveLayer> act;
+        plan.plays = (int)std::ceil((prerollBeats + counts) / len) + 1;
+        rp.Start(plan, 0, 0);
+        double beats = 0, now = 0;
+        ActiveLayer act[kMaxComposeLayers];
         Pose out;
         std::vector<std::vector<JointPose> > rec;
         rec.reserve(frames);
@@ -168,21 +145,11 @@ struct Exporter {
             snap.bpm = bpm; snap.confidence = 0.9f; snap.energy = 0.65f; snap.silent = false; snap.drop = false;
             snap.beatPhase = (float)(beats - std::floor(beats));
             clock.Update(snap, (float)stepDt);
-            const double c = std::fmod(beats, (double)ph.lengthCounts);
-            act.clear();
-            for (auto& L : lays) {
-                bool on = c >= L->src.start && c < L->src.end;
-                if (on && !L->active && L->clipDur > 0) L->player.Start();
-                L->active = on;
-                if (!on) continue;
-                if (L->clipDur > 0) {
-                    const Motion& m = reg.motions[L->motion];
-                    L->player.Advance((float)stepDt, clock.SmoothedBpm(), m.clipBpm, m.rateMin, m.rateMax, L->clipDur);
-                }
-                L->a.count = c - L->src.start;
-                act.push_back(L->a);
-            }
-            pc.Compose(reg, act.data(), (int)act.size(), 0.65f, clock.IntensityFactorSmoothed(), (float)stepDt, &out);
+            now += stepDt;
+            const float bpmS = clock.SmoothedBpm();
+            const float lead = TrackLeadCounts((float)reg.tuning.smoothingSec, bpmS, 1.f);
+            const int n = rp.Update(beats, now, (float)stepDt, bpmS, lead, act);
+            pc.Compose(reg, act, n, 0.65f, clock.IntensityFactorSmoothed(), (float)stepDt, &out);
             if (record) rec.push_back(out.local);
         };
 
@@ -489,10 +456,9 @@ TEST(TestPreview_LongPhrase)
     int pi = ex.reg.FindPhrase("house.basic-eight");
     CHECK(si >= 0 && pi >= 0);
     if (si < 0 || pi < 0) return;
-    Phrase ph = ex.reg.phrases[pi];
-    ph.lengthCounts = 32;
+    ex.reg.phrases[pi].lengthCounts = 32;   // the exporter plays the registry phrase (RunPlayer), so change it there
     std::string json;
-    ex.ExportPhrase(ex.reg.styles[si], ph, &json);
+    ex.ExportPhrase(ex.reg.styles[si], ex.reg.phrases[pi], &json);
     nlohmann::json c = nlohmann::json::parse(json, nullptr, false);
     CHECK(!c.is_discarded());
     if (c.is_discarded()) return;
