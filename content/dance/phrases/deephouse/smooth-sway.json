@@ -7,7 +7,8 @@
   "repeat": {"min": 2, "max": 3},
   "crossfadeCounts": 2,
   "layers": [
-    {"motion": "core.sway", "role": "primary"},
+    {"motion": "core.sway", "role": "primary", "start": 0, "end": 4},
+    {"motion": "core.step-touch", "role": "primary", "start": 4, "end": 8},
     {"motion": "core.head-isolation", "role": "primary"}
   ]
 }
