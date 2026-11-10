@@ -36,6 +36,8 @@
       <li class="sub"><a href="#keys-menus">Inside menus</a></li>
       <li><a href="#effects">Effects</a></li>
       <li><a href="#desktop">Desktop background</a></li>
+      <li><a href="#figure">Dancing figure</a></li>
+      <li class="sub"><a href="#figure-model">Using your own model</a></li>
       <li><a href="#presets">Working with presets</a></li>
       <li class="sub"><a href="#ratings">Ratings</a></li>
       <li class="sub"><a href="#mashup">Shader locks &amp; mash-ups</a></li>
@@ -230,6 +232,27 @@
 </ul>
 <div class="note"><strong>Your wallpaper settings</strong>MilkDrop never changes your wallpaper setting. A slideshow, Windows Spotlight or a different wallpaper on each monitor keeps working; when you leave the mode, Windows shows your wallpaper again.</div>
 
+<h2 id="figure">Dancing figure <a class="anchor" href="#figure" aria-label="Link to this section">#</a></h2>
+<p>A 3D skeleton dances to the music on top of the picture. It finds the tempo from the audio and picks a dance from its library: House, Deep House, Hip-Hop, Chillout or Trance. When the dance changes, the old and new moves blend smoothly. Its neon colour follows the preset's wave colour. The figure is <strong>off by default</strong>.</p>
+<div class="table-wrap"><table>
+  <thead><tr><th>Keys</th><th>Action</th></tr></thead>
+  <tbody>
+    <tr><td class="keys"><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>5</kbd></td><td>Figure on / off (saved in <code>milk2.ini</code>)</td></tr>
+    <tr><td class="keys"><kbd>Ctrl</kbd>+<kbd>5</kbd></td><td>For the current preset: follow the setting, on, off (saved in the preset file)</td></tr>
+    <tr><td class="keys"><kbd>Ctrl</kbd>+<kbd>6</kbd></td><td>Lock a dance style: Auto, then each style in turn (until you quit)</td></tr>
+  </tbody>
+</table></div>
+<ul>
+  <li><strong>Menu:</strong> right-click, <strong>View</strong>, <strong>Figure</strong>: on / off, per preset, <strong>Style</strong> (Auto or one style) and <strong>Activity</strong>. The keys do nothing while a text prompt, the preset list or a menu is open.</li>
+  <li><strong>Activity</strong> (Low, Medium, High; Medium is the default) sets how busy the dance is. It is saved in <code>milk2.ini</code>.</li>
+  <li><strong>Info card</strong> (<kbd>F5</kbd>): a line such as <code>Figure: House · basic-eight · 124 BPM</code>. <code>free</code> means the dance runs without a clear beat, and <code>(locked)</code> means a locked style. <code>Silence</code>, <code>Warm-up</code> and <code>Peak</code> are shown when the music is in those states.</li>
+  <li><strong>No model:</strong> without a model file the keys show <code>Figure: no model</code> and the menu items are greyed out.</li>
+  <li><strong>Broken dance files:</strong> the figure stays off, a message points to <code>dance-errors.txt</code> (next to <code>milk2.ini</code>), and the visualizer keeps running. The file is deleted when the figure loads again.</li>
+</ul>
+<h3 id="figure-model">Using your own model</h3>
+<p>Put a <code>.glb</code> file in <code>plugins\Milkdrop2\models\</code> (subfolders are searched too). MilkDrop uses the <strong>first</strong> <code>.glb</code> in alphabetical order, so remove or rename the others. An optional <code>&lt;model&gt;.dance.json</code> next to it (same name, for example <code>mymodel.dance.json</code>) describes the model's bones and clips.</p>
+<div class="note"><strong>Licence</strong>The model that comes with MilkDrop is licensed for <strong>non-commercial use only</strong>. The terms are in <code>plugins\Milkdrop2\models\MODELS-LICENSE.md</code>; read them before you use it in anything commercial.</div>
+
 <h2 id="presets">Working with presets <a class="anchor" href="#presets" aria-label="Link to this section">#</a></h2>
 <p>A <strong>preset</strong> is a small text file (<code>.milk</code>) describing motion, waveforms, shapes, and two pixel shaders. MilkDrop shows one preset at a time and blends to the next one every few seconds, or cuts hard on a loud beat.</p>
 <ul>
@@ -375,6 +398,7 @@ randr=60       <span class="c">; random color jitter (also randg, randb)</span><
     <tr><td class="name">plugins\Milkdrop2\presets\</td><td>The presets.</td></tr>
     <tr><td class="name">plugins\Milkdrop2\textures\</td><td>Images that presets can use.</td></tr>
     <tr><td class="name">plugins\Milkdrop2\playlists\</td><td>Playlists you save from the Playlist screen (<code>.m3u</code>).</td></tr>
+    <tr><td class="name">plugins\Milkdrop2\dance\ and models\</td><td>The dancing figure's dance library and model (<code>MODELS-LICENSE.md</code> is in <code>models\</code>). <code>dance-errors.txt</code> appears next to <code>milk2.ini</code> if the library has errors.</td></tr>
     <tr><td class="name">plugins\Milkdrop2\data\</td><td>Built-in shader templates. Don't edit.</td></tr>
     <tr><td class="name">plugins\Milkdrop2\docs\</td><td>These guides.</td></tr>
   </tbody>

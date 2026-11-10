@@ -40,7 +40,7 @@
 
 ## Review Focus
 
-1. **A stepping motion composed with a primary on another region** (for example step-touch plus arm-wave) still keeps the feet in V1 bounds, because the legs belong only to the stepping layer. Pinned by Task 2's `TestLibrary_StepPhrasesV1`, which runs V1 on whole phrases that contain a `step` motion.
+1. **A stepping motion composed with a primary on another region** (for example step-touch plus arm-wave) still keeps the feet in V1 bounds, because the legs belong only to the stepping layer. Pinned by Task 2's `TestLibrary_PhrasesV1`, which runs V1 on whole phrases that contain a `step` motion.
 2. **A style whose BPM band overlaps another style's** (Deep House 110–125 and House 115–130; Trance 125–145 and House) must not make the Auto planner flip styles every run at 124 BPM. Pinned by Task 5's `TestLibrary_AutoStyleStable124`.
 3. **The engine's half-time rate on Hip-Hop** (countRate 0.5) makes 1-count moves run at half speed. Hip-Hop phrases built from new 1-count motions must still pass Calm and V1 at both rates. Pinned by Task 3's `TestLibrary_HipHopHalfTime`.
 4. **The dog-head character** (neck only) binds the new content without errors. A style whose phrases need legs is simply unusable for the dog, with no crash. Pinned by Task 5's `TestLibrary_DogBindsNewStyles`.
@@ -93,11 +93,11 @@ The listed amplitudes are at intensity 1.0. Legs that carry no step counter-rota
 
 **Interfaces:**
 - Produces: the `step` tag rule. Tasks 2–5 tag their stepping motions `step`. A motion tagged `step` may lift a foot ≤ 0.08 h; every other limit is unchanged.
-- Produces: `TestLibrary_StepPhrasesV1`. It runs the V1 measurement on every phrase that has a layer whose motion carries the `step` tag. It composes all of the phrase's layers over the phrase length plus one settle cycle, at activities 1.0 and 0.0, at 120 BPM and 60 fps. It skips with a printed note (not a failure) while no such phrase exists.
+- Produces: `TestLibrary_PhrasesV1`. It runs the V1 measurement on every phrase that has a layer whose motion carries the `step` tag. It composes all of the phrase's layers over the phrase length plus one settle cycle, at activities 1.0 and 0.0, at 120 BPM and 60 fps. It skips with a printed note (not a failure) while no such phrase exists.
 
 - [ ] **Step 1:** Refactor the V1 foot measurement in `TestLibrary_SpecV1` into a static helper `FootStats MeasureFeet(const RigModel&, const BoundCharacter&, const Registry&, const ActiveLayer* layers, int count, double counts, double settleCounts, float activity)`. `TestLibrary_SpecV1` keeps printing the same lines and still passes.
 - [ ] **Step 2:** In `TestLibrary_SpecV1`, take the lift limit from `HasTag(m, "step") ? 0.08f : 0.01f`. Keep the sink limit at 0.01 and keep the distance (0.08) and low-foot-speed (0.15 h/s) limits.
-- [ ] **Step 3:** Write `TestLibrary_StepPhrasesV1`. Produce the phrase's `ActiveLayer`s with a `RunPlayer` (runs.h: `Bind`, `Start`, `Update`, as `test_runs.cpp` does) so that accents, windows, weights and region masks match the engine. Apply the same limits; the lift limit is 0.08 because the phrase contains a step motion.
+- [ ] **Step 3:** Write `TestLibrary_PhrasesV1`. Produce the phrase's `ActiveLayer`s with a `RunPlayer` (runs.h: `Bind`, `Start`, `Update`, as `test_runs.cpp` does) so that accents, windows, weights and region masks match the engine. Apply the same limits; the lift limit is 0.08 because the phrase contains a step motion.
 - [ ] **Step 4:** Run `.\build.ps1 -Test`. Expected: `0 failed`, and the new test prints its skip note.
 - [ ] **Step 5:** Commit: `test(dance): V1 stepping rule and phrase-level V1 (M3b)`.
 
@@ -120,7 +120,7 @@ The listed amplitudes are at intensity 1.0. Legs that carry no step counter-rota
 - [ ] **Step 3:** Write the phrase and add every new file to `index.json`.
 - [ ] **Step 4:** Run `.\build.ps1 -Test`. Expected: `0 failed`.
   - V1 and Calm print a line for each new motion.
-  - `TestLibrary_StepPhrasesV1` now measures `core.step-and-roll`.
+  - `TestLibrary_PhrasesV1` now measures `core.step-and-roll`.
 - [ ] **Step 5:** Tune amplitudes until V1, Calm and the 15° look rule all hold. Record the final V1 numbers in the commit message.
 - [ ] **Step 6:** Commit: `content(dance): core step-touch, two-step, shoulder-roll, head-isolation, arm-lift (M3b)`.
 
