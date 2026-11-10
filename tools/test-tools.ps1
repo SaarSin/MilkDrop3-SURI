@@ -194,6 +194,59 @@ function Test-Package_NoSlimTool {
     Assert ($bad.Count -eq 0) "python files in stage: $($bad.FullName -join ', ')"
 }
 
+# tools\stage-models.ps1 runs under Windows PowerShell in the post-build, so the tests use it too.
+function Run-StageModels([string]$repo, [string]$dest) {
+    $ErrorActionPreference = 'Continue'
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $here 'stage-models.ps1') -Dest $dest -Repo $repo 2>&1 | ForEach-Object { "$_" }
+    return [pscustomobject]@{ Exit = $LASTEXITCODE; Out = ($out -join "`n") }
+}
+function Get-GlbRel([string]$dir) {
+    $base = (Resolve-Path -LiteralPath $dir).Path.TrimEnd('\')
+    return @(Get-ChildItem -LiteralPath $base -Recurse -File -Filter *.glb | ForEach-Object { $_.FullName.Substring($base.Length + 1).ToLowerInvariant() } | Sort-Object)
+}
+function Test-StageModels_OnlyListedAndStaleRemoved {
+    $d = New-Case 'stage-models-list'
+    Put (Join-Path $d 'content\models\SHIPPED.txt') "# comment`n`n  skel/a.glb  `n"
+    Put (Join-Path $d 'content\models\skel\a.glb') "model a`n"
+    Put (Join-Path $d 'content\models\aa-local\big.glb') "local original`n"
+    Put (Join-Path $d 'content\MODELS-LICENSE.md') "licence`n"
+    $dest = Join-Path $d 'out\models'
+    Put (Join-Path $dest 'aa-old.glb') "stale`n"
+    Put (Join-Path $dest 'skel\0-old.glb') "stale`n"
+    Put (Join-Path $dest 'skel\a.glb') "old copy`n"
+    Put (Join-Path $dest 'notes.txt') "user file`n"
+    $r = Run-StageModels $d $dest
+    Assert ($r.Exit -eq 0) "exit $($r.Exit): $($r.Out)"
+    $glbs = Get-GlbRel $dest
+    Assert (($glbs -join ',') -eq 'skel\a.glb') "glb files in models: $($glbs -join ', ')"
+    Assert ([IO.File]::ReadAllText((Join-Path $dest 'skel\a.glb')) -eq "model a`n") 'listed model not refreshed from content'
+    Assert (Test-Path -LiteralPath (Join-Path $dest 'MODELS-LICENSE.md') -PathType Leaf) 'licence missing in models'
+    Assert (Test-Path -LiteralPath (Join-Path $dest 'notes.txt') -PathType Leaf) 'a non-model file was deleted'
+}
+function Test-StageModels_MissingListedFails {
+    $d = New-Case 'stage-models-missing'
+    Put (Join-Path $d 'content\models\SHIPPED.txt') "skel\gone.glb`n"
+    Put (Join-Path $d 'content\MODELS-LICENSE.md') "licence`n"
+    $r = Run-StageModels $d (Join-Path $d 'out\models')
+    Assert ($r.Exit -ne 0) 'a missing listed model did not fail'
+    Assert ($r.Out -match 'shipped model missing') "unexpected error: $($r.Out)"
+}
+function Test-StageModels_RealListAndOneSource {
+    $d = New-Case 'stage-models-real'
+    $dest = Join-Path $d 'models'
+    $r = Run-StageModels $script:Repo $dest
+    Assert ($r.Exit -eq 0) "exit $($r.Exit): $($r.Out)"
+    $glbs = Get-GlbRel $dest
+    Assert (($glbs -join ',') -eq 'skeleton\skeleton-30k-slim.glb') "glb files staged from the real list: $($glbs -join ', ')"
+    # the post-build and the package both use the script (one list): no other copy of content\models
+    $proj = Get-Content -LiteralPath (Join-Path $script:Repo 'code\vis_milk2\plugin.vcxproj') -Raw
+    Assert ($proj -match 'tools\\stage-models\.ps1') 'post-build does not call tools\stage-models.ps1'
+    Assert ($proj -notmatch 'content\\models') 'post-build copies content\models directly'
+    $bp = Get-Content -LiteralPath (Join-Path $script:Repo 'build.ps1') -Raw
+    Assert ($bp -match 'tools\\stage-models\.ps1') 'build.ps1 does not call tools\stage-models.ps1'
+    Assert ($bp -notmatch 'ShippedModels|skeleton-30k') 'build.ps1 keeps its own model list'
+}
+
 try {
     $tests = Get-ChildItem Function:\Test-* | Sort-Object Name
     foreach ($t in $tests) {
