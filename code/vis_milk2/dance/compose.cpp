@@ -43,6 +43,28 @@ Quat BlendQ(const Quat& a, const Quat& b, float t)
     return Slerp(a, b, t);
 }
 
+// A character-space track delta scaled by weight * intensity e (7.4 steps 2 and 4). slerp(I, delta, e) scales the
+// delta's SHORTEST arc, so a delta that passes 180 degrees (a dance turn) flips its axis there and the scaled pose
+// jumps by 360 * (1 - e): a full turn at e = 0.5 turns a quarter, snaps to the other side and unwinds back to the start
+// facing (AIST spike, user report). Here the angle th (0..180) maps to th * (e + (1 - e) * smoothstep((th - 90) / 90)):
+// exactly the slerp up to 90 degrees, then a monotonic ramp that reaches the full angle at 180, where both axis
+// directions give the same rotation, so the result is continuous through the half turn.
+Quat ScaleDelta(const Quat& dIn, float e)
+{
+    if (e >= 1.f) return dIn;
+    if (!(e > 0.f)) return QuatIdentity();
+    Quat d = dIn;
+    if (d.w < 0.f) d = Quat{ -d.x, -d.y, -d.z, -d.w };
+    const float sn = std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z);
+    if (sn < 1e-7f) return QuatIdentity();
+    const float th = 2.f * std::atan2(sn, d.w);                      // 0..pi
+    float v = (th - 1.5707963f) / 1.5707963f;
+    v = v < 0.f ? 0.f : (v > 1.f ? 1.f : v);
+    const float f = th * (e + (1.f - e) * v * v * (3.f - 2.f * v));
+    const float k = std::sin(0.5f * f) / sn;
+    return Quat{ d.x * k, d.y * k, d.z * k, std::cos(0.5f * f) };
+}
+
 // row-major 3x3 times v
 Vec3 Mul3(const float m[9], const Vec3& v)
 {
@@ -317,6 +339,14 @@ void PoseComposer::ComposeLayers(const Registry& reg, const ActiveLayer* layers,
             const float mix = (sl.hold & bit) ? 1.f : sl.ramp;
             const float depth = sl.wa * sl.i;
             if (sl.blend && mix <= 0.f) continue;
+            // rotScaled: r already carries the depth (a track delta scaled by ScaleDelta)
+            const auto mixInR = [&](const Quat& r, bool rotScaled, const Vec3& t, const Vec3& sc) {
+                const JointPose own = { LerpV(nj.t, t, depth), rotScaled ? r : BlendQ(nj.r, r, depth), LerpV(nj.s, sc, depth) };
+                jp.r = BlendQ(jp.r, own.r, mix);
+                jp.t = LerpV(jp.t, own.t, mix);
+                jp.s = LerpV(jp.s, own.s, mix);
+                touched = true;
+            };
             const auto mixIn = [&](const Quat& r, const Vec3& t, const Vec3& sc) {
                 const JointPose own = { LerpV(nj.t, t, depth), BlendQ(nj.r, r, depth), LerpV(nj.s, sc, depth) };
                 jp.r = BlendQ(jp.r, own.r, mix);
@@ -363,7 +393,7 @@ void PoseComposer::ComposeLayers(const Registry& reg, const ActiveLayer* layers,
                 Vec3 t = nj.t;
                 if (d.hasRot && !IsIdentity(d.rot)) {
                     if (!haveP) { P = Mat4Rotation(gp); Pi = Conjugate(P); haveP = true; }
-                    r = Normalize(Mul(Mul(Mul(Pi, d.rot), P), nj.r));
+                    r = Normalize(Mul(Mul(Mul(Pi, ScaleDelta(d.rot, depth)), P), nj.r));
                 }
                 if (d.hasTrans && j == hips_) {
                     if (!haveInv) { invOk = Mat3Inverse(gp, inv); haveInv = true; }
@@ -372,7 +402,7 @@ void PoseComposer::ComposeLayers(const Registry& reg, const ActiveLayer* layers,
                         t = Vec3{ nj.t.x + l.x, nj.t.y + l.y, nj.t.z + l.z };
                     }
                 }
-                mixIn(r, t, nj.s);
+                mixInR(r, true, t, nj.s);
                 continue;
             }
             if (d.hasRot) {
@@ -388,8 +418,14 @@ void PoseComposer::ComposeLayers(const Registry& reg, const ActiveLayer* layers,
                         if (!IsIdentity(D)) jp.r = Normalize(Mul(Mul(Mul(Pi, D), P), jp.r));
                     } else {
                         // 7.4 step 2: slerp(R, delta (x) R_N, weight * intensity); 6.4 with the parent's final global
-                        const Quat target = Normalize(Mul(Mul(Mul(Pi, d.rot), P), nj.r));
-                        jp.r = BlendQ(jp.r, target, e);
+                        // (the scale through ScaleDelta when the joint is still neutral, so a turn past 180 degrees
+                        // stays continuous; the same as the slerp below 90 degrees)
+                        if (SameQ(jp.r, nj.r)) {
+                            if (e > 0.f) jp.r = Normalize(Mul(Mul(Mul(Pi, ScaleDelta(d.rot, e)), P), nj.r));
+                        } else {
+                            const Quat target = Normalize(Mul(Mul(Mul(Pi, d.rot), P), nj.r));
+                            jp.r = BlendQ(jp.r, target, e);
+                        }
                     }
                     touched = true;
                 }
