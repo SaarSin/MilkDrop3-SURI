@@ -293,17 +293,67 @@ TEST(TestBind_NeutralOffsets)
     CHECK(neutY < restY - 0.1f);
 }
 
-TEST(TestBind_NonUniformScaleWarning)
+static int CountPrefix(const std::vector<std::string>& v, const std::string& prefix)
+{
+    int n = 0;
+    for (const std::string& s : v) if (s.compare(0, prefix.size(), prefix) == 0) n++;
+    return n;
+}
+
+static bool EndsWith(const std::string& s, const std::string& tail)
+{
+    return s.size() >= tail.size() && s.compare(s.size() - tail.size(), tail.size(), tail) == 0;
+}
+
+TEST(TestBind_NonUniformScaleCollapsed)
 {
     RigModel rig = MakeRig();
     rig.joints.push_back(MakeJoint("mixamorig:Hips", -1, { 0, 1, 0 }));
     rig.joints.push_back(MakeJoint("mixamorig:Spine", 0, { 0, 0.1f, 0 }));
-    rig.joints[1].restS = { 1, 1, 1.05f };
+    rig.joints.push_back(MakeJoint("mixamorig:Spine1", 1, { 0, 0.1f, 0 }));
+    rig.joints[1].restS = { 1, 1, 1.05f };   // the child inherits the stretch: two joints are non-uniform
     Registry reg;
     BoundCharacter bc;
     CompatibilityReport rep = BindCharacter(rig, GenericDescriptor(rig), reg, &bc);
-    CHECK(Has(rep.warnings, "NONUNIFORM_SCALE mixamorig:Spine"));
+    CHECK(CountPrefix(rep.warnings, "NONUNIFORM_SCALE ") == 1);
+    CHECK(Has(rep.warnings, "NONUNIFORM_SCALE mixamorig:Spine (+1 more)"));
     CHECK(!Has(rep.warnings, "NONUNIFORM_SCALE mixamorig:Hips"));
+
+    // a single joint has no "(+N more)" tail
+    RigModel one = MakeRig();
+    one.joints.push_back(MakeJoint("mixamorig:Hips", -1, { 0, 1, 0 }));
+    one.joints.push_back(MakeJoint("mixamorig:Spine", 0, { 0, 0.1f, 0 }));
+    one.joints[1].restS = { 1, 1, 1.05f };
+    BoundCharacter bc2;
+    CompatibilityReport rep2 = BindCharacter(one, GenericDescriptor(one), reg, &bc2);
+    CHECK(Has(rep2.warnings, "NONUNIFORM_SCALE mixamorig:Spine"));
+    CHECK(CountPrefix(rep2.warnings, "NONUNIFORM_SCALE ") == 1);
+}
+
+TEST(TestBind_NegativeScaleWarnedOnce)
+{
+    RigModel rig = MakeRig();
+    rig.rootAncestors = Mat4FromTRS({ 0, 0, 0 }, QuatIdentity(), { -1, 1, 1 });
+    rig.joints.push_back(MakeJoint("mixamorig:Hips", -1, { 0, 1, 0 }));
+    rig.joints.push_back(MakeJoint("mixamorig:Spine", 0, { 0, 0.1f, 0 }));
+    rig.joints.push_back(MakeJoint("mixamorig:Spine1", 1, { 0, 0.1f, 0 }));
+    Registry reg;
+    BoundCharacter bc;
+    CompatibilityReport rep = BindCharacter(rig, GenericDescriptor(rig), reg, &bc);
+    CHECK(CountPrefix(rep.warnings, "NEGATIVE_SCALE ") == 1);
+    for (const std::string& w : rep.warnings)
+        if (w.compare(0, 15, "NEGATIVE_SCALE ") == 0) {
+            CHECK(w == "NEGATIVE_SCALE mixamorig:Hips (+2 more)");
+            CHECK(EndsWith(w, "(+2 more)"));
+        }
+    CHECK(CountPrefix(rep.warnings, "NONUNIFORM_SCALE ") == 0);
+
+    // a positive scale gives no such warning
+    RigModel ok = MakeRig();
+    ok.joints.push_back(MakeJoint("mixamorig:Hips", -1, { 0, 1, 0 }));
+    BoundCharacter bc2;
+    CompatibilityReport rep2 = BindCharacter(ok, GenericDescriptor(ok), reg, &bc2);
+    CHECK(CountPrefix(rep2.warnings, "NEGATIVE_SCALE ") == 0);
 }
 
 TEST(TestBind_DuplicateBoneIgnored)
