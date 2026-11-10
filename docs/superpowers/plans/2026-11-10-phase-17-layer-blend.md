@@ -39,13 +39,14 @@ The composer applies outgoing layers before the others, so two primaries on one 
 4. **Tail:** for `cip` in `[end, end + b)`, the layer stays active.
    - Its count and clip time continue.
    - It is `outgoing = true`.
-   - Its ramp is 1 when the union of the masks of the primaries that are active and not outgoing in this frame ⊇ its own mask. Otherwise `ramp = 1 - smoothstep((cip - end) / b)`.
+   - **Per region** (fix round 1, controller ruling): `holdMask = (union of the masks of the primaries that are active and not outgoing in this frame) & its own mask`. The composer applies the tail at its full weight on the regions of `holdMask`, and at `weight * (1 - smoothstep((cip - end) / b))` on its other regions.
+   - A blending primary (outgoing, or ramping in) also acts on the joints of its regions that its motion does not animate: they are mixed toward neutral by its ramp, so a held tail never snaps at `end + b`.
    - Accents always ramp down.
 5. **Wrap:** a tail past `length` wraps into `[0, b)` of the next play. It plays only when the run continues, not after `AtEnd`.
 6. **No double-counting:** a layer is never both in its tail and active again in the same frame. If its next activation starts before its tail ends, the tail stops.
 7. **Effective weight:** `ActiveLayer.weight = s.weight * ramp`.
 8. **Order:** the composer's `Before()` puts outgoing primaries first (after the rule that orders primaries before accents and before any other key).
-9. **Layer cap:** at most `kMaxComposeLayers` (4) layers are active. If tails would exceed 4, the tail with the smallest remaining weight is dropped.
+9. **Layer cap:** at most `kMaxComposeLayers` (4) layers are active. A run keeps at most 4 layers, and each gives at most one active layer per frame (rule 6), so tails can never exceed the cap.
 
 ---
 

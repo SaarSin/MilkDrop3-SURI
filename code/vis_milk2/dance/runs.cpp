@@ -203,15 +203,17 @@ int RunPlayer::Update(double beatPosition, double nowSec, float dtSec, float bpm
         Slot& s = slots_[i];
         if (state[i] == 0) { s.lastAct = -1; continue; }
         float ramp = 1.f;
+        unsigned hold = 0;
         if (state[i] == 1 && !s.whole && b > 0 && local[i] < b) {
             // rule 3; a layer at count 0 in the first play is blended by the run crossfade (8.5), and one that also
             // played at the end of the previous play (end = length) has nothing to blend from
             const bool atZero = s.start <= 0.f;
             if (!atZero || (tailIntoPlay && (double)s.end < len)) ramp = Smoothstep01((float)(local[i] / b));
         } else if (state[i] == 2) {
-            // rule 4: held while the incoming primaries cover its regions, else (and for an accent) ramped down
-            const bool hold = !s.accent && (covered & s.regionMask) == s.regionMask;
-            if (!hold) ramp = 1.f - Smoothstep01((float)(tailPos[i] / b));
+            // rule 4, per region: the regions the incoming primaries cover are held at the full weight, the others
+            // (and every region of an accent) ramp down
+            if (!s.accent) hold = covered & s.regionMask;
+            if (s.accent || hold != s.regionMask) ramp = 1.f - Smoothstep01((float)(tailPos[i] / b));
         }
         bool restart = false;
         if (s.whole) restart = s.needStart;                        // once per run
@@ -236,6 +238,9 @@ int RunPlayer::Update(double beatPosition, double nowSec, float dtSec, float bpm
             a.span = s.end - s.start;
             a.stretch = s.stretch;
             a.outgoing = state[i] == 2;
+            a.ramp = ramp;
+            a.baseWeight = s.weight;
+            a.holdMask = hold;
         }
         k++;   // rule 9: one layer per slot at most (rule 6), so k <= nSlots_ <= kMaxComposeLayers
     }

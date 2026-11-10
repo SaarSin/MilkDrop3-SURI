@@ -942,3 +942,53 @@ TEST(TestCompose_OutgoingFirstGivesCrossfade)
     printf("  worst deviation from slerp(outgoing, incoming, t): %.6f deg\n", worst);
     CHECK(worst < 1e-4f * 57.2958f);   // 1e-4 rad
 }
+
+// 7.5 (review I1): a held outgoing primary A (Spine and Chest) under an incoming primary B that has no Chest track:
+// the Chest is mixed toward neutral by B's ramp, and as the ramp reaches 1 the pose reaches B alone (no snap when
+// A's tail ends), also at an intensity below 1 and an authored weight below 1.
+TEST(TestCompose_TailNoSnapOnUnanimatedJoint)
+{
+    Fx f;
+    CHECK(f.Load());
+    if (!f.ok) return;
+    Motion a = ConstRot("a", Joint::Spine, 20, 0, -10);
+    a.tracks.push_back(MakeTrack(Joint::Chest, "rotationDeg", "linear", { K(0, 15, 5, 0), K(1, 15, 5, 0) }));
+    a.requiredJoints.push_back(Joint::Chest);
+    Motion b = ConstRot("b", Joint::Spine, -15, 10, 5);
+    f.reg.motions.push_back(a);
+    f.reg.motions.push_back(b);
+    f.Bind();
+    PoseComposer pc;
+    pc.Bind(f.rig, f.bc, NoSmoothing());
+    const int chest = f.J(Joint::Chest), spine = f.J(Joint::Spine);
+    const unsigned core = RegionBit(Region::Core);
+    float worstEnd = 0, chestMid = -1, chestA = -1;
+    for (float activity : { 1.f, 0.f }) {
+        for (float wb : { 1.f, 0.7f }) {
+            Pose alone = SizedPose(f.n), both = SizedPose(f.n), outOnly = SizedPose(f.n);
+            ActiveLayer lb = L(1, false, wb, core);
+            pc.ComposeLayers(f.reg, &lb, 1, activity, 1.f, &alone);   // B alone, not blending
+            ActiveLayer out = L(0, false, 1.f, core);
+            out.outgoing = true; out.holdMask = core; out.baseWeight = 1.f;
+            pc.ComposeLayers(f.reg, &out, 1, activity, 1.f, &outOnly);
+            for (float r : { 0.5f, 0.9999f }) {   // the last tail frame has a ramp just below 1
+                ActiveLayer in = L(1, false, wb * r, core);
+                in.ramp = r; in.baseWeight = wb;
+                const ActiveLayer two[2] = { in, out };
+                pc.ComposeLayers(f.reg, two, 2, activity, 1.f, &both);
+                if (r > 0.9f) {
+                    for (int k = 0; k < f.n; k++)
+                        worstEnd = std::fmax(worstEnd, AngleBetweenDeg(both.local[k].r, alone.local[k].r));
+                } else if (activity == 1.f && wb == 1.f) {
+                    chestMid = AngleBetweenDeg(both.local[chest].r, f.bc.neutral.local[chest].r);
+                    chestA = AngleBetweenDeg(outOnly.local[chest].r, f.bc.neutral.local[chest].r);
+                }
+            }
+        }
+    }
+    printf("  ramp 0.9999 vs incoming alone: worst %.6f deg; Chest at ramp 0.5: %.3f deg of %.3f (outgoing)\n",
+           worstEnd, chestMid, chestA);
+    CHECK(spine >= 0 && chest >= 0);
+    CHECK(worstEnd < 0.01f);
+    CHECK(chestA > 5.f && std::fabs(chestMid - 0.5f * chestA) < 0.05f * chestA);
+}

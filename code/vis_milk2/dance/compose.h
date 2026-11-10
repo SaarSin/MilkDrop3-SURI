@@ -29,6 +29,13 @@ struct ActiveLayer {
     float span;              // layer end - start in counts (tracks; EvaluateTracks)
     bool stretch;            // the layer's stretch flag (tracks; EvaluateTracks)
     bool outgoing = false;   // in its blend tail past its end (7.5): composed before the other layers of its role
+    // 7.5, for a primary that is blending (outgoing, or ramp < 1): the composer forms its pose at baseWeight *
+    // intensity from neutral (joints of its regions it does not animate: neutral) and mixes the joint toward it by
+    // ramp, or by 1 on the regions of holdMask. A ramp of 1 thus reproduces the layer's own pose exactly, whatever
+    // an outgoing layer left on the joint, so nothing snaps when a tail ends. Other layers use weight as before.
+    float ramp = 1.f;        // the blend ramp (weight = baseWeight * ramp)
+    float baseWeight = 0.f;  // the authored weight; 0 = use weight
+    unsigned holdMask = 0;   // rule 4: the regions of an outgoing primary held at the full ramp (1)
 };
 
 inline unsigned RegionBit(Region r) { return 1u << (int)r; }
@@ -84,8 +91,9 @@ public:
 
 private:
     // one usable layer of this frame: its motion, model clip (-1 = tracks), effective region mask, sanitised
-    // weight and intensity
-    struct Slot { const Motion* m; const ActiveLayer* l; int clip; unsigned mask; float w; float i; };
+    // weight and intensity, and (7.5) the held regions with their weight and the blending flag
+    struct Slot { const Motion* m; const ActiveLayer* l; int clip; unsigned mask; float w; float i; bool blend;
+                  float wa; float ramp; unsigned hold; };
 
     Mat4 HipsParentGlobal(const Pose& p) const;   // the parent global of the Hips under p (finite joints; N otherwise)
 

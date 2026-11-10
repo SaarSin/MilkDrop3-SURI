@@ -542,14 +542,15 @@ A layer that starts or ends inside a phrase (for example a primary that switches
    - A layer whose `start` is 0 ramps in only on a later play of the run (play > 0) that the run continued into, when a layer of the previous play has a tail into it. A layer that also played at the end of the previous play (`end = lengthCounts`) is not ramped.
    - In the first play of a run, a layer at count 0 is not ramped: the run crossfade (8.5) already blends it.
 4. **Tail:** while `end ≤ c < end + b`, the layer stays active and is **outgoing**. Its count and clip time continue.
-   - Its ramp is 1 when the union of the regions of the primaries that are active in this frame and not outgoing contains its own regions: the composer then lands on the incoming move.
-   - Otherwise its ramp is `1 − smoothstep((c − end) / b)`: it fades to neutral.
-   - An accent's tail always ramps down.
+   - **Per region:** its held regions (`holdMask`) are those of its own regions that the primaries active in this frame and not outgoing cover. On them it keeps its full weight, and the composer lands on the incoming move.
+   - On its other regions its ramp is `1 − smoothstep((c − end) / b)`: it fades to neutral.
+   - An accent's tail always ramps down, on every region.
+   - **Joints a blending primary does not animate:** a primary that is outgoing or ramping in first forms its own pose at `weight · intensity` from neutral, with neutral on the joints of its regions that its motion does not animate. It then mixes that pose into the joint by its ramp (by 1 on a held region). At a ramp of 1 the joint is exactly the layer's own pose, so nothing that an outgoing layer left there snaps when its tail ends.
 5. **Wrap:** a tail past `lengthCounts` continues in `[0, b)` of the next play, only when the run continues into that play (its planned plays, the minimum hold of 8.4, or a run that carries on with the same phrase), never after the run end.
 6. **No double counting:** a layer is never in its tail and active again in the same frame. When its next activation starts before its tail ends, the tail stops.
 7. **Effective weight:** the layer's weight is `weight · ramp`.
 8. **Order:** the composer applies primaries before accents, and within each role the outgoing layers first, before the other keys of the canonical order (7.3). An outgoing primary at weight 1 and an incoming primary at weight `t` on one region then give `slerp(outgoing, incoming, t)` (at intensity 1).
-9. **Layer cap:** at most 4 layers are active. A run keeps at most 4 layers, and by rule 6 each gives at most one active layer per frame, so the cap holds. If tails ever exceeded it, the tail with the smallest remaining weight would be dropped.
+9. **Layer cap:** at most 4 layers are active. A run keeps at most 4 layers, and by rule 6 each gives at most one active layer per frame, so tails can never exceed the cap.
 
 ### 7.6 Global post-processing (in this order)
 

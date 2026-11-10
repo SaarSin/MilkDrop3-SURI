@@ -109,7 +109,8 @@ TEST(TestRuns_T5_MinHold)
 }
 
 // 8.3: house.basic-eight's accent (core.head-nod, counts 4..8) is active only for counts [4, 8) of each play, and its
-// count is countInPhrase - 4; the whole-phrase primary is always active and counts from the run start. Without the blend (7.5, tested below).
+// count is countInPhrase - 4; the whole-phrase primary is always active and counts from the run start. Without the
+// blend (7.5, tested below).
 TEST(TestRuns_LayerSpans)
 {
     Lib lib;
@@ -925,7 +926,10 @@ TEST(TestRuns_PartialClipBlendRestarts)
         const bool on = n == 1;
         if (on != (cip >= 2 && cip < 6.5)) ok = false;
         if (on && !layers[0].clip) { ok = false; break; }
-        if (on && !was) { starts++; if (layers[0].clip->Time() != 0.0 || layers[0].weight > 0.05f) ok = false; }   // one frame in: < 0.07 counts
+        if (on && !was) {   // one frame in: less than 0.07 counts into the ramp
+            starts++;
+            if (layers[0].clip->Time() != 0.0 || layers[0].weight > 0.05f) ok = false;
+        }
         if (on && was && !(WrapDiff(prevTime, layers[0].clip->Time(), dur) > 0)) ok = false;
         if (on && cip >= 6) {
             tailFrames++;
@@ -938,4 +942,96 @@ TEST(TestRuns_PartialClipBlendRestarts)
     CHECK(ok);
     CHECK(starts == 3);
     CHECK(tailFrames > 0);
+}
+
+// Rule 4 per region (review I2): an outgoing primary on core and arms with an incoming primary on core only holds
+// its core at the full weight and fades its arms; composed, its core joints equal the full outgoing pose and its arm
+// joints sit halfway at ramp 0.5.
+TEST(TestRuns_TailPartialCoverage)
+{
+    Lib lib;
+    CHECK(lib.Load());
+    if (!lib.ok) return;
+    lib.reg.tuning.minRunSec = 0;
+    lib.reg.tuning.layerBlendCounts = 0.5;
+    const std::vector<Region> coreArms = { Region::Core, Region::LeftArm, Region::RightArm };
+    const int pi = AddPhrase(&lib, "test.tail-partial", 8,
+        { Lay("hiphop.rock", "primary", 0, 4, 1, coreArms),
+          Lay("hiphop.bounce", "primary", 4, 8, 1, { Region::Core }) });
+    const int rock = lib.M("hiphop.rock");
+    RunPlayer rp;
+    rp.Bind(lib.rig, lib.reg, lib.bc);
+    rp.Start(Plan(pi, 1, 1), 0, 0);
+    ActiveLayer layers[kMaxComposeLayers];
+    const int n = StepTo(&rp, 0, 4.25, layers);
+    const ActiveLayer* a = FindLayer(layers, n, rock);
+    CHECK(a != nullptr);
+    if (!a) return;
+    const unsigned core = RegionBit(Region::Core);
+    printf("  outgoing: holdMask %#x ramp %.4f weight %.4f baseWeight %.4f\n", a->holdMask, a->ramp, a->weight,
+           a->baseWeight);
+    CHECK(a->outgoing && a->holdMask == core && a->baseWeight == 1.f);
+    CHECK(std::fabs(a->ramp - 0.5f) < 1e-6f && std::fabs(a->weight - 0.5f) < 1e-6f);
+
+    // composed alone: the held core equals the full outgoing pose, the arms are at half of it
+    PoseComposer comp;
+    comp.Bind(lib.rig, lib.bc, lib.reg.tuning);
+    Pose tail = lib.bc.neutral, full = lib.bc.neutral;
+    comp.ComposeLayers(lib.reg, a, 1, 1.f, 1.f, &tail);
+    ActiveLayer plain = *a;
+    plain.outgoing = false; plain.ramp = 1.f; plain.holdMask = 0; plain.weight = 1.f;
+    comp.ComposeLayers(lib.reg, &plain, 1, 1.f, 1.f, &full);
+    const Pose& N = lib.bc.neutral;
+    float coreDiff = 0, armWorst = 0, armMax = 0;
+    for (size_t k = 0; k < N.local.size(); k++) {
+        const Region r = lib.bc.modelRegion[k];
+        const float fullDeg = AngleBetweenDeg(full.local[k].r, N.local[k].r);
+        const float tailDeg = AngleBetweenDeg(tail.local[k].r, N.local[k].r);
+        if (r == Region::Core) coreDiff = std::max(coreDiff, AngleBetweenDeg(tail.local[k].r, full.local[k].r));
+        if ((r == Region::LeftArm || r == Region::RightArm) && fullDeg > 1.f) {
+            armMax = std::max(armMax, fullDeg);
+            armWorst = std::max(armWorst, std::fabs(tailDeg - 0.5f * fullDeg) / fullDeg);
+        }
+    }
+    printf("  core vs full outgoing %.6f deg; arms: largest %.2f deg, worst deviation from half %.4f\n", coreDiff,
+           armMax, armWorst);
+    CHECK(coreDiff < 1e-3f);
+    CHECK(armMax > 1.f && armWorst < 0.05f);
+}
+
+// Review I1 on shipped content: in hiphop.roll-and-step the held core.two-step and core.head-isolation replace
+// hiphop.body-roll at count 8, but two-step has no Chest track. The composed raw pose has no jump when body-roll's
+// tail ends at 8.5: the largest step across 8.5 is no larger than twice the largest step inside the tail.
+TEST(TestRuns_RollAndStepNoSnapAtTailEnd)
+{
+    Lib lib;
+    CHECK(lib.Load());
+    if (!lib.ok) return;
+    lib.reg.tuning.minRunSec = 0;
+    lib.reg.tuning.layerBlendCounts = 0.5;
+    const int pi = lib.P("hiphop.roll-and-step");
+    if (pi < 0) { CHECK(false); return; }
+    RunPlayer rp;
+    rp.Bind(lib.rig, lib.reg, lib.bc);
+    PoseComposer comp;
+    comp.Bind(lib.rig, lib.bc, lib.reg.tuning);
+    rp.Start(Plan(pi, 1, 1), 0, 0);
+    ActiveLayer layers[kMaxComposeLayers];
+    Pose raw = lib.bc.neutral, prev = lib.bc.neutral;
+    float inside = 0, across = 0;
+    const double step = 1.0 / 256;
+    StepTo(&rp, 0, 8.0 - step, layers);
+    for (double c = 8.0 - step; c <= 8.75; c += step) {
+        const int n = rp.Update(c, c * 0.5, (float)(step * 0.5), 120, 0, layers);
+        comp.ComposeLayers(lib.reg, layers, n, 1.f, 1.f, &raw);
+        if (c > 8.0) {
+            const float d = MaxStepDeg(prev, raw);
+            if (c < 8.5 - step / 2) inside = std::max(inside, d);
+            else if (c < 8.5 + 2 * step) across = std::max(across, d);
+        }
+        prev = raw;
+    }
+    printf("  largest raw step: inside the tail %.3f deg, across its end %.3f deg\n", inside, across);
+    CHECK(inside > 0);
+    CHECK(across <= 2 * inside);
 }

@@ -64,12 +64,12 @@ public:
     // (8.4), so call it every frame (AtEnd does not depend on it: it may be asked before or after Update).
     // 7.5, with b = layerBlendCounts > 0: a layer that is not whole-phrase ramps in over [start, start + b) (weight *
     // smoothstep) and keeps playing for b counts past its end (a tail: outgoing = true, its count and clip time
-    // continue). A tail holds its weight while the incoming primaries of this frame cover its regions, else (and
-    // always for an accent) it ramps down. A tail past the phrase end plays in [0, b) of the next play only when the
-    // run continued into that play (it was extended, or planned with more plays), and a layer at count 0 ramps in
-    // only then (and only when it was not playing at the end of the previous play). A layer that becomes active
-    // again ends its tail at once. Each slot gives at most one layer, so the count never exceeds
-    // kMaxComposeLayers.
+    // continue). Per region, a primary's tail holds its full weight on the regions the incoming primaries of this
+    // frame cover (holdMask) and ramps down on the others (ActiveLayer::ramp); an accent's tail always ramps down.
+    // A tail past the phrase end plays in [0, b) of the next play only when the run continued into that play (it was
+    // extended, or planned with more plays), and a layer at count 0 ramps in only then (and only when it was not
+    // playing at the end of the previous play). A layer that becomes active again ends its tail at once. Each slot
+    // gives at most one layer, so the count never exceeds kMaxComposeLayers.
     int Update(double beatPosition, double nowSec, float dtSec, float bpmS, float leadCounts, ActiveLayer* layers);
 
     // True once the run's end boundary (plays phrases, plus the phrases added by the minimum hold) is reached and
