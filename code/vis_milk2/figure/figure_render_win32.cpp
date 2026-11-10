@@ -241,7 +241,7 @@ bool FigureRenderer::Upload(LPDIRECT3DDEVICE9 dev, const std::vector<float>& pos
     return true;
 }
 
-void FigureRenderer::Draw(LPDIRECT3DDEVICE9 dev, const RECT& view, float yaw, const float colour[3], float glow)
+void FigureRenderer::Draw(LPDIRECT3DDEVICE9 dev, const RECT& view, const float colour[3], float glow)
 {
     if (!dev || !Ready() || !m_hasMesh || !colour || view.right <= view.left || view.bottom <= view.top)
         return;
@@ -277,15 +277,14 @@ void FigureRenderer::Draw(LPDIRECT3DDEVICE9 dev, const RECT& view, float yaw, co
     if (!(aspect > 0.05f && aspect < 20.0f))
         aspect = 1.0f;
 
-    // world: v = p * scale + offset (the placement, fixed at load), then the yaw about the vertical axis through
-    // the origin (0 = facing the camera). The camera shows y in [-1, 1] at z = 0, so the placement's 65 % height and
-    // 12 % feet line hold on screen.
+    // world: v = p * scale + offset (the placement, fixed at load); no extra turn: the figure faces the camera
+    // unless the dance itself turns the body (facing removed by the user 2026-11-10). The camera shows y in [-1, 1]
+    // at z = 0, so the placement's 65 % height and 12 % feet line hold on screen.
     const float dist = 1.0f / tanf(0.5f * kFovY);
-    D3DXMATRIX mS, mT, mR, world, mView, proj, wv, wvp;
+    D3DXMATRIX mS, mT, world, mView, proj, wv, wvp;
     D3DXMatrixScaling(&mS, m_place.scale, m_place.scale, m_place.scale);
     D3DXMatrixTranslation(&mT, m_place.offset[0], m_place.offset[1], m_place.offset[2]);
-    D3DXMatrixRotationY(&mR, Finite(yaw) ? yaw : 0.0f);
-    world = mS * mT * mR;
+    world = mS * mT;
     D3DXVECTOR3 eye(0.0f, 0.0f, dist), at(0.0f, 0.0f, 0.0f), up(0.0f, 1.0f, 0.0f);
     D3DXMatrixLookAtRH(&mView, &eye, &at, &up);   // glTF is right-handed, y up, facing +z
     D3DXMatrixPerspectiveFovRH(&proj, kFovY, aspect, dist - kDepthHalf, dist + kDepthHalf);

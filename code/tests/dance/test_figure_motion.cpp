@@ -1,6 +1,7 @@
 // test_figure_motion.cpp
 //
-// Phase 17 M5: tests for figure/figure_motion.* (facing, neon colour, colour smoothing, placement).
+// Phase 17 M5: tests for figure/figure_motion.* (neon colour, colour smoothing, placement). The facing tests went
+// with the automatic turn (removed by the user 2026-11-10).
 
 #include "../mini_test.h"
 #include "figure/figure_motion.h"
@@ -10,67 +11,7 @@
 using namespace dance;
 
 namespace {
-const double kPi = 3.14159265358979323846;
 bool Near(float a, float b, float eps = 1e-4f) { return fabsf(a - b) <= eps; }
-// a - b wrapped to [-pi, pi)
-double WrapDiff(double a, double b) {
-    double d = fmod(a - b + kPi, 2.0 * kPi);
-    if (d < 0.0) d += 2.0 * kPi;
-    return d - kPi;
-}
-}
-
-TEST(TestFigureMotion_YawFront)
-{
-    const float lim = (float)(FigureFacing::kSwayDeg * kPi / 180.0) + 1e-5f;
-    bool ok = true;
-    for (int i = 0; i < 4000; i++) {   // t in [0, 40) at 0.01 s
-        const float y = FigureYaw(i * 0.01);
-        if (!(fabsf(y) <= lim)) ok = false;
-    }
-    CHECK(ok);
-    CHECK(Near(FigureYaw(0.0), 0.0f));
-    CHECK(FigureYaw(-5.0) == FigureYaw(0.0));                                    // negative t counts as 0
-    CHECK(FigureYaw(std::numeric_limits<double>::quiet_NaN()) == FigureYaw(0.0));
-    CHECK(Near(FigureYaw(2.5), (float)(FigureFacing::kSwayDeg * kPi / 180.0)));  // a quarter sway period
-}
-
-TEST(TestFigureMotion_YawFullTurn)
-{
-    // Unwrapped yaw from 40 s to 45 s: the sway is sin(2 pi t / 10), equal at both ends (0), so exactly one turn.
-    double total = 0.0;
-    double prev = FigureYaw(40.0);
-    bool continuous = true, inRange = true;
-    for (int i = 1; i <= 5000; i++) {
-        const double y = FigureYaw(40.0 + i * 0.001);
-        const double d = WrapDiff(y, prev);
-        if (fabs(d) > 0.01) continuous = false;
-        total += d;
-        prev = y;
-    }
-    CHECK(fabs(total - 2.0 * kPi) < 1e-3);
-    CHECK(continuous);
-    // continuous modulo 2 pi everywhere (several cycles), and always within [-pi, pi)
-    prev = FigureYaw(0.0);
-    for (int i = 1; i <= 160000; i++) {   // 0 .. 160 s at 1 ms
-        const double y = FigureYaw(i * 0.001);
-        if (fabs(WrapDiff(y, prev)) > 0.01) continuous = false;
-        if (!(y >= -kPi && y < kPi)) inRange = false;
-        prev = y;
-    }
-    CHECK(continuous);
-    CHECK(inRange);
-    // after the turn the figure faces front again
-    CHECK(fabsf(FigureYaw(46.0)) <= (float)(FigureFacing::kSwayDeg * kPi / 180.0) + 1e-5f);
-}
-
-TEST(TestFigureMotion_AwayLessThan10Percent)
-{
-    int away = 0, n = 0;
-    for (int i = 0; i <= 7500; i++, n++)   // 0 .. 750 s at 0.1 s
-        if (fabsf(FigureYaw(i * 0.1)) > (float)(kPi / 2.0)) away++;
-    CHECK(away > 0);                       // the turns do happen
-    CHECK(away * 10 < n);
 }
 
 TEST(TestFigureMotion_NeonDarkIsCyan)
