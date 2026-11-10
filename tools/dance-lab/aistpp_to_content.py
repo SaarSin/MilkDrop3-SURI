@@ -572,11 +572,93 @@ SEG = 8          # counts per segment
 STEP = 0.25      # counts between keys
 
 
-def prepare(path, rig):
+GLITCH_DEG = 45.0       # a joint rotating more than this between two 60 fps frames is a fitting glitch (a spin is ~13)
+TREND_SEC = 0.2
+
+
+def yaw_of_R(R):
+    f = np.einsum("...ij,j->...i", R, FWD)
+    return np.arctan2(f[..., 0], f[..., 2])
+
+
+def repair_glitches(R, fps=FPS, log=None, seq=""):
+    """R: (N,24,3,3) SMPL local rotations (the pelvis local = its global). A glitch is a frame step where any joint's
+    GLOBAL rotation turns more than GLITCH_DEG (a real spin is ~13 deg per 60 fps frame). Each glitch span (steps at
+    most 2 frames apart), padded by a few good frames on each side, is replaced by an interpolation of ALL joints'
+    local rotations between the good frame before and the good frame after it, so the globals stay smooth: the short
+    slerp for every joint except the pelvis, whose yaw is interpolated linearly with the turn (short way or +-360k)
+    closest to the yaw trend of the good frames within +-TREND_SEC around the span, and the rest of its rotation (yaw
+    removed) by the short slerp. The padding grows on every pass until no glitch is left."""
+    R = R.copy()
+    N = R.shape[0]
+    w = int(round(TREND_SEC * fps))
+    final = {}
+    for npass in range(10):
+        G = globals_from_locals(R)
+        st = angle_deg(np.einsum("nkji,nkjl->nkil", G[:-1], G[1:]))           # (N-1, 24): step f -> f+1
+        bad = np.where(st.max(1) > GLITCH_DEG)[0]
+        if len(bad) == 0:
+            break
+        pad = 1 + 2 * npass
+        spans, s0, s1 = [], bad[0], bad[0]
+        for i in bad[1:]:
+            if i <= s1 + 2:
+                s1 = i
+            else:
+                spans.append((s0, s1)); s0 = s1 = i
+        spans.append((s0, s1))
+        for s0, s1 in spans:
+            g0, g1 = max(0, int(s0) - pad), min(N - 1, int(s1 + 1) + pad)
+            n = g1 - g0
+            if n < 2:
+                continue
+            t = np.arange(1, n) / n
+            yu = np.degrees(np.unwrap(yaw_of_R(R[:, 0])))
+            a0, a1 = max(0, g0 - w), min(N - 1, g1 + w)
+            vb = (yu[g0] - yu[a0]) / max(1, g0 - a0)
+            va = (yu[a1] - yu[g1]) / max(1, a1 - g1)
+            expect = 0.5 * (vb + va) * n
+            short = (np.degrees(yaw_of_R(R[g1, 0]) - yaw_of_R(R[g0, 0])) + 180) % 360 - 180
+            dyaw = min([short + 360 * k for k in (-2, -1, 0, 1, 2)], key=lambda c: abs(c - expect))
+            y0 = np.degrees(yaw_of_R(R[g0, 0]))
+            Q0 = rot_y(-np.radians(y0)) @ R[g0, 0]
+            Q1 = rot_y(-np.radians(y0 + dyaw)) @ R[g1, 0]
+            rest = rot_power(np.broadcast_to(Q1 @ Q0.T, (n - 1, 3, 3)), t) @ Q0
+            R[g0 + 1:g1, 0] = rot_y_batch(np.radians(y0 + dyaw * t)) @ rest
+            for j in range(1, 24):
+                D = R[g1, j] @ R[g0, j].T
+                R[g0 + 1:g1, j] = rot_power(np.broadcast_to(D, (n - 1, 3, 3)), t) @ R[g0, j]
+            jw = int(st[s0:s1 + 1].max(0).argmax())
+            key = int(s0) // 30
+            first = final.get(key, (None, float(st[s0:s1 + 1, jw].max()), SMPL_NAMES[jw]))
+            final[key] = ("%s  t=%.3f..%.3f s (frames %d..%d, pass %d)  worst %-10s %3.0f deg/frame  -> pelvis yaw %+.0f deg "
+                          "(short way %+.0f, trend %+.0f)" % (seq, g0 / fps, g1 / fps, g0, g1, npass + 1, first[2], first[1],
+                                                              dyaw, short, expect), first[1], first[2])
+    if log is not None:
+        log.extend(v[0] for _, v in sorted(final.items()))
+        G = globals_from_locals(R)
+        st = angle_deg(np.einsum("nkji,nkjl->nkil", G[:-1], G[1:]))
+        log.append("%s  after repair: max global step of any joint %.1f deg/frame" % (seq, float(st.max())))
+    return R
+
+
+SMPL_NAMES = ["pelvis", "l_hip", "r_hip", "spine1", "l_knee", "r_knee", "spine2", "l_ankle", "r_ankle", "spine3",
+              "l_foot", "r_foot", "neck", "l_collar", "r_collar", "head", "l_shoulder", "r_shoulder", "l_elbow",
+              "r_elbow", "l_wrist", "r_wrist", "l_hand", "r_hand"]
+
+
+def globals_from_locals(R):
+    G = np.empty_like(R)
+    for j, p in enumerate(SMPL_PARENT):
+        G[:, j] = R[:, j] if p < 0 else G[:, p] @ R[:, j]
+    return G
+
+
+def prepare(path, rig, log=None):
     """The whole dance at 60 fps: SMPL globals G (yawed to face +Z at frame 0) and the hips world positions, as in
     aistpp_to_preview.build_clip."""
     poses, trans, scale, _ = load_motion(path)
-    G = smpl_globals(poses)
+    G = globals_from_locals(repair_glitches(axis_angle_to_mat(poses), log=log, seq=os.path.basename(path)[:-4]))
     fwd = G[0, 0] @ FWD
     Ry = rot_y(-np.arctan2(fwd[0], fwd[2]))
     G = Ry @ G
@@ -606,7 +688,7 @@ def world_targets(rig, chain, G):
     return out
 
 
-def pick_segments(G, Wall, beats_f, per_f, n=3, max_close=35.0, max_resid=30.0, max_frame_step=45.0):
+def pick_segments(G, Wall, beats_f, per_f, n=3, max_close=35.0, max_resid=30.0, max_frame_step=45.0, min_spins=2):
     """Three non-overlapping 8-count windows starting on a beat: the most energetic (mean joint angular speed) among
     the loopable ones: the end pose close to the start pose (mean joint difference <= max_close deg) and the unwrapped
     net pelvis yaw close to a multiple of 360 (residual <= max_resid deg), so full spins are allowed. The limits are
@@ -614,7 +696,7 @@ def pick_segments(G, Wall, beats_f, per_f, n=3, max_close=35.0, max_resid=30.0, 
     than max_frame_step deg in one 60 fps frame, e.g. a 170 deg pelvis flip) are never used: the direction of such a
     flip is ambiguous, and the keys turn it into a long spin the wrong way."""
     sp = angle_deg(np.einsum("nkji,nkjl->nkil", G[:-1, :22], G[1:, :22])).mean(1)
-    fstep = angle_deg(np.einsum("nkji,nkjl->nkil", Wall[:-1], Wall[1:])).max(1)
+    fstep = angle_deg(np.einsum("nkji,nkjl->nkil", G[:-1], G[1:])).max(1)   # SMPL globals, as the repair
     yaw_all = np.degrees(np.unwrap(np.arctan2(*np.einsum("nij,j->ni", G[:, 0], FWD)[:, [0, 2]].T)))
     cand = []
     for b, f0 in enumerate(beats_f):
@@ -628,15 +710,21 @@ def pick_segments(G, Wall, beats_f, per_f, n=3, max_close=35.0, max_resid=30.0, 
         close = float(angle_deg(Wall[f0] @ np.swapaxes(Wall[f1], -1, -2)).mean())
         cand.append((float(sp[f0:f1].mean()), b, close, resid, float(net)))
     cand.sort(reverse=True)
-    for relax in (1.0, 1.5, 2.0, 3.0, 100.0):
-        chosen = []
-        for e, b, close, resid, net in cand:
-            if close > max_close * relax or resid > max_resid * relax:
+    pick = lambda c: dict(beat=c[1], energy=c[0], close=c[2], resid=c[3], net=c[4], relax=relax)
+    for want_spins in (min_spins, 0):
+        for relax in (1.0, 1.5, 2.0, 3.0):
+            ok = [c for c in cand if c[2] <= max_close * relax and c[3] <= max_resid * relax]
+            chosen = []
+            for c in [c for c in ok if round(c[4] / 360) != 0]:      # at least one full turn
+                if len(chosen) < want_spins and all(abs(c[1] - d[1]) >= SEG + 2 for d in chosen):
+                    chosen.append(c)
+            if len(chosen) < want_spins:
                 continue
-            if all(abs(b - c[1]) >= SEG + 2 for c in chosen):
-                chosen.append((e, b, close, resid, net))
+            for c in ok:
+                if len(chosen) < n and all(abs(c[1] - d[1]) >= SEG + 2 for d in chosen):
+                    chosen.append(c)
             if len(chosen) == n:
-                return [dict(beat=c[1], energy=c[0], close=c[2], resid=c[3], net=c[4], relax=relax) for c in chosen]
+                return [pick(c) for c in chosen]
     raise SystemExit("not enough segments")
 
 
@@ -846,6 +934,9 @@ def measure(chain, dance, tuning, b_blend=0.5):
             ht = half_turn(yu, cpf)
             cc, keep = c[1:], c[1:] >= SEG
             r = dict(kind="motion", id=mid, bpm=bpm, keystep=kmax)
+            one = (c >= SEG) & (c < 2 * SEG)
+            yc = yu[one] - yu[one][0]
+            r["turn"] = (float(yc.max() - yc.min()), float(yu[np.argmax(c >= 2 * SEG)] - yu[np.argmax(c >= SEG)]))
             for name, lo, hi in (("last2", SEG - 2, SEG), ("wrap", -0.25, 0.25), ("other", 0.25, SEG - 2)):
                 r[name] = (window_max(cc[keep], dy[keep], lo, hi, SEG), window_max(cc[keep], dj[keep], lo, hi, SEG),
                            window_max(cc[keep], ht[keep], lo, hi, SEG))
@@ -892,6 +983,9 @@ def print_measure(rows, tuning):
     print("Jump measurement at 60 fps, engine semantics, tuning speed %g deg/s smoothing %g s; per-frame max step "
           "(deg) as hipsYaw/anyJoint, and | the Hips facing change within 0.5 count (deg)" % tuning)
     print("  %-22s %6s %8s %19s %19s %19s %19s" % ("id", "bpm", "keystep", "last2", "wrap/wrap16", "switch8", "other"))
+    for r in rows:
+        if "turn" in r:
+            print("  %-22s engine Hips yaw over one cycle: range %.0f deg, net turn %+.0f deg" % (r["id"], *r["turn"]))
     for r in rows:
         f = lambda k: "%4.1f/%4.1f | %5.1f" % r[k] if k in r else "-"
         print("  %-22s %6.1f %8s %19s %19s %19s %19s" % (r["id"], r["bpm"], "%.1f" % r["keystep"] if r["keystep"] == r["keystep"] else "-",
@@ -991,13 +1085,17 @@ def main():
     dance = os.path.join(a.repo, "content", "dance")
     add = {"styles": [], "phrases": [], "motions": []}
     for src in SOURCES:
-        G, hips = prepare(os.path.join(a.motions, src["file"]), rig)
+        rlog = []
+        G, hips = prepare(os.path.join(a.motions, src["file"]), rig, rlog)
         per_f = FPS * 60.0 / src["bpm"]
         phase, depth = beat_phase(hips[:, 1], FPS, src["bpm"])
         beats_f = np.round(np.arange(phase * FPS, len(G) - 1, per_f)).astype(int)
         segs = pick_segments(G, world_targets(rig, chain, G), beats_f, per_f)
         print("\n=== %s  %s  %d BPM  %.1f s  beat phase %.3f s (depth %.3f m)" % (
             src["name"], src["file"], src["bpm"], len(G) / FPS, phase, depth))
+        print("  repaired glitch spans (%d):" % len(rlog))
+        for line in rlog:
+            print("    " + line)
         ids, allE, allEraw, allT, allTraw, fid = [], [], [], [], [], []
         for n, sg in enumerate(segs):
             b, e, relax = sg["beat"], sg["energy"], sg["relax"]
