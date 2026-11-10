@@ -52,6 +52,7 @@
   </PropertyGroup>
   <ItemDefinitionGroup>
     <ClCompile>
+      <AdditionalIncludeDirectories>$(ProjectDir);$(RepoRoot)third_party;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>WIN32;_WINDOWS;USE_VIS_HDR_HWND;STRSAFE_NO_DEPRECATE;NSEEL_REENTRANT_EXECUTION;_CRT_SECURE_NO_WARNINGS;_CRT_NON_CONFORMING_SWPRINTFS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <WarningLevel>Level3</WarningLevel>
       <DisableSpecificWarnings>4996;4244;4267;4305;4838;%(DisableSpecificWarnings)</DisableSpecificWarnings>
@@ -80,7 +81,11 @@ xcopy /Y /Q "$(D3DXRoot)release\bin\x86\D3DCompiler_43.dll" "$(OutDir)"
 xcopy /Y /Q /E /I "$(RepoRoot)code\resources\Milkdrop2" "$(OutDir)plugins\Milkdrop2"
 xcopy /Y /Q "$(RepoRoot)LICENSE.txt" "$(OutDir)"
 if exist "$(RepoRoot)content\presets" xcopy /Y /Q /E /I /D "$(RepoRoot)content\presets" "$(OutDir)plugins\Milkdrop2\presets"
-if exist "$(RepoRoot)content\textures" xcopy /Y /Q /E /I /D "$(RepoRoot)content\textures" "$(OutDir)plugins\Milkdrop2\textures"</Command>
+if exist "$(RepoRoot)content\textures" xcopy /Y /Q /E /I /D "$(RepoRoot)content\textures" "$(OutDir)plugins\Milkdrop2\textures"
+if exist "$(OutDir)plugins\Milkdrop2\dance" rmdir /S /Q "$(OutDir)plugins\Milkdrop2\dance"
+xcopy /Y /Q /E /I "$(RepoRoot)content\dance" "$(OutDir)plugins\Milkdrop2\dance"
+if exist "$(RepoRoot)content\models" xcopy /Y /Q /E /I /D "$(RepoRoot)content\models" "$(OutDir)plugins\Milkdrop2\models"
+xcopy /Y /Q "$(RepoRoot)content\MODELS-LICENSE.md" "$(OutDir)plugins\Milkdrop2\models\"</Command>
     </PostBuildEvent>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)'=='Debug'">
@@ -165,11 +170,80 @@ if exist "$(RepoRoot)content\textures" xcopy /Y /Q /E /I /D "$(RepoRoot)content\
     <ClCompile Include="features\image_load_win32.cpp" />
     <ClCompile Include="features\now_playing_winrt.cpp">
       <LanguageStandard>stdcpp17</LanguageStandard>
+      <ForceConformanceInForLoopScope>true</ForceConformanceInForLoopScope>
       <ConformanceMode>true</ConformanceMode>
       <ForceConformanceInForLoopScope>true</ForceConformanceInForLoopScope>
     </ClCompile>
     <ClCompile Include="features\help_text.cpp" />
     <ClCompile Include="features\preset_filter.cpp" />
+    <ClCompile Include="dance\beat_tracker.cpp">
+      <LanguageStandard>stdcpp17</LanguageStandard>
+      <ForceConformanceInForLoopScope>true</ForceConformanceInForLoopScope>
+    </ClCompile>
+    <ClCompile Include="dance\bind.cpp">
+      <LanguageStandard>stdcpp17</LanguageStandard>
+      <ForceConformanceInForLoopScope>true</ForceConformanceInForLoopScope>
+    </ClCompile>
+    <ClCompile Include="dance\compose.cpp">
+      <LanguageStandard>stdcpp17</LanguageStandard>
+      <ForceConformanceInForLoopScope>true</ForceConformanceInForLoopScope>
+    </ClCompile>
+    <ClCompile Include="dance\content.cpp">
+      <LanguageStandard>stdcpp17</LanguageStandard>
+      <ForceConformanceInForLoopScope>true</ForceConformanceInForLoopScope>
+    </ClCompile>
+    <ClCompile Include="dance\content_entities.cpp">
+      <LanguageStandard>stdcpp17</LanguageStandard>
+      <ForceConformanceInForLoopScope>true</ForceConformanceInForLoopScope>
+    </ClCompile>
+    <ClCompile Include="dance\dance_state.cpp">
+      <LanguageStandard>stdcpp17</LanguageStandard>
+      <ForceConformanceInForLoopScope>true</ForceConformanceInForLoopScope>
+    </ClCompile>
+    <ClCompile Include="dance\engine.cpp">
+      <LanguageStandard>stdcpp17</LanguageStandard>
+      <ForceConformanceInForLoopScope>true</ForceConformanceInForLoopScope>
+    </ClCompile>
+    <ClCompile Include="dance\mat4.cpp">
+      <LanguageStandard>stdcpp17</LanguageStandard>
+      <ForceConformanceInForLoopScope>true</ForceConformanceInForLoopScope>
+    </ClCompile>
+    <ClCompile Include="dance\motion.cpp">
+      <LanguageStandard>stdcpp17</LanguageStandard>
+      <ForceConformanceInForLoopScope>true</ForceConformanceInForLoopScope>
+    </ClCompile>
+    <ClCompile Include="dance\musical_clock.cpp">
+      <LanguageStandard>stdcpp17</LanguageStandard>
+      <ForceConformanceInForLoopScope>true</ForceConformanceInForLoopScope>
+    </ClCompile>
+    <ClCompile Include="dance\planner.cpp">
+      <LanguageStandard>stdcpp17</LanguageStandard>
+      <ForceConformanceInForLoopScope>true</ForceConformanceInForLoopScope>
+    </ClCompile>
+    <ClCompile Include="dance\pose.cpp">
+      <LanguageStandard>stdcpp17</LanguageStandard>
+      <ForceConformanceInForLoopScope>true</ForceConformanceInForLoopScope>
+    </ClCompile>
+    <ClCompile Include="dance\quat.cpp">
+      <LanguageStandard>stdcpp17</LanguageStandard>
+      <ForceConformanceInForLoopScope>true</ForceConformanceInForLoopScope>
+    </ClCompile>
+    <ClCompile Include="dance\rig.cpp">
+      <LanguageStandard>stdcpp17</LanguageStandard>
+      <ForceConformanceInForLoopScope>true</ForceConformanceInForLoopScope>
+    </ClCompile>
+    <ClCompile Include="dance\runs.cpp">
+      <LanguageStandard>stdcpp17</LanguageStandard>
+      <ForceConformanceInForLoopScope>true</ForceConformanceInForLoopScope>
+    </ClCompile>
+    <ClCompile Include="dance\seeded_random.cpp">
+      <LanguageStandard>stdcpp17</LanguageStandard>
+      <ForceConformanceInForLoopScope>true</ForceConformanceInForLoopScope>
+    </ClCompile>
+    <ClCompile Include="figure\figure_model.cpp">
+      <LanguageStandard>stdcpp17</LanguageStandard>
+      <ForceConformanceInForLoopScope>true</ForceConformanceInForLoopScope>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <Image Include="plugin_icon.ico" />
@@ -194,6 +268,25 @@ if exist "$(RepoRoot)content\textures" xcopy /Y /Q /E /I /D "$(RepoRoot)content\
     <ClInclude Include="features\image_load_win32.h" />
     <ClInclude Include="features\now_playing_winrt.h" />
     <ClInclude Include="features\help_text.h" />
+    <ClInclude Include="dance\beat_tracker.h" />
+    <ClInclude Include="dance\bind.h" />
+    <ClInclude Include="dance\compose.h" />
+    <ClInclude Include="dance\content.h" />
+    <ClInclude Include="dance\content_json.h" />
+    <ClInclude Include="dance\dance_state.h" />
+    <ClInclude Include="dance\engine.h" />
+    <ClInclude Include="dance\frame.h" />
+    <ClInclude Include="dance\mat4.h" />
+    <ClInclude Include="dance\motion.h" />
+    <ClInclude Include="dance\music.h" />
+    <ClInclude Include="dance\musical_clock.h" />
+    <ClInclude Include="dance\planner.h" />
+    <ClInclude Include="dance\pose.h" />
+    <ClInclude Include="dance\quat.h" />
+    <ClInclude Include="dance\rig.h" />
+    <ClInclude Include="dance\runs.h" />
+    <ClInclude Include="dance\seeded_random.h" />
+    <ClInclude Include="figure\figure_model.h" />
     <ClInclude Include="..\audio\cleanup.h" />
     <ClInclude Include="..\audio\common.h" />
     <ClInclude Include="..\audio\device-watch.h" />
