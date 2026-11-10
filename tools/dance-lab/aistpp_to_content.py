@@ -647,6 +647,72 @@ SMPL_NAMES = ["pelvis", "l_hip", "r_hip", "spine1", "l_knee", "r_knee", "spine2"
               "r_elbow", "l_wrist", "r_wrist", "l_hand", "r_hand"]
 
 
+# arm twist: SMPL joint -> (bone axis in the joint's local frame at the T-pose rest, twist clamp deg)
+ARM_TWIST = {13: (LEFT, 45.0), 14: (RIGHT, 45.0),           # collars
+             16: (LEFT, 90.0), 17: (RIGHT, 90.0),           # shoulders (upper arm)
+             18: (LEFT, 90.0), 19: (RIGHT, 90.0),           # elbows (forearm)
+             20: (LEFT, 60.0), 21: (RIGHT, 60.0)}           # wrists (hand)
+TWIST_LP_SEC = 0.05     # forward-backward one-pole, time constant (about a 0.1 s low-pass)
+
+
+def _median5(x):
+    p = np.pad(x, 2, mode="edge")
+    return np.median(np.stack([p[i:i + len(x)] for i in range(5)]), 0)
+
+
+def _lowpass_fb(x, fps, tau):
+    a = 1 - np.exp(-1.0 / (fps * tau))
+    y = x.copy()
+    for i in range(1, len(y)):
+        y[i] = y[i - 1] + a * (y[i] - y[i - 1])
+    for i in range(len(y) - 2, -1, -1):
+        y[i] = y[i + 1] + a * (y[i] - y[i + 1])
+    return y
+
+
+def filter_arm_twist(R, fps=FPS, log=None, seq=""):
+    """Swing-twist split of each arm joint's local rotation about its bone axis: q = swing * twist. The twist angle is
+    unwrapped, spikes removed (5-frame median), clamped to the joint's range and low-passed; the swing (the bone's
+    direction) is kept as is."""
+    R = R.copy()
+    for j, (axis, lim) in ARM_TWIST.items():
+        q = mat_to_quat(R[:, j])
+        q[q[:, 3] < 0] *= -1
+        tw = 2 * np.arctan2(q[:, :3] @ axis, q[:, 3])                       # twist angle (rad), (-2pi, 2pi)
+        tw = np.degrees(np.unwrap(np.arctan2(np.sin(tw), np.cos(tw))))
+        T0 = axis_angle_to_mat(np.radians(tw)[:, None] * axis)
+        S = R[:, j] @ np.swapaxes(T0, -1, -2)                               # swing
+        tm = _median5(tw)
+        tc = np.clip(tm, -lim, lim)
+        tl = _lowpass_fb(tc, fps, TWIST_LP_SEC)
+        R[:, j] = S @ axis_angle_to_mat(np.radians(tl)[:, None] * axis)
+        if log is not None:
+            st0, st1 = np.abs(np.diff(tw)), np.abs(np.diff(tl))
+            log.append("%s  %-10s twist raw %.0f..%.0f deg, clamped %d frames (+-%.0f), max twist step %.1f -> %.1f "
+                       "deg/frame, max change %.1f deg" % (seq, SMPL_NAMES[j], tw.min(), tw.max(), int((np.abs(tm) > lim).sum()),
+                                                           lim, st0.max(), st1.max(), np.abs(tl - tw).max()))
+    return R
+
+
+def filter_spikes(R, log=None, seq="", min_dev=5.0, ratio=4.0):
+    """One-frame spikes only: a frame whose rotation is far from the midpoint of its two neighbours (more than min_dev
+    and more than ratio x the joint's median deviation) is replaced by that midpoint. Not a general blur."""
+    R = R.copy()
+    total = 0
+    for j in range(R.shape[1]):
+        Rj = R[:, j]
+        mid = rot_power(Rj[2:] @ np.swapaxes(Rj[:-2], -1, -2), np.full(len(Rj) - 2, 0.5)) @ Rj[:-2]
+        dev = angle_deg(np.einsum("nji,njl->nil", mid, Rj[1:-1]))
+        thr = max(min_dev, ratio * float(np.median(dev)))
+        idx = np.where(dev > thr)[0]
+        R[idx + 1, j] = mid[idx]
+        total += len(idx)
+        if log is not None and len(idx):
+            log.append("%s  %-10s %d one-frame spikes replaced (threshold %.1f deg, max %.1f deg)" % (
+                seq, SMPL_NAMES[j], len(idx), thr, float(dev[idx].max())))
+    return R
+
+
 def globals_from_locals(R):
     G = np.empty_like(R)
     for j, p in enumerate(SMPL_PARENT):
@@ -654,11 +720,15 @@ def globals_from_locals(R):
     return G
 
 
-def prepare(path, rig, log=None):
+def prepare(path, rig, log=None, filt=True):
     """The whole dance at 60 fps: SMPL globals G (yawed to face +Z at frame 0) and the hips world positions, as in
     aistpp_to_preview.build_clip."""
     poses, trans, scale, _ = load_motion(path)
-    G = globals_from_locals(repair_glitches(axis_angle_to_mat(poses), log=log, seq=os.path.basename(path)[:-4]))
+    seq = os.path.basename(path)[:-4]
+    R = repair_glitches(axis_angle_to_mat(poses), log=log, seq=seq)
+    if filt:
+        R = filter_spikes(filter_arm_twist(R, log=log, seq=seq), log=log, seq=seq)
+    G = globals_from_locals(R)
     fwd = G[0, 0] @ FWD
     Ry = rot_y(-np.arctan2(fwd[0], fwd[2]))
     G = Ry @ G
@@ -1093,7 +1163,7 @@ def main():
         segs = pick_segments(G, world_targets(rig, chain, G), beats_f, per_f)
         print("\n=== %s  %s  %d BPM  %.1f s  beat phase %.3f s (depth %.3f m)" % (
             src["name"], src["file"], src["bpm"], len(G) / FPS, phase, depth))
-        print("  repaired glitch spans (%d):" % len(rlog))
+        print("  source repairs and filters (%d lines):" % len(rlog))
         for line in rlog:
             print("    " + line)
         ids, allE, allEraw, allT, allTraw, fid = [], [], [], [], [], []
