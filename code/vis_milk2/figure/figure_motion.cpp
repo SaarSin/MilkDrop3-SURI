@@ -9,36 +9,11 @@
 namespace dance {
 
 namespace {
-const double kPi = 3.14159265358979323846;
 const float kColourTau = 0.25f;   // seconds
 const float kBassTau = 1.5f;      // seconds (phase 16 kFigHueTau)
 
 float Clamp01(float v) { return (v > 0.0f) ? (v < 1.0f ? v : 1.0f) : 0.0f; }   // also NaN -> 0
 float Finite0(float v) { return isfinite(v) ? v : 0.0f; }
-}
-
-float FigureYaw(double t)
-{
-    using namespace FigureFacing;
-    if (!(t > 0.0)) t = 0.0;   // also NaN
-    if (!isfinite(t)) t = 0.0;
-
-    // gentle sway around the front
-    double yaw = (kSwayDeg * kPi / 180.0) * sin(2.0 * kPi * t / kSwayPeriod);
-
-    // now and then one slow full turn, eased in and out; after it the figure faces front again
-    const double u = fmod(t, (double)kTurnEvery) - kTurnStart;
-    if (u > 0.0 && u < kTurnSeconds) {
-        const double x = u / kTurnSeconds;
-        yaw += 2.0 * kPi * x * x * (3.0 - 2.0 * x);
-    }
-
-    // wrap to [-pi, pi)
-    yaw = fmod(yaw + kPi, 2.0 * kPi);
-    if (yaw < 0.0) yaw += 2.0 * kPi;
-    float r = (float)(yaw - kPi);
-    if (r >= (float)kPi) r = -(float)kPi;
-    return r;
 }
 
 void FigureNeonColour(float r, float g, float b, float bassRel, float out[3])

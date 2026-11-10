@@ -628,11 +628,18 @@ TEST(TestContent_TrackRules)
     CHECK(Has(MotionDiag(j), "OUT_OF_RANGE", "m.json", "/tracks/0/property"));
 
     j = GoodJ("motions/core/head-nod.json");
-    j["tracks"][0]["keyframes"][0]["value"][0] = 95;
-    j["tracks"][0]["keyframes"][2]["value"][0] = 95;
+    j["tracks"][0]["keyframes"][0]["value"][0] = 180.5;   // rotationDeg is within +-180 (any facing, 2026-11-10)
+    j["tracks"][0]["keyframes"][2]["value"][0] = -180.5;
     Diagnostics d = MotionDiag(j);
     CHECK(Has(d, "OUT_OF_RANGE", "m.json", "/tracks/0/keyframes/0/value/0"));
     CHECK(Has(d, "OUT_OF_RANGE", "m.json", "/tracks/0/keyframes/2/value/0"));
+    for (int a = 0; a < 3; a++) {   // 179 and -179 (also beyond the old +-90) on every axis are accepted
+        j = GoodJ("motions/core/head-nod.json");
+        j["tracks"][0]["keyframes"][0]["value"][a] = 179;
+        j["tracks"][0]["keyframes"][1]["value"][a] = -179;
+        j["tracks"][0]["keyframes"][2]["value"][a] = 179;
+        CHECK(MotionDiag(j).items.empty());
+    }
 
     j = GoodJ("motions/core/knee-bounce.json");
     j["tracks"][4]["keyframes"][0]["value"][1] = 0.2;

@@ -102,6 +102,32 @@ Vec3 ToEulerDeg(const Quat& qIn)
     return e;
 }
 
+static float Wrap180(float a)
+{
+    a = std::fmod(a, 360.0f);
+    if (a > 180.0f) a -= 360.0f;
+    else if (a <= -180.0f) a += 360.0f;
+    return a;
+}
+
+Vec3 EulerAltDeg(const Vec3& e)
+{
+    // qY(y + 180) qX(180 - x) qZ(z + 180) = qY(y) qX(x) qZ(z): qY(180) qX(180 - x) qZ(180) = qX(x)
+    Vec3 r;
+    r.x = (e.x >= 0.0f ? 180.0f : -180.0f) - e.x;
+    r.y = Wrap180(e.y + 180.0f);
+    r.z = Wrap180(e.z + 180.0f);
+    return r;
+}
+
+Vec3 ToEulerDegNearest(const Quat& q)
+{
+    const Vec3 a = ToEulerDeg(q);
+    const Vec3 b = EulerAltDeg(a);
+    const float sa = a.x * a.x + a.y * a.y + a.z * a.z, sb = b.x * b.x + b.y * b.y + b.z * b.z;
+    return sb < sa ? b : a;
+}
+
 static Quat Negated(const Quat& q) { Quat r = { -q.x, -q.y, -q.z, -q.w }; return r; }
 
 Quat Nlerp(const Quat& a, Quat b, float t)

@@ -39,11 +39,10 @@ public:
     bool HasMesh() const { return m_hasMesh; }
 
     // Draws the last uploaded mesh into the current render target, inside `view` (the visible part of the target,
-    // in pixels; the aspect comes from it). yaw = turn about the vertical axis in radians, 0 = facing the camera
-    // (dance::FigureYaw); colour = neon colour (dance::FigureNeonColour); glow = brightness multiplier (0..1,
-    // fade-in). Passes: depth, body (darkens the frame behind the figure by kFigBodyOpacity * glow), neon.
+    // in pixels; the aspect comes from it), facing the camera: only the dance's own pose turns the body.
+    // colour = neon colour (dance::FigureNeonColour); glow = brightness multiplier (0..1, fade-in). Passes: depth, body (darkens the frame behind the figure by kFigBodyOpacity * glow), neon.
     // Restores every state it changes, including the depth surface and the viewport.
-    void Draw(LPDIRECT3DDEVICE9 dev, const RECT& view, float yaw, const float colour[3], float glow);
+    void Draw(LPDIRECT3DDEVICE9 dev, const RECT& view, const float colour[3], float glow);
 
 private:
     FigureRenderer(const FigureRenderer&) = delete;

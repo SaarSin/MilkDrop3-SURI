@@ -148,3 +148,78 @@ TEST(TestTracks_OnlyItsJoints)
         CHECK(d.joint[j].hasTrans == tr);
     }
 }
+
+// ---- any facing (user 2026-11-10): rotationDeg up to +-180, neighbouring keys turn the short way ----
+
+namespace {
+// the yaw of the figure's front (+Z) under q, degrees in (-180, 180]
+float YawDeg(const Quat& q)
+{
+    const Vec3 f = Rotate(q, Vec3{ 0, 0, 1 });
+    return std::atan2(f.x, f.z) * 57.29577951f;
+}
+float WrapDeg(float a)
+{
+    a = std::fmod(a, 360.0f);
+    if (a > 180.0f) a -= 360.0f;
+    else if (a <= -180.0f) a += 360.0f;
+    return a;
+}
+}  // namespace
+
+TEST(TestTracks_ShortWayAcross180)
+{
+    // 170 -> -170 is a 20 degree turn through 180 (opposite quaternion hemispheres), not 340 through 0
+    const char* modes[] = { "linear", "cubic" };
+    for (const char* mode : modes) {
+        Motion m = MakeMotion(2, true);
+        m.tracks.push_back(MakeTrack(Joint::Hips, "rotationDeg", mode, { K(0, 0, 170, 0), K(1, 0, -170, 0), K(2, 0, 170, 0) }));
+        MotionDeltas d;
+        EvaluateTracks(m, 0.5, 8.0f, false, &d);
+        CHECK(AngleBetweenDeg(d.joint[(int)Joint::Hips].rot, Deg(0, 180, 0)) < 0.5f);
+        bool shortWay = true;
+        for (int i = 0; i <= 100; i++) {
+            EvaluateTracks(m, i * 0.01, 8.0f, false, &d);
+            if (std::fabs(YawDeg(d.joint[(int)Joint::Hips].rot)) < 165.0f) shortWay = false;
+        }
+        CHECK(shortWay);
+    }
+}
+
+TEST(TestTracks_StepHoldsBeyond90)
+{
+    Motion m = MakeMotion(2, false);
+    m.tracks.push_back(MakeTrack(Joint::Hips, "rotationDeg", "step", { K(0, 0, 179, 0), K(1, 0, -179, 0), K(2, 120, 0, 0) }));
+    MotionDeltas d;
+    EvaluateTracks(m, 0.9, 8.0f, false, &d);
+    CHECK(AngleBetweenDeg(d.joint[(int)Joint::Hips].rot, Deg(0, 179, 0)) < 1e-3f);
+    EvaluateTracks(m, 1.5, 8.0f, false, &d);
+    CHECK(AngleBetweenDeg(d.joint[(int)Joint::Hips].rot, Deg(0, -179, 0)) < 1e-3f);
+    EvaluateTracks(m, 2.0, 8.0f, false, &d);
+    CHECK(AngleBetweenDeg(d.joint[(int)Joint::Hips].rot, Deg(120, 0, 0)) < 1e-3f);
+}
+
+TEST(TestTracks_FullSpinBySuccessiveKeys)
+{
+    // a looping full turn of the Hips: 0, 90, 180, -90, 0. The yaw keeps turning one way and adds up to 360.
+    const char* modes[] = { "linear", "cubic" };
+    for (const char* mode : modes) {
+        Motion m = MakeMotion(4, true);
+        m.tracks.push_back(MakeTrack(Joint::Hips, "rotationDeg", mode,
+            { K(0, 0, 0, 0), K(1, 0, 90, 0), K(2, 0, 180, 0), K(3, 0, -90, 0), K(4, 0, 0, 0) }));
+        MotionDeltas d;
+        EvaluateTracks(m, 0.0, 8.0f, false, &d);
+        float prev = YawDeg(d.joint[(int)Joint::Hips].rot), total = 0.0f;
+        bool monotonic = true;
+        for (int i = 1; i <= 400; i++) {
+            EvaluateTracks(m, i * 0.01, 8.0f, false, &d);
+            const float y = YawDeg(d.joint[(int)Joint::Hips].rot);
+            const float step = WrapDeg(y - prev);
+            if (!(step > 0.0f && step < 5.0f)) monotonic = false;
+            total += step;
+            prev = y;
+        }
+        CHECK(monotonic);
+        CHECK(Near(total, 360.0f, 0.05f));
+    }
+}

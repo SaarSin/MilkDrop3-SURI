@@ -382,7 +382,7 @@ void PoseComposer::ComposeLayers(const Registry& reg, const ActiveLayer* layers,
                     if (accent) {
                         // 7.4 step 3: Euler components of delta*weight clamped, applied after the primary, then
                         // scaled by the accent motion's intensity
-                        const Vec3 eu = ClampAccentDeg(ToEulerDeg(d.rot), sl.w, accMaxDeg);
+                        const Vec3 eu = ClampAccentDeg(ToEulerDegNearest(d.rot), sl.w, accMaxDeg);
                         Quat D = FromEulerDeg(eu.x, eu.y, eu.z);
                         if (sl.i < 1.f) D = Slerp(QuatIdentity(), D, sl.i);
                         if (!IsIdentity(D)) jp.r = Normalize(Mul(Mul(Mul(Pi, D), P), jp.r));
@@ -427,11 +427,8 @@ void PoseComposer::ComposeLayers(const Registry& reg, const ActiveLayer* layers,
             if (!haveP) { P = Mat4Rotation(gp); Pi = Conjugate(P); haveP = true; }
             const Quat ref = Mul(P, nj.r);
             const Quat own = Mul(Mul(P, jp.r), Conjugate(ref));
-            const Vec3 eu = ToEulerDeg(own);
             const LimitsDeg& lim = bc.limits[j];
-            const bool inside = eu.x >= lim.lo[0] && eu.x <= lim.hi[0] && eu.y >= lim.lo[1] && eu.y <= lim.hi[1] &&
-                                eu.z >= lim.lo[2] && eu.z <= lim.hi[2];
-            if (!inside) {
+            if (!WithinLimits(own, lim)) {
                 const Quat c = LimitRelativeRotation(own, lim);
                 jp.r = Normalize(Mul(Mul(Pi, c), ref));   // R = P^-1 * own' * P * R_N
             }

@@ -104,6 +104,25 @@ TEST(TestQuat_EulerGimbalFinite)
     }
 }
 
+TEST(TestQuat_EulerAltAndNearest)
+{
+    // the other Euler triple is the same rotation
+    const float xs[] = { -89, -30, 0, 45, 89 };
+    const float ys[] = { -170, 0, 90, 180 };
+    const float zs[] = { -170, 0, 30 };
+    int bad = 0;
+    for (float x : xs) for (float y : ys) for (float z : zs) {
+        const Vec3 a = EulerAltDeg(Vec3{ x, y, z });
+        if (AngleBetweenDeg(FromEulerDeg(a.x, a.y, a.z), FromEulerDeg(x, y, z)) > 0.01f) ++bad;
+        if (!(a.y > -180.0f && a.y <= 180.0f && a.z > -180.0f && a.z <= 180.0f)) ++bad;
+    }
+    CHECK(bad == 0);
+    // a pitch beyond 90 comes back as itself; small angles are ToEulerDeg's
+    CHECK(NearV(ToEulerDegNearest(QAxis(1, 0, 0, 120)), 120, 0, 0, 0.01f));
+    CHECK(NearV(ToEulerDegNearest(QAxis(1, 0, 0, -150)), -150, 0, 0, 0.01f));
+    CHECK(NearV(ToEulerDegNearest(FromEulerDeg(20, 170, -10)), 20, 170, -10, 0.01f));
+}
+
 TEST(TestQuat_SlerpEndpointsAndMid)
 {
     Quat a = QAxis(0, 1, 0, 20), b = QAxis(0, 1, 0, 140);

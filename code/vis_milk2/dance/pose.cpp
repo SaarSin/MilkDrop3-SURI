@@ -81,13 +81,34 @@ void ComputeGlobals(const RigModel& rig, const std::vector<int>& order, const Po
 
 static float Clampf(float v, float lo, float hi) { return v < lo ? lo : (v > hi ? hi : v); }
 
+static bool Inside(const Vec3& e, const LimitsDeg& lim)
+{
+    return e.x >= lim.lo[0] && e.x <= lim.hi[0] && e.y >= lim.lo[1] && e.y <= lim.hi[1] &&
+           e.z >= lim.lo[2] && e.z <= lim.hi[2];
+}
+
+static Vec3 ClampE(const Vec3& e, const LimitsDeg& lim)
+{
+    return Vec3{ Clampf(e.x, lim.lo[0], lim.hi[0]), Clampf(e.y, lim.lo[1], lim.hi[1]), Clampf(e.z, lim.lo[2], lim.hi[2]) };
+}
+
+bool WithinLimits(const Quat& relative, const LimitsDeg& lim)
+{
+    const Vec3 e = ToEulerDeg(relative);
+    return Inside(e, lim) || Inside(EulerAltDeg(e), lim);
+}
+
 Quat LimitRelativeRotation(const Quat& relative, const LimitsDeg& lim)
 {
-    Vec3 e = ToEulerDeg(relative);
-    e.x = Clampf(e.x, lim.lo[0], lim.hi[0]);
-    e.y = Clampf(e.y, lim.lo[1], lim.hi[1]);
-    e.z = Clampf(e.z, lim.lo[2], lim.hi[2]);
-    return FromEulerDeg(e.x, e.y, e.z);
+    const Vec3 e = ToEulerDeg(relative);
+    if (Inside(e, lim)) return FromEulerDeg(e.x, e.y, e.z);
+    const Vec3 alt = EulerAltDeg(e);
+    if (Inside(alt, lim)) return FromEulerDeg(alt.x, alt.y, alt.z);
+    // clamp the natural reading (the triple nearer to neutral): a pitch of 120 under x <= 30 becomes 30, not the
+    // flipped [30, 180, 180]
+    const float se = e.x * e.x + e.y * e.y + e.z * e.z, sa = alt.x * alt.x + alt.y * alt.y + alt.z * alt.z;
+    const Vec3 c = ClampE(sa < se ? alt : e, lim);
+    return FromEulerDeg(c.x, c.y, c.z);
 }
 
 Vec3 ClampAccentDeg(const Vec3& v, float weight, float maxDeg)

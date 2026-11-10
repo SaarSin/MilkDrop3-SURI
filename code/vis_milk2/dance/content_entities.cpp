@@ -200,7 +200,7 @@ void ReadTrack(const json& t, size_t ti, const Motion& m, bool durationOk, Track
                             if (!(*v)[a].is_number() || !std::isfinite((*v)[a].get<double>())) { okV = false; continue; }
                             comp[a] = (*v)[a].get<double>();
                             if (propOk) {
-                                double lim = out->property == "rotationDeg" ? 90.0 : 0.1;
+                                double lim = out->property == "rotationDeg" ? 180.0 : 0.1;   // any facing (user 2026-11-10)
                                 if (std::fabs(comp[a]) > lim) {
                                     d->Add("OUT_OF_RANGE", file, p + "/value/" + std::to_string(a),
                                            Fmt("%g is outside +-%g", comp[a], lim));

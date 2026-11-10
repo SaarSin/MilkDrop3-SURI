@@ -3795,10 +3795,8 @@ void CPlugin::FigureDraw(bool bSkin)
     const int mx = GetCanvasMarginX(), my = GetCanvasMarginY();
     RECT view;
     SetRect(&view, mx, my, GetWidth() - mx, GetHeight() - my);
-    // faces front with a gentle sway and now and then one slow full turn (figure_motion.h); on the animation
-    // clock, so calm Speed applies (spec 16)
-    const float yaw = dance::FigureYaw(m_animClock.Now());
-    m_figRender.Draw(GetDevice(), view, yaw, colour, m_figSession->Glow());
+    // faces the camera; only the dance content turns the body (the automatic turn was removed 2026-11-10)
+    m_figRender.Draw(GetDevice(), view, colour, m_figSession->Glow());
 }
 
 //----------------------------------------------------------------------
