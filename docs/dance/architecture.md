@@ -228,6 +228,13 @@ The post-build step stages the content next to the exe (done in M5):
   - **Phrases:** each dance style has a clip phrase, a track phrase (one main move; house and hip-hop add a
     `core.head-nod` accent at weight 0.5, bounded by the accent clamp) and one phrase with two primaries on
     disjoint regions (for example `house.jacking` on the body with `core.arm-wave` on the right arm).
+  - **M3b additions (spec 19):** 12 more track motions — steps tagged `step` (`core.step-touch`,
+    `core.two-step`, `house.shuffle`, `house.groove-step`, which may lift a foot up to 0.08 h), torso moves
+    (`hiphop.rock`, `hiphop.body-roll`, `hiphop.chest-pop`), arms and head (`core.shoulder-roll`,
+    `core.head-isolation`, `core.arm-lift`, `trance.reach`) and `trance.pulse-bounce`; two more styles,
+    `deephouse.style` (110-125) and `trance.style` (125-145); about 13 phrases that change move inside their
+    length, blended at each switch (spec 7.5). V1 and Calm are measured per phrase at each style's band edges
+    and count rates, over two plays (`TestLibrary_PhrasesV1`, `TestLibrary_PhrasesCalm`).
   - **Measured rules** (`test_library.cpp`): every motion and phrase is usable on the shipped model; V1 (feet
     within 0.08 h of neutral, a low foot slides at most 0.15 h/s, 8 counts at 120 BPM); the feet neither lift
     nor sink more than 0.01 h from neutral after a one-cycle settle, at intensity 1 and 0.6 (a project ruling
