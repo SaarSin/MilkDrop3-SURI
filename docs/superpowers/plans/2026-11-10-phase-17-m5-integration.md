@@ -48,7 +48,7 @@ Port what this plan names. Do not merge the branch.
   - the model ships only as `skeleton/skeleton-30k-slim.glb`, and every packaged or built copy of `models\` carries `MODELS-LICENSE.md`;
   - `tools/slim-glb.py` is never part of the build or of `-Package`.
 - **Line endings:** new and touched files use LF, except the spec, which keeps CRLF. Check with `git cat-file -p HEAD:<path> | tr -cd '\r' | wc -c`, which must print `0`.
-- **Docs:** English only; no "3.37" anywhere.
+- **Docs:** English only; no references to the old upstream version number anywhere.
 - **Commit trailer:** `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
 - **Agents never** click, minimize, open or otherwise touch desktop windows, and never run `MilkDrop3.exe` or `-Run`. V2 and V3 are the user's. All automated tests are headless.
 - **Git:** implementers never merge or push. No `git stash` and no `git reset` (other sessions share the tree; use worktrees).
