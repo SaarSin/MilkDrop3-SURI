@@ -1,6 +1,6 @@
 // compose.cpp
 //
-// Phase 17 M3a: layer composition and global post-processing (spec 7.3-7.5, 6.7, 9.3, 10.4, 13.1).
+// Phase 17 M3a: layer composition and global post-processing (spec 7.3-7.6, 6.7, 9.3, 10.4, 13.1).
 // Phase 17 M4: split into ComposeLayers, BlendPoses and PostProcess (ruling I4); Compose calls the two halves.
 //
 // ComposeLayers: one parent-first sweep over the model joints (regions in 5.1 order, parents first) builds the raw
@@ -55,10 +55,12 @@ void CopyPose(const Pose& from, Pose* to, int n)
     for (int k = 0; k < n; k++) to->local[k] = from.local[k];
 }
 
-// canonical layer order (7.3): primaries before accents, then by motion, regions, weight, time
+// canonical layer order (7.3): primaries before accents; outgoing layers (7.5 rule 8) first; then by motion, regions,
+// weight, time
 bool Before(const ActiveLayer& a, const ActiveLayer& b)
 {
     if (a.accent != b.accent) return !a.accent;
+    if (a.outgoing != b.outgoing) return a.outgoing;
     if (a.motion != b.motion) return a.motion < b.motion;
     if (a.regionMask != b.regionMask) return a.regionMask < b.regionMask;
     if (a.weight != b.weight) return a.weight < b.weight;
@@ -254,7 +256,12 @@ void PoseComposer::ComposeLayers(const Registry& reg, const ActiveLayer* layers,
         if (L.motion < 0 || L.motion >= (int)reg.motions.size()) continue;
         const Motion& m = reg.motions[L.motion];
         const float w = Clamp01(L.weight);
-        if (w <= 0.f) continue;
+        // 7.5: a blending primary (outgoing or ramping) mixes its pose in by its ramp, held regions by 1
+        const float ramp = std::isfinite(L.ramp) ? Clamp01(L.ramp) : 1.f;
+        const bool blend = !L.accent && (L.outgoing || ramp < 1.f);
+        const unsigned hold = (blend && L.outgoing) ? (L.holdMask & L.regionMask) : 0u;
+        const float wa = blend ? ((std::isfinite(L.baseWeight) && L.baseWeight > 0.f) ? Clamp01(L.baseWeight) : w) : w;
+        if (blend ? (wa <= 0.f || (ramp <= 0.f && hold == 0u)) : w <= 0.f) continue;
         int clip = -1;
         if (m.kind == "clip") {
             if (L.accent) continue;   // ruling I2: the validator rejects clip accents (no bounded clip delta exists)
@@ -269,7 +276,7 @@ void PoseComposer::ComposeLayers(const Registry& reg, const ActiveLayer* layers,
         const float i = Clamp01((lo + (hi - lo) * act) * factor);   // 10.4
         // 7.3: a clip writes only the joints of its declared regions, whatever mask the layer carries (M3a review M2)
         const unsigned mask = clip >= 0 ? (L.regionMask & ClipRegionMask(m)) : L.regionMask;
-        Slot s = { &m, &L, clip, mask, w, i };
+        Slot s = { &m, &L, clip, mask, w, i, blend, wa, ramp, hold };
         int at = ns++;
         while (at > 0 && Before(*s.l, *slots_[at - 1].l)) { slots_[at] = slots_[at - 1]; at--; }
         slots_[at] = s;
@@ -305,10 +312,22 @@ void PoseComposer::ComposeLayers(const Registry& reg, const ActiveLayer* layers,
             if (!(sl.mask & bit)) continue;
             const bool accent = sl.l->accent;
             const float e = sl.w * sl.i;
+            // 7.5: a blending primary: its own pose of this joint (depth wa * i from neutral; neutral where it does not
+            // animate the joint) mixed in by the ramp, or by 1 on a held region
+            const float mix = (sl.hold & bit) ? 1.f : sl.ramp;
+            const float depth = sl.wa * sl.i;
+            if (sl.blend && mix <= 0.f) continue;
+            const auto mixIn = [&](const Quat& r, const Vec3& t, const Vec3& sc) {
+                const JointPose own = { LerpV(nj.t, t, depth), BlendQ(nj.r, r, depth), LerpV(nj.s, sc, depth) };
+                jp.r = BlendQ(jp.r, own.r, mix);
+                jp.t = LerpV(jp.t, own.t, mix);
+                jp.s = LerpV(jp.s, own.s, mix);
+                touched = true;
+            };
             if (sl.clip >= 0) {
                 // clip (7.4 step 2): the sampled local pose, only for joints of the layer's regions
                 const JointPose& src = clipPose_[s].local[j];
-                if (SameJ(src, nj)) continue;   // not animated by the clip
+                if (SameJ(src, nj)) { if (sl.blend) mixIn(nj.r, nj.t, nj.s); continue; }   // not animated by the clip
                 if (!FiniteJ(src)) { bad = true; continue; }
                 Vec3 tt = src.t;
                 if (sl.m->inPlace && j == hips_ && !SameV(src.t, nj.t)) {
@@ -323,6 +342,7 @@ void PoseComposer::ComposeLayers(const Registry& reg, const ActiveLayer* layers,
                         tt = Vec3{ nj.t.x, src.t.y, nj.t.z };
                     }
                 }
+                if (sl.blend) { mixIn(src.r, tt, src.s); continue; }
                 jp.r = BlendQ(jp.r, src.r, e);
                 jp.t = LerpV(jp.t, tt, e);
                 jp.s = LerpV(jp.s, src.s, e);
@@ -331,8 +351,30 @@ void PoseComposer::ComposeLayers(const Registry& reg, const ActiveLayer* layers,
             }
             // tracks: canonical joints only (fingers etc. are never written by tracks, 5.1)
             const int c = canon_[j];
-            if (c < 0) continue;
+            if (c < 0) { if (sl.blend) mixIn(nj.r, nj.t, nj.s); continue; }
             const JointDelta& d = deltas_[s].joint[c];
+            if (sl.blend) {
+                // tracks: the rotation delta (6.4) and the Hips translation (character space, in h); scale neutral
+                if ((d.hasRot && !FiniteQ(d.rot)) || (d.hasTrans && j == hips_ && !FiniteV(d.transH))) {
+                    bad = true;
+                    continue;
+                }
+                Quat r = nj.r;
+                Vec3 t = nj.t;
+                if (d.hasRot && !IsIdentity(d.rot)) {
+                    if (!haveP) { P = Mat4Rotation(gp); Pi = Conjugate(P); haveP = true; }
+                    r = Normalize(Mul(Mul(Mul(Pi, d.rot), P), nj.r));
+                }
+                if (d.hasTrans && j == hips_) {
+                    if (!haveInv) { invOk = Mat3Inverse(gp, inv); haveInv = true; }
+                    if (invOk) {
+                        const Vec3 l = Mul3(inv, Vec3{ d.transH.x * H, d.transH.y * H, d.transH.z * H });
+                        t = Vec3{ nj.t.x + l.x, nj.t.y + l.y, nj.t.z + l.z };
+                    }
+                }
+                mixIn(r, t, nj.s);
+                continue;
+            }
             if (d.hasRot) {
                 if (!FiniteQ(d.rot)) bad = true;
                 else if (!IsIdentity(d.rot)) {
@@ -413,7 +455,7 @@ void PoseComposer::PostProcess(const Pose& raw, float dtSec, Pose* out)
     const float dt = SanitizeDt(dtSec);
     const float H = RigHeight(*rig_);   // 1 when rig.height is not finite or <= 0
 
-    // ---- 7.5: speed limit, then smoothing ----
+    // ---- 7.6: speed limit, then smoothing ----
     if (!hasState_) {
         for (int j = 0; j < n; j++) {
             const bool ok = FiniteJ(raw.local[j]);   // 13.1: a caller's (blended) raw pose may not be finite

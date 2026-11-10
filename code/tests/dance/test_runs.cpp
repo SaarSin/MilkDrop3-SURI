@@ -2,8 +2,10 @@
 //
 // Phase 17 M4 Tasks 3-4: the run player and the crossfade (dance/runs.*; spec 8.1, 8.3-8.5, 9.2, 13.2, 13.3; tests
 // T4-T7), on the shipped library and model.
+// Phase 17 layer blend: the blend at layer switches inside a phrase (spec 7.5).
 
 #include "../mini_test.h"
+#include "alloc_count.h"
 #include "dance/bind.h"
 #include "dance/compose.h"
 #include "dance/content_json.h"
@@ -107,13 +109,15 @@ TEST(TestRuns_T5_MinHold)
 }
 
 // 8.3: house.basic-eight's accent (core.head-nod, counts 4..8) is active only for counts [4, 8) of each play, and its
-// count is countInPhrase - 4; the whole-phrase primary is always active and counts from the run start.
+// count is countInPhrase - 4; the whole-phrase primary is always active and counts from the run start. Without the
+// blend (7.5, tested below).
 TEST(TestRuns_LayerSpans)
 {
     Lib lib;
     CHECK(lib.Load());
     if (!lib.ok) return;
     lib.reg.tuning.minRunSec = 0;
+    lib.reg.tuning.layerBlendCounts = 0;
     RunPlayer rp;
     rp.Bind(lib.rig, lib.reg, lib.bc);
     const int pi = lib.P("house.basic-eight"), nod = lib.M("core.head-nod"), jack = lib.M("house.jacking");
@@ -173,13 +177,15 @@ TEST(TestRuns_ClipKeepsTimeAcrossRepeats)
     CHECK(continuous);
 }
 
-// 9.2: a partial clip layer (an in-memory phrase, clip.house on counts 2..6 of 8) restarts at t = 0 at each start.
+// 9.2: a partial clip layer (an in-memory phrase, clip.house on counts 2..6 of 8) restarts at t = 0 at each start
+// (without the blend; with it, TestRuns_PartialClipBlendRestarts).
 TEST(TestRuns_PartialClipRestarts)
 {
     Lib lib;
     CHECK(lib.Load());
     if (!lib.ok) return;
     lib.reg.tuning.minRunSec = 0;
+    lib.reg.tuning.layerBlendCounts = 0;
     Phrase ph;
     ph.id = "test.partial-clip"; ph.lengthCounts = 8; ph.intensity = 0.5f; ph.energyTarget = 0.5f; ph.energyWidth = 1;
     ph.repeatMin = 1; ph.repeatMax = 1; ph.crossfadeCounts = 2;
@@ -606,4 +612,426 @@ TEST(TestRuns_FadeNoAllocation)
         cf.Advance(1.f / 60);
     }
     CHECK(cf.Frozen().local.data() == data && cf.Frozen().local.capacity() == cap && cf.Frozen().local.size() == 52);
+}
+
+// ---- 7.5: the blend at layer switches inside a phrase (layerBlendCounts) ----
+
+namespace {
+
+Layer Lay(const char* motion, const char* role, float start, float end, float weight, std::vector<Region> regions)
+{
+    Layer l; l.motion = motion; l.role = role; l.start = start; l.end = end; l.weight = weight; l.stretch = false;
+    l.regions = regions;
+    return l;
+}
+
+// an in-memory phrase of `len` counts, usable for the bound character; returns its index
+int AddPhrase(Lib* lib, const char* id, int len, const std::vector<Layer>& layers)
+{
+    Phrase ph;
+    ph.id = id; ph.lengthCounts = len; ph.intensity = 0.5f; ph.energyTarget = 0.5f; ph.energyWidth = 1;
+    ph.repeatMin = 1; ph.repeatMax = 1; ph.crossfadeCounts = 2;
+    ph.layers = layers;
+    lib->reg.phrases.push_back(ph);
+    lib->bc.phraseUsable.push_back(true);
+    return (int)lib->reg.phrases.size() - 1;
+}
+
+// steps the player at 1/64 count (count rate 1, 120 BPM) from count `from` up to `to` and returns the layers at `to`
+int StepTo(RunPlayer* rp, double from, double to, ActiveLayer* layers)
+{
+    for (double c = from; c < to; c += 1.0 / 64) rp->Update(c, c * 0.5, 1.f / 128, 120, 0, layers);
+    return rp->Update(to, to * 0.5, 1.f / 128, 120, 0, layers);
+}
+
+// the weight of a motion's layer, -1 when absent
+float WeightOf(const ActiveLayer* l, int n, int motion)
+{
+    const ActiveLayer* a = FindLayer(l, n, motion);
+    return a ? a->weight : -1.f;
+}
+
+const std::vector<Region> kLegs = { Region::Core, Region::LeftLeg, Region::RightLeg };
+const std::vector<Region> kArms = { Region::LeftArm, Region::RightArm };
+
+}  // namespace
+
+// Rule 3: a primary on [4, 8) after one on [0, 4) of the same regions ramps in: weight 0, smoothstep(0.5) * w and w at
+// counts 4.0, 4.25 and 4.5.
+TEST(TestRuns_LayerRampIn)
+{
+    Lib lib;
+    CHECK(lib.Load());
+    if (!lib.ok) return;
+    lib.reg.tuning.minRunSec = 0;
+    lib.reg.tuning.layerBlendCounts = 0.5;
+    const float w = 0.8f;
+    const int pi = AddPhrase(&lib, "test.ramp-in", 8,
+        { Lay("hiphop.rock", "primary", 0, 4, 1, kLegs), Lay("hiphop.bounce", "primary", 4, 8, w, kLegs) });
+    const int bounce = lib.M("hiphop.bounce");
+    RunPlayer rp;
+    rp.Bind(lib.rig, lib.reg, lib.bc);
+    rp.Start(Plan(pi, 1, 1), 0, 0);
+    ActiveLayer layers[kMaxComposeLayers];
+    int n = StepTo(&rp, 0, 4.0, layers);
+    const float w0 = WeightOf(layers, n, bounce);
+    n = StepTo(&rp, 4.0, 4.25, layers);
+    const float w1 = WeightOf(layers, n, bounce);
+    const ActiveLayer* in = FindLayer(layers, n, bounce);
+    const bool inOk = in && !in->outgoing && std::fabs(in->count - 0.25) < 1e-9;
+    n = StepTo(&rp, 4.25, 4.5, layers);
+    const float w2 = WeightOf(layers, n, bounce);
+    printf("  incoming weight %.4f %.4f %.4f\n", w0, w1, w2);
+    CHECK(w0 == 0.f);
+    CHECK(std::fabs(w1 - Smoothstep01(0.5f) * w) < 1e-6f);
+    CHECK(inOk);
+    CHECK(w2 == w);
+}
+
+// Rule 4: the outgoing primary keeps its weight through [4, 4.5) while the incoming one covers its regions, and is
+// gone from 4.5 on; its count continues past its end.
+TEST(TestRuns_LayerTailHoldsWhenCovered)
+{
+    Lib lib;
+    CHECK(lib.Load());
+    if (!lib.ok) return;
+    lib.reg.tuning.minRunSec = 0;
+    lib.reg.tuning.layerBlendCounts = 0.5;
+    const int pi = AddPhrase(&lib, "test.tail-hold", 8,
+        { Lay("hiphop.rock", "primary", 0, 4, 0.9f, kLegs), Lay("hiphop.bounce", "primary", 4, 8, 1, kLegs) });
+    const int rock = lib.M("hiphop.rock");
+    RunPlayer rp;
+    rp.Bind(lib.rig, lib.reg, lib.bc);
+    rp.Start(Plan(pi, 1, 1), 0, 0);
+    ActiveLayer layers[kMaxComposeLayers];
+    int n = StepTo(&rp, 0, 3.9, layers);
+    const ActiveLayer* before = FindLayer(layers, n, rock);
+    CHECK(before && before->weight == 0.9f && !before->outgoing);
+    bool held = true;
+    double c = 3.9;
+    for (double t : { 4.0, 4.125, 4.25, 4.375, 4.49 }) {
+        n = StepTo(&rp, c, t, layers);
+        c = t;
+        const ActiveLayer* a = FindLayer(layers, n, rock);
+        if (!a || a->weight != 0.9f || !a->outgoing || std::fabs(a->count - t) > 1e-9) held = false;
+    }
+    CHECK(held);
+    n = StepTo(&rp, c, 4.5, layers);
+    CHECK(FindLayer(layers, n, rock) == nullptr);
+    n = StepTo(&rp, 4.5, 6.0, layers);
+    CHECK(FindLayer(layers, n, rock) == nullptr && n == 1);
+}
+
+// Rule 4: an arm primary on [0, 4) with nothing after it on the arms fades out as 1 - smoothstep; an accent always
+// fades.
+TEST(TestRuns_LayerTailFadesWhenUncovered)
+{
+    Lib lib;
+    CHECK(lib.Load());
+    if (!lib.ok) return;
+    lib.reg.tuning.minRunSec = 0;
+    lib.reg.tuning.layerBlendCounts = 0.5;
+    const int pi = AddPhrase(&lib, "test.tail-fade", 8,
+        { Lay("core.arm-lift", "primary", 0, 4, 1, kArms), Lay("hiphop.bounce", "primary", 0, 8, 1, kLegs),
+          Lay("core.head-nod", "accent", 0, 4, 0.5f, { Region::Head }) });
+    const int arm = lib.M("core.arm-lift"), bounce = lib.M("hiphop.bounce"), nod = lib.M("core.head-nod");
+    RunPlayer rp;
+    rp.Bind(lib.rig, lib.reg, lib.bc);
+    rp.Start(Plan(pi, 1, 1), 0, 0);
+    ActiveLayer layers[kMaxComposeLayers];
+    int n = StepTo(&rp, 0, 0.25, layers);
+    CHECK(WeightOf(layers, n, arm) == 1.f && WeightOf(layers, n, bounce) == 1.f);   // first play: no ramp at 0
+    bool fades = true;
+    double c = 0.25;
+    for (double t : { 4.0, 4.125, 4.25, 4.375 }) {
+        n = StepTo(&rp, c, t, layers);
+        c = t;
+        const float r = 1.f - Smoothstep01((float)((t - 4.0) / 0.5));
+        const ActiveLayer* a = FindLayer(layers, n, arm);
+        const ActiveLayer* acc = FindLayer(layers, n, nod);
+        if (!a || !a->outgoing || std::fabs(a->weight - r) > 1e-6f) fades = false;
+        if (!acc || !acc->outgoing || std::fabs(acc->weight - 0.5f * r) > 1e-6f) fades = false;
+        if (WeightOf(layers, n, bounce) != 1.f) fades = false;
+    }
+    CHECK(fades);
+    n = StepTo(&rp, c, 4.5, layers);
+    CHECK(n == 1 && FindLayer(layers, n, bounce));
+}
+
+// Rule 5: in a 2-play run a layer on [4, 8) keeps its tail into counts 8.0-8.5 of the next play, held, while the layer
+// on [0, 4) ramps in; after the run end (1 play) there is no tail and no ramp; a run extended at its end wraps.
+TEST(TestRuns_TailWrapsOnRepeat)
+{
+    Lib lib;
+    CHECK(lib.Load());
+    if (!lib.ok) return;
+    lib.reg.tuning.minRunSec = 0;
+    lib.reg.tuning.layerBlendCounts = 0.5;
+    const int pi = AddPhrase(&lib, "test.tail-wrap", 8,
+        { Lay("hiphop.rock", "primary", 0, 4, 1, kLegs), Lay("hiphop.bounce", "primary", 4, 8, 1, kLegs) });
+    const int rock = lib.M("hiphop.rock"), bounce = lib.M("hiphop.bounce");
+    ActiveLayer layers[kMaxComposeLayers];
+    {
+        RunPlayer rp;
+        rp.Bind(lib.rig, lib.reg, lib.bc);
+        rp.Start(Plan(pi, 1, 2), 0, 0);
+        int n = StepTo(&rp, 0, 0.25, layers);
+        CHECK(WeightOf(layers, n, rock) == 1.f && WeightOf(layers, n, bounce) == -1.f);   // first play: no ramp
+        bool tail = true;
+        double c = 0.25;
+        for (double t : { 8.0, 8.125, 8.25, 8.375, 8.49 }) {
+            n = StepTo(&rp, c, t, layers);
+            c = t;
+            const ActiveLayer* b = FindLayer(layers, n, bounce);
+            if (!b || !b->outgoing || b->weight != 1.f || std::fabs(b->count - (t - 4.0)) > 1e-9) tail = false;
+            const float r = Smoothstep01((float)((t - 8.0) / 0.5));
+            const ActiveLayer* a = FindLayer(layers, n, rock);
+            if (!a || a->outgoing || std::fabs(a->weight - r) > 1e-6f || std::fabs(a->count - (t - 8.0)) > 1e-9)
+                tail = false;
+        }
+        CHECK(tail);
+        n = StepTo(&rp, c, 8.5, layers);
+        CHECK(n == 1 && WeightOf(layers, n, rock) == 1.f);
+    }
+    {
+        RunPlayer rp;   // 1 play: the run ends at 8; the outgoing run keeps playing (8.5) without tails into it
+        rp.Bind(lib.rig, lib.reg, lib.bc);
+        rp.Start(Plan(pi, 1, 1), 0, 0);
+        const int n = StepTo(&rp, 0, 8.25, layers);
+        CHECK(rp.AtEnd(8.25, 8.25 * 0.5));
+        CHECK(n == 1 && WeightOf(layers, n, rock) == 1.f && WeightOf(layers, n, bounce) == -1.f);
+    }
+    {
+        RunPlayer rp;   // 1 play, extended at its end (the engine's same-phrase carry-on): the tail wraps
+        rp.Bind(lib.rig, lib.reg, lib.bc);
+        rp.Start(Plan(pi, 1, 1), 0, 0);
+        StepTo(&rp, 0, 7.99, layers);
+        CHECK(rp.AtEnd(8.0, 4.0));
+        rp.Extend(1, 4.0);
+        const int n = StepTo(&rp, 7.99, 8.25, layers);
+        CHECK(n == 2 && WeightOf(layers, n, bounce) == 1.f && std::fabs(WeightOf(layers, n, rock) - 0.5f) < 1e-6f);
+    }
+}
+
+// Rule 1: with layerBlendCounts 0 the layers equal today's (active on [start, end), weight as authored, count from the
+// layer start or, for a whole-phrase layer, from the run start) at 400 sample counts of two plays, per phrase.
+TEST(TestRuns_BlendZeroIsOld)
+{
+    Lib lib;
+    CHECK(lib.Load());
+    if (!lib.ok) return;
+    lib.reg.tuning.minRunSec = 0;
+    lib.reg.tuning.layerBlendCounts = 0;
+    int compared = 0;
+    bool same = true;
+    for (const char* id : { "core.step-and-roll", "hiphop.rock-and-pop", "chillout.shoulder-float",
+                            "house.basic-eight" }) {
+        const int pi = lib.P(id);
+        CHECK(pi >= 0);
+        if (pi < 0) continue;
+        const Phrase& ph = lib.reg.phrases[pi];
+        RunPlayer rp;
+        rp.Bind(lib.rig, lib.reg, lib.bc);
+        rp.Start(Plan(pi, 1, 2), 0, 0);
+        const double len = ph.lengthCounts, lead = 0.125;
+        ActiveLayer layers[kMaxComposeLayers];
+        for (int i = 0; i < 400; i++) {
+            const double run = 2 * len * i / 400.0 + 1.0 / 128;
+            const int n = rp.Update(run, run * 0.5, 1.f / 60, 120, (float)lead, layers);
+            const double cip = std::fmod(run, len);
+            int k = 0;
+            for (const Layer& l : ph.layers) {
+                const int mi = lib.M(l.motion.c_str());
+                const Motion& m = lib.reg.motions[mi];
+                const bool clip = m.kind == "clip";
+                const bool whole = l.start <= 0 && l.end >= len && (clip || m.loop);
+                if (!whole && !(l.start <= cip && cip < l.end)) continue;
+                double count = whole ? run : cip - l.start;
+                if (!clip) count += lead;
+                if (k >= n) { same = false; break; }
+                const ActiveLayer& a = layers[k++];
+                if (a.motion != mi || a.accent != (l.role == "accent") || a.weight != l.weight || a.outgoing ||
+                    a.regionMask != LayerRegionMask(lib.reg, m, l) || std::fabs(a.count - count) > 1e-9 ||
+                    a.span != l.end - l.start || a.stretch != l.stretch || (a.clip != nullptr) != clip)
+                    same = false;
+            }
+            if (k != n) same = false;
+            compared++;
+        }
+    }
+    CHECK(compared == 1600);
+    CHECK(same);
+}
+
+// Per frame: two plays of a phrase with switches, with the blend, allocate nothing (player and layer pass).
+TEST(TestRuns_NoAllocWithBlend)
+{
+    Lib lib;
+    CHECK(lib.Load());
+    if (!lib.ok) return;
+    lib.reg.tuning.minRunSec = 0;
+    lib.reg.tuning.layerBlendCounts = 0.5;
+    const int pi = lib.P("core.step-and-roll");
+    if (pi < 0) { CHECK(false); return; }
+    RunPlayer rp;
+    rp.Bind(lib.rig, lib.reg, lib.bc);
+    PoseComposer comp;
+    comp.Bind(lib.rig, lib.bc, lib.reg.tuning);
+    Pose raw = lib.bc.neutral;
+    ActiveLayer layers[kMaxComposeLayers];
+    rp.Start(Plan(pi, 1, 2), 0, 0);
+    const double bpm = 120, dt = 1.0 / 60.0, len = lib.reg.phrases[pi].lengthCounts;
+    int tails = 0;
+    const long before = g_testNewCount;
+    g_testCountNew = true;
+    for (int f = 0; bpm / 60 * f * dt < 2 * len + 1; f++) {
+        const double t = f * dt, beat = bpm / 60 * t;
+        const int n = rp.Update(beat, t, (float)dt, (float)bpm, 0.1f, layers);
+        for (int i = 0; i < n; i++) if (layers[i].outgoing) tails++;
+        comp.ComposeLayers(lib.reg, layers, n, 0.5f, 1.f, &raw);
+    }
+    g_testCountNew = false;
+    const long allocs = g_testNewCount - before;
+    printf("  %d tail layer-frames over two plays, %ld allocations\n", tails, allocs);
+    CHECK(allocs == 0);
+    CHECK(tails > 0);
+}
+
+// Rules 3-4 with a clip: clip.house on counts 2..6 of 8 restarts at t = 0 at each start (weight 0 there), and its
+// clip time keeps advancing through its tail [6, 6.5), where it fades (no primary covers it).
+TEST(TestRuns_PartialClipBlendRestarts)
+{
+    Lib lib;
+    CHECK(lib.Load());
+    if (!lib.ok) return;
+    lib.reg.tuning.minRunSec = 0;
+    lib.reg.tuning.layerBlendCounts = 0.5;
+    Layer l; l.motion = "clip.house"; l.role = "primary"; l.start = 2; l.end = 6; l.weight = 1; l.stretch = false;
+    const int pi = AddPhrase(&lib, "test.partial-clip-blend", 8, { l });
+    const int mi = lib.M("clip.house");
+    if (mi < 0) { CHECK(false); return; }
+    const double dur = lib.rig.clips[lib.bc.motionClip[mi]].duration;
+    RunPlayer rp;
+    rp.Bind(lib.rig, lib.reg, lib.bc);
+    rp.Start(Plan(pi, 1, 3), 0, 0);
+    const double bpm = 120, dt = 1.0 / 60.0;
+    ActiveLayer layers[kMaxComposeLayers];
+    bool was = false, ok = true;
+    double prevTime = 0;
+    int starts = 0, tailFrames = 0;
+    for (int f = 0; f < 60 * 12; f++) {
+        const double t = f * dt, beat = bpm / 60 * t + 1e-6;
+        const int n = rp.Update(beat, t, (float)dt, (float)bpm, 0, layers);
+        const double cip = std::fmod(beat, 8.0);
+        const bool on = n == 1;
+        if (on != (cip >= 2 && cip < 6.5)) ok = false;
+        if (on && !layers[0].clip) { ok = false; break; }
+        if (on && !was) {   // one frame in: less than 0.07 counts into the ramp
+            starts++;
+            if (layers[0].clip->Time() != 0.0 || layers[0].weight > 0.05f) ok = false;
+        }
+        if (on && was && !(WrapDiff(prevTime, layers[0].clip->Time(), dur) > 0)) ok = false;
+        if (on && cip >= 6) {
+            tailFrames++;
+            const float r = 1.f - Smoothstep01((float)((cip - 6.0) / 0.5));
+            if (!layers[0].outgoing || std::fabs(layers[0].weight - r) > 1e-5f) ok = false;
+        }
+        if (on) prevTime = layers[0].clip->Time();
+        was = on;
+    }
+    CHECK(ok);
+    CHECK(starts == 3);
+    CHECK(tailFrames > 0);
+}
+
+// Rule 4 per region (review I2): an outgoing primary on core and arms with an incoming primary on core only holds
+// its core at the full weight and fades its arms; composed, its core joints equal the full outgoing pose and its arm
+// joints sit halfway at ramp 0.5.
+TEST(TestRuns_TailPartialCoverage)
+{
+    Lib lib;
+    CHECK(lib.Load());
+    if (!lib.ok) return;
+    lib.reg.tuning.minRunSec = 0;
+    lib.reg.tuning.layerBlendCounts = 0.5;
+    const std::vector<Region> coreArms = { Region::Core, Region::LeftArm, Region::RightArm };
+    const int pi = AddPhrase(&lib, "test.tail-partial", 8,
+        { Lay("hiphop.rock", "primary", 0, 4, 1, coreArms),
+          Lay("hiphop.bounce", "primary", 4, 8, 1, { Region::Core }) });
+    const int rock = lib.M("hiphop.rock");
+    RunPlayer rp;
+    rp.Bind(lib.rig, lib.reg, lib.bc);
+    rp.Start(Plan(pi, 1, 1), 0, 0);
+    ActiveLayer layers[kMaxComposeLayers];
+    const int n = StepTo(&rp, 0, 4.25, layers);
+    const ActiveLayer* a = FindLayer(layers, n, rock);
+    CHECK(a != nullptr);
+    if (!a) return;
+    const unsigned core = RegionBit(Region::Core);
+    printf("  outgoing: holdMask %#x ramp %.4f weight %.4f baseWeight %.4f\n", a->holdMask, a->ramp, a->weight,
+           a->baseWeight);
+    CHECK(a->outgoing && a->holdMask == core && a->baseWeight == 1.f);
+    CHECK(std::fabs(a->ramp - 0.5f) < 1e-6f && std::fabs(a->weight - 0.5f) < 1e-6f);
+
+    // composed alone: the held core equals the full outgoing pose, the arms are at half of it
+    PoseComposer comp;
+    comp.Bind(lib.rig, lib.bc, lib.reg.tuning);
+    Pose tail = lib.bc.neutral, full = lib.bc.neutral;
+    comp.ComposeLayers(lib.reg, a, 1, 1.f, 1.f, &tail);
+    ActiveLayer plain = *a;
+    plain.outgoing = false; plain.ramp = 1.f; plain.holdMask = 0; plain.weight = 1.f;
+    comp.ComposeLayers(lib.reg, &plain, 1, 1.f, 1.f, &full);
+    const Pose& N = lib.bc.neutral;
+    float coreDiff = 0, armWorst = 0, armMax = 0;
+    for (size_t k = 0; k < N.local.size(); k++) {
+        const Region r = lib.bc.modelRegion[k];
+        const float fullDeg = AngleBetweenDeg(full.local[k].r, N.local[k].r);
+        const float tailDeg = AngleBetweenDeg(tail.local[k].r, N.local[k].r);
+        if (r == Region::Core) coreDiff = std::max(coreDiff, AngleBetweenDeg(tail.local[k].r, full.local[k].r));
+        if ((r == Region::LeftArm || r == Region::RightArm) && fullDeg > 1.f) {
+            armMax = std::max(armMax, fullDeg);
+            armWorst = std::max(armWorst, std::fabs(tailDeg - 0.5f * fullDeg) / fullDeg);
+        }
+    }
+    printf("  core vs full outgoing %.6f deg; arms: largest %.2f deg, worst deviation from half %.4f\n", coreDiff,
+           armMax, armWorst);
+    CHECK(coreDiff < 1e-3f);
+    CHECK(armMax > 1.f && armWorst < 0.05f);
+}
+
+// Review I1 on shipped content: in hiphop.roll-and-step the held core.two-step and core.head-isolation replace
+// hiphop.body-roll at count 8, but two-step has no Chest track. The composed raw pose has no jump when body-roll's
+// tail ends at 8.5: the largest step across 8.5 is no larger than twice the largest step inside the tail.
+TEST(TestRuns_RollAndStepNoSnapAtTailEnd)
+{
+    Lib lib;
+    CHECK(lib.Load());
+    if (!lib.ok) return;
+    lib.reg.tuning.minRunSec = 0;
+    lib.reg.tuning.layerBlendCounts = 0.5;
+    const int pi = lib.P("hiphop.roll-and-step");
+    if (pi < 0) { CHECK(false); return; }
+    RunPlayer rp;
+    rp.Bind(lib.rig, lib.reg, lib.bc);
+    PoseComposer comp;
+    comp.Bind(lib.rig, lib.bc, lib.reg.tuning);
+    rp.Start(Plan(pi, 1, 1), 0, 0);
+    ActiveLayer layers[kMaxComposeLayers];
+    Pose raw = lib.bc.neutral, prev = lib.bc.neutral;
+    float inside = 0, across = 0;
+    const double step = 1.0 / 256;
+    StepTo(&rp, 0, 8.0 - step, layers);
+    for (double c = 8.0 - step; c <= 8.75; c += step) {
+        const int n = rp.Update(c, c * 0.5, (float)(step * 0.5), 120, 0, layers);
+        comp.ComposeLayers(lib.reg, layers, n, 1.f, 1.f, &raw);
+        if (c > 8.0) {
+            const float d = MaxStepDeg(prev, raw);
+            if (c < 8.5 - step / 2) inside = std::max(inside, d);
+            else if (c < 8.5 + 2 * step) across = std::max(across, d);
+        }
+        prev = raw;
+    }
+    printf("  largest raw step: inside the tail %.3f deg, across its end %.3f deg\n", inside, across);
+    CHECK(inside > 0);
+    CHECK(across <= 2 * inside);
 }

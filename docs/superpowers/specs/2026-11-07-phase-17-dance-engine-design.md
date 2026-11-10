@@ -266,11 +266,12 @@ At most one track per joint and property in a motion.
 | `timing` | `{lockConf, softConf, freeRunAfterSec, recoverConf, recoverSec, freeRunBpm}` | 0.8, 0.5, 4, 0.6, 2, 90 | conf 0..1, sec 0..30, bpm 40..220 | 8.2 |
 | `warmup` | `{seconds, lowEnergy, maxSeconds}` | 6, 0.35, 20 | — | 12 |
 | `peakSeconds` | number | 6 | 1..30 | 12 |
-| `smoothingSec` | number | 0.12 | 0..1 | 7.5 |
-| `maxJointSpeedDegPerSec` | number | 720 | 30..3600 | 7.5 |
+| `smoothingSec` | number | 0.12 | 0..1 | 7.6 |
+| `maxJointSpeedDegPerSec` | number | 720 | 30..3600 | 7.6 |
 | `accentMaxDeg` | number | 15 | 0..45 | 7.4 |
 | `accentMaxH` | number | 0.02 | 0..0.1 | 7.4 |
 | `latencyMs` | number | 0 | −500..500 | 11 |
+| `layerBlendCounts` | number | 0.5 | 0..2 | 7.5 |
 
 Every field is optional and missing fields take the default. The file itself is required, and `{}` is valid.
 
@@ -347,7 +348,8 @@ Every field is optional and missing fields take the default. The file itself is 
   "styleHoldCounts": 16, "styleSwitchRatio": 1.25,
   "timing": { "lockConf": 0.8, "softConf": 0.5, "freeRunAfterSec": 4, "recoverConf": 0.6, "recoverSec": 2, "freeRunBpm": 90 },
   "warmup": { "seconds": 6, "lowEnergy": 0.35, "maxSeconds": 20 }, "peakSeconds": 6,
-  "smoothingSec": 0.12, "maxJointSpeedDegPerSec": 720, "accentMaxDeg": 15, "accentMaxH": 0.02, "latencyMs": 0 }
+  "smoothingSec": 0.12, "maxJointSpeedDegPerSec": 720, "accentMaxDeg": 15, "accentMaxH": 0.02, "latencyMs": 0,
+  "layerBlendCounts": 0.5 }
 ```
 
 The shipped `content/dance/` must contain each of these examples, extended as needed (for example the `core.style` and `idle-breathe` files that the index names). The test suite loads all of it with zero errors.
@@ -515,7 +517,7 @@ At every count `c` of a phrase:
 
 **At run time:**
 - **Uncovered regions:** a region that no primary covers keeps the neutral pose.
-- **No overlap inside a phrase:** rules 1 and 2 make same-region conflicts inside a phrase impossible, so run-time resolution is only needed between phrases (cross-fade, section 8.5).
+- **No overlap inside a phrase:** rules 1 and 2 make same-region conflicts inside a phrase impossible, so run-time resolution is only needed between phrases (cross-fade, section 8.5) and during the short blend at a layer switch inside a phrase (7.5).
 - **Clip joints outside the regions:** a clip layer writes only the joints of its declared regions. The joints of the other regions are left to the other layers or to neutral.
 
 **Order:** the region processing order is the fixed order of section 5.1 (`core, head, leftArm, rightArm, leftLeg, rightLeg`), and within a region parents come first. It is deterministic and does not depend on file order.
@@ -530,7 +532,27 @@ The order for each joint is:
 3. **Accent:** `Δ_acc` from the accent track, scaled by `weight`, with each Euler component clamped to ±`accentMaxDeg` (translations to ±`accentMaxH`). It is applied after the primary.
 4. **Intensity:** scales the motion's deviation from neutral, `R ← slerp(R_N, R, i)`, with `i` from section 10.4.
 
-### 7.5 Global post-processing (in this order)
+### 7.5 Blend at layer switches
+
+A layer that starts or ends inside a phrase (for example a primary that switches at count 4 or 8) blends in and out over a short time instead of cutting, so arms and feet do not jump at the switch. The blend is run time only: the layer rules of 7.2 apply to the authored windows `[start, end)`, and the blend never makes authored content invalid. `c` is the count in the phrase (8.1).
+
+1. **Blend length:** `b = layerBlendCounts` (4.8), in counts, default 0.5, range 0..2. `b = 0` gives hard switches (no ramp and no tail).
+2. **Exempt layers:** a whole-phrase layer (start 0, end `lengthCounts`, a looping tracks motion or a clip; it counts from the run start, 8.3) has no ramp and no tail.
+3. **Ramp in:** while `start ≤ c < start + b`, the layer's ramp is `smoothstep((c − start) / b)`.
+   - A layer whose `start` is 0 ramps in only on a later play of the run (play > 0) that the run continued into, when a layer of the previous play has a tail into it. A layer that also played at the end of the previous play (`end = lengthCounts`) is not ramped.
+   - In the first play of a run, a layer at count 0 is not ramped: the run crossfade (8.5) already blends it.
+4. **Tail:** while `end ≤ c < end + b`, the layer stays active and is **outgoing**. Its count and clip time continue.
+   - **Per region:** its held regions (`holdMask`) are those of its own regions that the primaries active in this frame and not outgoing cover. On them it keeps its full weight, and the composer lands on the incoming move.
+   - On its other regions its ramp is `1 − smoothstep((c − end) / b)`: it fades to neutral.
+   - An accent's tail always ramps down, on every region.
+   - **Joints a blending primary does not animate:** a primary that is outgoing or ramping in first forms its own pose at `weight · intensity` from neutral, with neutral on the joints of its regions that its motion does not animate. It then mixes that pose into the joint by its ramp (by 1 on a held region). At a ramp of 1 the joint is exactly the layer's own pose, so nothing that an outgoing layer left there snaps when its tail ends.
+5. **Wrap:** a tail past `lengthCounts` continues in `[0, b)` of the next play, only when the run continues into that play (its planned plays, the minimum hold of 8.4, or a run that carries on with the same phrase), never after the run end.
+6. **No double counting:** a layer is never in its tail and active again in the same frame. When its next activation starts before its tail ends, the tail stops.
+7. **Effective weight:** the layer's weight is `weight · ramp`.
+8. **Order:** the composer applies primaries before accents, and within each role the outgoing layers first, before the other keys of the canonical order (7.3). An outgoing primary at weight 1 and an incoming primary at weight `t` on one region then give `slerp(outgoing, incoming, t)` (at intensity 1).
+9. **Layer cap:** at most 4 layers are active. A run keeps at most 4 layers, and by rule 6 each gives at most one active layer per frame, so tails can never exceed the cap.
+
+### 7.6 Global post-processing (in this order)
 
 After the per-joint composition, every frame:
 1. **Joint limits** (6.7).
@@ -975,7 +997,7 @@ All core tests run with `.\build.ps1 -Test` (it must print `0 failed`), without 
 | P1–P9 | 6.5 | The numerical cases, within 1e-4 |
 | L1 | 7.2 | Two primaries on one region, two accents at once, and a primary gap each give `LAYER_CONFLICT`. An accent on a region with no primary is valid and moves from neutral |
 | L2 | 7.4 | Accent clamp: a 40° accent at weight 0.5 gives 15° (P7); `accentMaxH` clamps the Hips accent |
-| L3 | 7.5 | A 180° step target at 60 fps moves at most 12° in one frame (720°/s) |
+| L3 | 7.6 | A 180° step target at 60 fps moves at most 12° in one frame (720°/s) |
 | L4 | 7.3 | Determinism of region order: shuffling the layer order in the file gives identical poses |
 | K1 | 9.1 | Missing clip: `MISSING_CLIP`, the motion is unusable, its phrase as primary is unusable, and a clip motion as accent is rejected by the validator (9.4) |
 | K2 | 9.2 | At bpmS 100 and `clipBpm` 95 the rate is 1.0526; at 160 it is 1.25 (clamped); the rate changes ≤ 0.5/s |

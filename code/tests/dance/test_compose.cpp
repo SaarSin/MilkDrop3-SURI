@@ -1,9 +1,10 @@
 // test_compose.cpp
 //
 // Phase 17 M3a Task 4: layer composition, joint limits, speed limit and smoothing
-// (dance/compose.*; spec 6.7, 7.3-7.5, 9.3, 10.4, 13.1). Runs on the shipped model with the Mixamo descriptor.
+// (dance/compose.*; spec 6.7, 7.3-7.6, 9.3, 10.4, 13.1). Runs on the shipped model with the Mixamo descriptor.
 // Phase 17 M4 Task 2: the composer split (ComposeLayers, BlendPoses, PostProcess, LayerRegionMask; spec 7.1, 7.4,
-// 7.5, 8.5), partly on the shipped library (content/dance).
+// 7.6, 8.5), partly on the shipped library (content/dance).
+// Phase 17 layer blend: outgoing layers are composed first (spec 7.5 rule 8).
 
 #include "../mini_test.h"
 #include "dance/bind.h"
@@ -904,4 +905,90 @@ TEST(TestCompose_RegionMaskHelper)
     CHECK(LayerRegionMask(reg, clip, l) == (RegionBit(Region::Core) | RegionBit(Region::RightLeg)));
     const int walk = reg.FindMotion("clip.walk");
     CHECK(walk >= 0 && LayerRegionMask(reg, reg.motions[walk], l) != 0u);
+}
+
+// 7.5 rule 8: an outgoing primary A at weight 1 and an incoming primary B at weight t on one joint give
+// slerp(A, B, t), whichever of the two has the lower motion index (outgoing layers are composed first).
+TEST(TestCompose_OutgoingFirstGivesCrossfade)
+{
+    Fx f;
+    CHECK(f.Load());
+    if (!f.ok) return;
+    Motion a = ConstRot("a", Joint::Spine, 20, 0, -10);
+    Motion b = ConstRot("b", Joint::Spine, -15, 10, 5);
+    a.intensityMin = a.intensityMax = 1.f;
+    b.intensityMin = b.intensityMax = 1.f;
+    f.reg.motions.push_back(a);
+    f.reg.motions.push_back(b);
+    f.Bind();
+    PoseComposer pc;
+    pc.Bind(f.rig, f.bc, NoSmoothing());
+    const int spine = f.J(Joint::Spine);
+    float worst = 0;
+    for (int order = 0; order < 2; order++) {
+        const int ma = order == 0 ? 0 : 1, mb = 1 - ma;   // the outgoing motion has the lower, then the higher index
+        Pose pa = SizedPose(f.n), pb = SizedPose(f.n), pr = SizedPose(f.n);
+        const ActiveLayer la = L(ma, false, 1.f, kAllRegions), lb = L(mb, false, 1.f, kAllRegions);
+        pc.ComposeLayers(f.reg, &la, 1, 1.f, 1.f, &pa);
+        pc.ComposeLayers(f.reg, &lb, 1, 1.f, 1.f, &pb);
+        for (float t : { 0.f, 0.25f, 0.5f, 0.8f, 1.f }) {
+            ActiveLayer both[2] = { L(mb, false, t, kAllRegions), L(ma, false, 1.f, kAllRegions) };
+            both[1].outgoing = true;
+            pc.ComposeLayers(f.reg, both, 2, 1.f, 1.f, &pr);
+            const Quat want = Slerp(pa.local[spine].r, pb.local[spine].r, t);
+            worst = std::fmax(worst, AngleBetweenDeg(pr.local[spine].r, want));
+        }
+    }
+    printf("  worst deviation from slerp(outgoing, incoming, t): %.6f deg\n", worst);
+    CHECK(worst < 1e-4f * 57.2958f);   // 1e-4 rad
+}
+
+// 7.5 (review I1): a held outgoing primary A (Spine and Chest) under an incoming primary B that has no Chest track:
+// the Chest is mixed toward neutral by B's ramp, and as the ramp reaches 1 the pose reaches B alone (no snap when
+// A's tail ends), also at an intensity below 1 and an authored weight below 1.
+TEST(TestCompose_TailNoSnapOnUnanimatedJoint)
+{
+    Fx f;
+    CHECK(f.Load());
+    if (!f.ok) return;
+    Motion a = ConstRot("a", Joint::Spine, 20, 0, -10);
+    a.tracks.push_back(MakeTrack(Joint::Chest, "rotationDeg", "linear", { K(0, 15, 5, 0), K(1, 15, 5, 0) }));
+    a.requiredJoints.push_back(Joint::Chest);
+    Motion b = ConstRot("b", Joint::Spine, -15, 10, 5);
+    f.reg.motions.push_back(a);
+    f.reg.motions.push_back(b);
+    f.Bind();
+    PoseComposer pc;
+    pc.Bind(f.rig, f.bc, NoSmoothing());
+    const int chest = f.J(Joint::Chest), spine = f.J(Joint::Spine);
+    const unsigned core = RegionBit(Region::Core);
+    float worstEnd = 0, chestMid = -1, chestA = -1;
+    for (float activity : { 1.f, 0.f }) {
+        for (float wb : { 1.f, 0.7f }) {
+            Pose alone = SizedPose(f.n), both = SizedPose(f.n), outOnly = SizedPose(f.n);
+            ActiveLayer lb = L(1, false, wb, core);
+            pc.ComposeLayers(f.reg, &lb, 1, activity, 1.f, &alone);   // B alone, not blending
+            ActiveLayer out = L(0, false, 1.f, core);
+            out.outgoing = true; out.holdMask = core; out.baseWeight = 1.f;
+            pc.ComposeLayers(f.reg, &out, 1, activity, 1.f, &outOnly);
+            for (float r : { 0.5f, 0.9999f }) {   // the last tail frame has a ramp just below 1
+                ActiveLayer in = L(1, false, wb * r, core);
+                in.ramp = r; in.baseWeight = wb;
+                const ActiveLayer two[2] = { in, out };
+                pc.ComposeLayers(f.reg, two, 2, activity, 1.f, &both);
+                if (r > 0.9f) {
+                    for (int k = 0; k < f.n; k++)
+                        worstEnd = std::fmax(worstEnd, AngleBetweenDeg(both.local[k].r, alone.local[k].r));
+                } else if (activity == 1.f && wb == 1.f) {
+                    chestMid = AngleBetweenDeg(both.local[chest].r, f.bc.neutral.local[chest].r);
+                    chestA = AngleBetweenDeg(outOnly.local[chest].r, f.bc.neutral.local[chest].r);
+                }
+            }
+        }
+    }
+    printf("  ramp 0.9999 vs incoming alone: worst %.6f deg; Chest at ramp 0.5: %.3f deg of %.3f (outgoing)\n",
+           worstEnd, chestMid, chestA);
+    CHECK(spine >= 0 && chest >= 0);
+    CHECK(worstEnd < 0.01f);
+    CHECK(chestA > 5.f && std::fabs(chestMid - 0.5f * chestA) < 0.05f * chestA);
 }

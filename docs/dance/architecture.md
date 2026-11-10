@@ -118,7 +118,9 @@ throw nothing and touch no files (`TestEngine_LongSessionNoAllocation` counts he
    otherwise it is chosen again with no hysteresis. The new run starts on the grid at
    `floor(beat * countRate) / countRate`. The fade lasts `stateFadeSec`, through `Retarget` (the frozen pose) when a
    fade is active.
-4. **The incoming run** is updated. Without a state change, at its end (8.4) the next run is planned: in `Normal` the
+4. **The incoming run** is updated. Without a state change, its end (8.4) is checked first (`AtEnd` does not depend
+   on the frame's `Update`), so a run that carries on is extended before its `Update` and the layer tails of its last
+   play wrap into the next one (7.5). At its end the next run is planned: in `Normal` the
    style is chosen with hysteresis (10.3) unless locked, and in `free-run` only `core` phrases tagged `free-run` are
    played; in the other states the state's phrase is drawn again. It starts at the outgoing run's `EndBeat`, and the
    fade lasts `CrossfadeSeconds` of the incoming phrase (2 counts for the safe motion and neutral), fixed at its start
@@ -137,6 +139,13 @@ throw nothing and touch no files (`TestEngine_LongSessionNoAllocation` counts he
 - **Boundaries** live in counts (`(beat - startBeat) * countRate`), so a tempo change never moves one.
 - **Fallback chain (13.2):** the style's pool, its `fallbackStyle` chain, the character's safe motion (resolved at bind
   time, played as a one-layer 8-count phrase), then the neutral pose with status `NO_ELIGIBLE_CONTENT`.
+- **Blend at layer switches (7.5):** a layer that starts or ends inside a phrase ramps in over `layerBlendCounts`
+  (0.5 counts) and keeps a tail of the same length past its end, flagged `outgoing`. Per region, the tail holds its
+  weight where the incoming primaries cover it (`holdMask`; the composer applies outgoing layers first, so the switch
+  is a slerp from the old move to the new one) and fades to neutral elsewhere; an accent's tail always fades. A
+  blending primary forms its own pose (neutral on joints it does not animate) and mixes it in by its `ramp`, so a
+  ramp of 1 lands exactly on it and nothing snaps when a tail ends. Whole-phrase layers have no
+  ramp and no tail; `layerBlendCounts` 0 gives hard switches.
 - **Track lead:** tracks are evaluated at `count + smoothingSec * bpmS / 60 * countRate` to compensate the
   smoothing lag.
 - **`SetStyle`** (`""` = Auto; an unknown id counts as Auto) is applied at the next planning in `Normal` and shows

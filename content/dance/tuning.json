@@ -20,5 +20,6 @@
   "maxJointSpeedDegPerSec": 720,
   "accentMaxDeg": 15,
   "accentMaxH": 0.02,
-  "latencyMs": 0
+  "latencyMs": 0,
+  "layerBlendCounts": 0.5
 }

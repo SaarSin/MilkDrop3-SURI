@@ -21,7 +21,7 @@ float TrackLeadCounts(float smoothingSec, float bpmS, float countRate)
 
 RunPlayer::RunPlayer()
     : rig_(nullptr), reg_(nullptr), bc_(nullptr), phrase_(-1), safeMotion_(-1), countRate_(1.f), plays_(1),
-      length_(8), endPlays_(1), startBeat_(0), startSec_(0), lastRunCount_(0), minRunSec_(0), nSlots_(0)
+      length_(8), endPlays_(1), startBeat_(0), startSec_(0), lastRunCount_(0), minRunSec_(0), blend_(0), nSlots_(0)
 {
     for (int i = 0; i < kMaxComposeLayers; i++) slots_[i] = Slot{};
 }
@@ -33,6 +33,8 @@ void RunPlayer::Bind(const RigModel& rig, const Registry& reg, const BoundCharac
     bc_ = &bc;
     const double m = reg.tuning.minRunSec;
     minRunSec_ = (Finite(m) && m > 0) ? m : 0;
+    const double b = reg.tuning.layerBlendCounts;
+    blend_ = (Finite(b) && b > 0) ? b : 0;
     safeLayer_ = Layer();
     safeLayer_.role = "primary";
     safeLayer_.start = 0; safeLayer_.end = 8; safeLayer_.weight = 1.f; safeLayer_.stretch = false;
@@ -81,9 +83,8 @@ bool RunPlayer::AddLayer(int motion, bool accent, float weight, unsigned regionM
     s.whole = start <= 0.f && end >= (float)length_ && (isClip || m.loop);
     s.clip = isClip;
     s.clipDuration = duration;
-    s.wasActive = false;
     s.needStart = true;
-    s.lastPlay = -1;
+    s.lastAct = -1;
     return true;
 }
 
@@ -165,35 +166,83 @@ int RunPlayer::Update(double beatPosition, double nowSec, float dtSec, float bpm
     const long long play = (long long)std::floor(run / len);
     const double cip = run - (double)play * len;
     const float lead = (std::isfinite(leadCounts) && leadCounts > 0.f) ? leadCounts : 0.f;
+    const double b = blend_;
+    // 7.5 rule 5: the run continued into this play, so the tails of the previous play wrap into it
+    const bool wrapped = b > 0 && play >= 1 && play < endPlays_;
+
+    // pass 1: the state of each slot (0 absent, 1 in its window, 2 in its tail), its activation, its count in the
+    // layer and its tail position
+    int state[kMaxComposeLayers];
+    long long act[kMaxComposeLayers];
+    double local[kMaxComposeLayers], tailPos[kMaxComposeLayers];
+    unsigned covered = 0;   // the regions of the primaries in their window this frame (whole layers included)
+    for (int i = 0; i < nSlots_; i++) {
+        const Slot& s = slots_[i];
+        state[i] = 0; act[i] = play; local[i] = 0; tailPos[i] = 0;
+        const double st = (double)s.start, en = (double)s.end;
+        if (s.whole) { state[i] = 1; local[i] = run; }
+        else if (st <= cip && cip < en) { state[i] = 1; local[i] = cip - st; }
+        else if (b > 0 && cip >= en && cip < en + b) {                       // rule 4: the tail in this play
+            state[i] = 2; tailPos[i] = cip - en; local[i] = cip - st;
+        } else if (wrapped && cip + len >= en && cip + len < en + b) {      // rule 5: the tail of the previous play
+            state[i] = 2; act[i] = play - 1; tailPos[i] = cip + len - en; local[i] = cip + len - st;
+        }
+        if (state[i] == 1 && !s.accent) covered |= s.regionMask;
+    }
+    // rule 3: a layer at count 0 ramps in on a wrapped play only when a layer of the previous play had a tail into
+    // it (a layer whose window does not start at 0, so its tail is not cut at once, and whose tail passes the end)
+    bool tailIntoPlay = false;
+    if (wrapped)
+        for (int i = 0; i < nSlots_; i++) {
+            const Slot& s = slots_[i];
+            if (!s.whole && s.start > 0.f && (double)s.end + b > len) tailIntoPlay = true;
+        }
+
     int k = 0;
     for (int i = 0; i < nSlots_; i++) {
         Slot& s = slots_[i];
-        const bool active = s.whole || ((double)s.start <= cip && cip < (double)s.end);
-        if (!active) { s.wasActive = false; continue; }
+        if (state[i] == 0) { s.lastAct = -1; continue; }
+        float ramp = 1.f;
+        unsigned hold = 0;
+        if (state[i] == 1 && !s.whole && b > 0 && local[i] < b) {
+            // rule 3; a layer at count 0 in the first play is blended by the run crossfade (8.5), and one that also
+            // played at the end of the previous play (end = length) has nothing to blend from
+            const bool atZero = s.start <= 0.f;
+            if (!atZero || (tailIntoPlay && (double)s.end < len)) ramp = Smoothstep01((float)(local[i] / b));
+        } else if (state[i] == 2) {
+            // rule 4, per region: the regions the incoming primaries cover are held at the full weight, the others
+            // (and every region of an accent) ramp down
+            if (!s.accent) hold = covered & s.regionMask;
+            if (s.accent || hold != s.regionMask) ramp = 1.f - Smoothstep01((float)(tailPos[i] / b));
+        }
         bool restart = false;
-        if (s.whole) restart = s.needStart;                       // once per run
-        else restart = !s.wasActive || play != s.lastPlay;        // each activation, each play
-        s.wasActive = true;
+        if (s.whole) restart = s.needStart;                        // once per run
+        else restart = act[i] != s.lastAct;                        // each activation, each play (not in its tail)
+        s.lastAct = act[i];
         if (s.clip) {
             const Motion& m = reg_->motions[s.motion];
             if (restart) players_[i].Start();                     // t = 0 on the layer's first frame (9.2)
             else players_[i].Advance(dtSec, bpmS, m.clipBpm, m.rateMin, m.rateMax, s.clipDuration);
         }
-        if (restart) { s.needStart = false; s.lastPlay = play; }
-        double count = s.whole ? run : cip - (double)s.start;
+        if (restart) s.needStart = false;
+        double count = local[i];
         if (!s.clip) count += (double)lead;
         if (layers) {
             ActiveLayer& a = layers[k];
             a.motion = s.motion;
             a.accent = s.accent;
-            a.weight = s.weight;
+            a.weight = s.weight * ramp;                           // rule 7
             a.regionMask = s.regionMask;
             a.count = count;
             a.clip = s.clip ? &players_[i] : nullptr;
             a.span = s.end - s.start;
             a.stretch = s.stretch;
+            a.outgoing = state[i] == 2;
+            a.ramp = ramp;
+            a.baseWeight = s.weight;
+            a.holdMask = hold;
         }
-        k++;
+        k++;   // rule 9: one layer per slot at most (rule 6), so k <= nSlots_ <= kMaxComposeLayers
     }
     return k;
 }
