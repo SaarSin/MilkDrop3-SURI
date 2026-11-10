@@ -2,11 +2,15 @@
 //
 // Phase 17 M3a: tests for the figure model loader (figure/figure_model.*), ported from phase 16. The glTF data is built in
 // memory (JSON + base64 data: buffer, or wrapped into a GLB container); only the shipped-model tests read a file.
+// Phase 17 M5 adds the CPU skinning tests (SkinMesh), ported from phase 16.
 
 #include "../mini_test.h"
 #include "figure/figure_model.h"
 #include "dance/rig.h"
+#include "dance/pose.h"
+#include "alloc_count.h"
 #include <nlohmann/json.hpp>
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -567,4 +571,212 @@ TEST(TestFigure_RejectsHugeTotalKeyCount)
             CHECK(m.clips.empty());
         }
     }
+}
+
+// ---- Phase 17 M5: CPU skinning (ported from phase 16's TestFigure_Skin*) -------------------------------------------
+
+namespace {
+
+// Column-major 4x4 (glTF convention): element (row r, col c) is m[c * 4 + r]; C = A * B.
+void Mul(const float* A, const float* B, float* C) {
+    float t[16];
+    for (int c = 0; c < 4; c++)
+        for (int r = 0; r < 4; r++) {
+            float s = 0;
+            for (int k = 0; k < 4; k++) s += A[k * 4 + r] * B[c * 4 + k];
+            t[c * 4 + r] = s;
+        }
+    memcpy(C, t, sizeof(t));
+}
+
+void Identity(float* m) { for (int k = 0; k < 16; k++) m[k] = (k % 5 == 0) ? 1.0f : 0.0f; }
+
+// Inverse of an affine matrix (last row 0 0 0 1).
+void InvAffine(const float* m, float* o) {
+    float a = m[0], b = m[4], c = m[8], d = m[1], e = m[5], f = m[9], g = m[2], h = m[6], i = m[10];
+    float det = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
+    float r[9] = { (e * i - f * h), -(b * i - c * h), (b * f - c * e),
+                   -(d * i - f * g), (a * i - c * g), -(a * f - c * d),
+                   (d * h - e * g), -(a * h - b * g), (a * e - b * d) };   // row-major adjugate
+    Identity(o);
+    for (int rr = 0; rr < 3; rr++)
+        for (int cc = 0; cc < 3; cc++) o[cc * 4 + rr] = r[rr * 3 + cc] / det;
+    for (int rr = 0; rr < 3; rr++)
+        o[12 + rr] = -(o[0 + rr] * m[12] + o[4 + rr] * m[13] + o[8 + rr] * m[14]);
+}
+
+void Translate(float x, float y, float z, float* m) { Identity(m); m[12] = x; m[13] = y; m[14] = z; }
+
+// Chain A -> B -> C, joint world positions (0,0,0), (0,1,0), (0,2,0); one vertex per joint.
+// `order` maps chain position (0 = A, 1 = B, 2 = C) to the joint index. `rootParent` (may be null)
+// is the world matrix of the non-joint ancestor of A.
+FigureModel MakeRig(const int order[3], const float* rootParent) {
+    FigureModel m;
+    m.joints.resize(3);
+    float P[16]; Identity(P);
+    if (rootParent) memcpy(P, rootParent, sizeof(P));
+    for (int pos = 0; pos < 3; pos++) {
+        FigureJoint& j = m.joints[order[pos]];
+        j.parent = pos == 0 ? -1 : order[pos - 1];
+        if (pos == 0) memcpy(j.rootParent, P, sizeof(P)); else Identity(j.rootParent);
+        j.restT[0] = 0; j.restT[1] = pos == 0 ? 0.0f : 1.0f; j.restT[2] = 0;
+        j.restR[0] = j.restR[1] = j.restR[2] = 0; j.restR[3] = 1;
+        j.restS[0] = j.restS[1] = j.restS[2] = 1;
+        float w[16], t[16];
+        Translate(0, (float)pos, 0, t);
+        Mul(P, t, w);
+        InvAffine(w, j.inverseBind);
+        j.name = "j";
+        FigureVertex v;
+        v.pos[0] = 0.1f; v.pos[1] = (float)pos; v.pos[2] = 0.2f;
+        v.nrm[0] = 0; v.nrm[1] = 1; v.nrm[2] = 0;
+        v.uv[0] = v.uv[1] = 0;
+        v.joint[0] = (unsigned char)order[pos]; v.joint[1] = v.joint[2] = v.joint[3] = 0;
+        v.weight[0] = 1; v.weight[1] = v.weight[2] = v.weight[3] = 0;
+        m.vertices.push_back(v);
+    }
+    m.indices = { 0, 1, 2 };
+    m.boundsMin[0] = 0.1f; m.boundsMin[1] = 0; m.boundsMin[2] = 0.2f;
+    m.boundsMax[0] = 0.1f; m.boundsMax[1] = 2; m.boundsMax[2] = 0.2f;
+    return m;
+}
+
+const int kNatural[3] = { 0, 1, 2 };
+const int kChildFirst[3] = { 2, 1, 0 };   // A = joint 2, B = joint 1, C = joint 0
+
+// Everything SkinMesh needs, sized once like FigureSession::Load does.
+struct SkinRig {
+    RigModel rig;
+    std::vector<int> order;
+    Pose pose;
+    std::vector<Mat4> globals;
+    std::vector<float> pos, nrm;
+    explicit SkinRig(const FigureModel& m) {
+        MakeRigModel(m, &rig);
+        order = ParentFirstOrder(rig);
+        pose = RestPose(rig);
+        globals.resize(m.joints.size());
+        pos.resize(m.vertices.size() * 3);
+        nrm.resize(m.vertices.size() * 3);
+    }
+    bool Skin(const FigureModel& m) { return SkinMesh(m, rig, order, pose, &globals, &pos, &nrm); }
+};
+
+}  // namespace
+
+TEST(TestFigure_SkinBindPoseIsIdentity)
+{
+    // Root parent: uniform scale 0.01, 90 degrees about Z, translation (5, -3, 2) (column-major).
+    float P[16]; Identity(P);
+    P[0] = 0.0f;  P[1] = 0.01f; P[4] = -0.01f; P[5] = 0.0f; P[10] = 0.01f;
+    P[12] = 5; P[13] = -3; P[14] = 2;
+    for (int variant = 0; variant < 4; variant++) {
+        const int* ord = (variant & 1) ? kChildFirst : kNatural;
+        FigureModel m = MakeRig(ord, (variant & 2) ? P : nullptr);
+        SkinRig s(m);
+        CHECK(s.Skin(m));
+        for (int v = 0; v < 3; v++) {
+            CHECK(Near(s.pos[v * 3 + 0], m.vertices[v].pos[0]));
+            CHECK(Near(s.pos[v * 3 + 1], m.vertices[v].pos[1]));
+            CHECK(Near(s.pos[v * 3 + 2], m.vertices[v].pos[2]));
+            CHECK(Near(s.nrm[v * 3 + 0], 0.0f) && Near(s.nrm[v * 3 + 1], 1.0f) && Near(s.nrm[v * 3 + 2], 0.0f));
+        }
+    }
+
+    // The shipped model: the rest pose gives the bind vertices.
+    FigureModel m; std::string err;
+    CHECK(LoadShipped(&m, &err));
+    if (m.vertices.empty()) return;
+    SkinRig s(m);
+    CHECK(s.Skin(m));
+    float worstP = 0, worstN = 0;
+    for (size_t v = 0; v < m.vertices.size(); v++)
+        for (int c = 0; c < 3; c++) {
+            const float dp = fabsf(s.pos[v * 3 + c] - m.vertices[v].pos[c]);
+            const float dn = fabsf(s.nrm[v * 3 + c] - m.vertices[v].nrm[c]);
+            if (!(dp <= worstP)) worstP = dp;   // NaN counts as worst
+            if (!(dn <= worstN)) worstN = dn;
+        }
+    CHECK(worstP <= 1e-4f);
+    CHECK(worstN <= 1e-3f);
+    if (!(worstP <= 1e-4f) || !(worstN <= 1e-3f)) printf("  shipped bind pose: worst position %g, normal %g\n", worstP, worstN);
+}
+
+TEST(TestFigure_SkinFollowsJoint)
+{
+    const float h = 0.70710678f;
+    for (int variant = 0; variant < 2; variant++) {
+        const int* ord = variant ? kChildFirst : kNatural;
+        FigureModel m = MakeRig(ord, nullptr);
+        SkinRig s(m);
+        s.pose.local[ord[1]].r = Quat{ 0, 0, h, h };   // joint B: 90 degrees about Z
+        CHECK(s.Skin(m));
+        // A (root) is unchanged. B's vertex is offset (0.1,0,0.2) from the pivot (0,1,0) -> (0,0.1,0.2).
+        // C's vertex is offset (0.1,1,0.2) from the pivot -> (-1,0.1,0.2).
+        CHECK(Near(s.pos[0], 0.1f) && Near(s.pos[1], 0.0f) && Near(s.pos[2], 0.2f));
+        CHECK(Near(s.pos[3], 0.0f) && Near(s.pos[4], 1.1f) && Near(s.pos[5], 0.2f));
+        CHECK(Near(s.pos[6], -1.0f) && Near(s.pos[7], 1.1f) && Near(s.pos[8], 0.2f));
+        CHECK(Near(s.nrm[6], -1.0f) && Near(s.nrm[7], 0.0f) && Near(s.nrm[8], 0.0f));
+    }
+}
+
+TEST(TestFigure_SkinBlendsTwoJoints)
+{
+    FigureModel m = MakeRig(kNatural, nullptr);
+    FigureVertex& v = m.vertices[2];                          // half on C (joint 2), half on B (joint 1)
+    v.joint[1] = 1; v.weight[0] = 0.5f; v.weight[1] = 0.5f;
+    SkinRig s(m);
+    s.pose.local[2].t.x = 2.0f;                               // C slides +2 in x
+    CHECK(s.Skin(m));
+    CHECK(Near(s.pos[6], 0.1f + 1.0f) && Near(s.pos[7], 2.0f) && Near(s.pos[8], 0.2f));
+}
+
+TEST(TestFigure_SkinWrongSizesNoWrite)
+{
+    FigureModel m = MakeRig(kNatural, nullptr);
+    const float kMark = 123.0f;
+    auto marked = [&](const std::vector<float>& b) { for (float f : b) if (f != kMark) return false; return true; };
+    for (int bad = 0; bad < 9; bad++) {
+        SkinRig s(m);
+        std::fill(s.pos.begin(), s.pos.end(), kMark);
+        std::fill(s.nrm.begin(), s.nrm.end(), kMark);
+        Mat4 gm; for (float& f : gm.m) f = kMark;
+        std::fill(s.globals.begin(), s.globals.end(), gm);
+        bool nullOut = false;
+        switch (bad) {
+        case 0: s.globals.resize(2); break;
+        case 1: s.pos.push_back(kMark); break;
+        case 2: s.nrm.resize(6); break;
+        case 3: s.pose.local.resize(2); break;
+        case 4: s.order.pop_back(); break;
+        case 5: s.rig.joints.pop_back(); break;
+        case 6: nullOut = true; CHECK(!SkinMesh(m, s.rig, s.order, s.pose, nullptr, &s.pos, &s.nrm)); break;
+        case 7: nullOut = true; CHECK(!SkinMesh(m, s.rig, s.order, s.pose, &s.globals, nullptr, &s.nrm)); break;
+        case 8: nullOut = true; CHECK(!SkinMesh(m, s.rig, s.order, s.pose, &s.globals, &s.pos, nullptr)); break;
+        }
+        if (!nullOut) CHECK(!s.Skin(m));
+        CHECK(marked(s.pos));
+        CHECK(marked(s.nrm));
+        for (const Mat4& g : s.globals) for (float f : g.m) CHECK(f == kMark);
+    }
+}
+
+TEST(TestFigure_SkinNoAllocation)
+{
+    FigureModel m = MakeRig(kNatural, nullptr);
+    SkinRig s(m);
+    const Mat4* g0 = s.globals.data();
+    const float* p0 = s.pos.data();
+    const float* n0 = s.nrm.data();
+    const long c0 = g_testNewCount;
+    g_testCountNew = true;
+    bool ok = true;
+    for (int i = 0; i < 100; i++) {
+        s.pose.local[1].r = Quat{ 0, 0, sinf(0.01f * i), cosf(0.01f * i) };
+        ok = s.Skin(m) && ok;
+    }
+    g_testCountNew = false;
+    CHECK(ok);
+    CHECK(g_testNewCount == c0);
+    CHECK(s.globals.data() == g0 && s.pos.data() == p0 && s.nrm.data() == n0);
 }

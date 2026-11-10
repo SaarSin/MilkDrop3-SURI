@@ -6,6 +6,7 @@
 // Pure code: no D3D, no window. All types live in namespace dance.
 #pragma once
 
+#include "dance/pose.h"
 #include "dance/rig.h"
 #include <stddef.h>
 #include <stdint.h>
@@ -60,5 +61,15 @@ int FindClip(const FigureModel& m, const char* name);
 // joints (skin order), rootAncestors (first root joint's rootParent), height = boundsMax.y - boundsMin.y,
 // clips with tracks and animatedJoints (sorted joint indices that have a track).
 void MakeRigModel(const FigureModel& m, RigModel* out);
+
+// Phase 17 M5: CPU skinning (ported from phase 16).
+// Pre-sized buffers: globals >= joints, pos/nrm == 3 * vertices; otherwise returns false and writes nothing.
+// Also false (nothing written) unless rig.joints and order have the model's joint count and pose.local at least that.
+// Skin matrix of joint j = G_j * inverseBind_j (G from ComputeGlobals, root ancestors included). No allocation.
+// *globals is scratch: on return it holds the skin matrices (G_j * inverseBind_j), not the bare globals.
+// pos gets the skinned positions, nrm the skinned normals (upper 3x3 of the blended skin matrix, normalised;
+// a degenerate normal becomes (0, 1, 0)). Influences with weight <= 0 or a joint index out of range are skipped.
+bool SkinMesh(const FigureModel& m, const RigModel& rig, const std::vector<int>& order, const Pose& pose,
+              std::vector<Mat4>* globals, std::vector<float>* pos, std::vector<float>* nrm);
 
 } // namespace dance

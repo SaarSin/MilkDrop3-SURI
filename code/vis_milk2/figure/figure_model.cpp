@@ -432,4 +432,43 @@ void MakeRigModel(const FigureModel& m, RigModel* out) {
     }
 }
 
+bool SkinMesh(const FigureModel& m, const RigModel& rig, const std::vector<int>& order, const Pose& pose,
+              std::vector<Mat4>* globals, std::vector<float>* pos, std::vector<float>* nrm)
+{
+    const size_t nj = m.joints.size(), nv = m.vertices.size();
+    if (!globals || !pos || !nrm) return false;
+    if (rig.joints.size() != nj || pose.local.size() < nj || order.size() != nj) return false;
+    if (globals->size() < nj || pos->size() != nv * 3 || nrm->size() != nv * 3) return false;
+
+    // G_j (root ancestors included), then in place the skin matrix G_j * inverseBind_j
+    ComputeGlobals(rig, order, pose, globals);
+    Mat4* skin = globals->data();
+    for (size_t j = 0; j < nj; j++) {
+        Mat4 ib;
+        memcpy(ib.m, m.joints[j].inverseBind, sizeof(ib.m));
+        skin[j] = Mat4Mul(skin[j], ib);
+    }
+
+    float* po = pos->data();
+    float* no = nrm->data();
+    for (size_t v = 0; v < nv; v++) {
+        const FigureVertex& fv = m.vertices[v];
+        float p[3] = { 0, 0, 0 }, n[3] = { 0, 0, 0 };
+        for (int k = 0; k < 4; k++) {
+            const float w = fv.weight[k];
+            if (!(w > 0.0f) || fv.joint[k] >= nj) continue;
+            const float* M = skin[fv.joint[k]].m;
+            for (int r = 0; r < 3; r++) {
+                p[r] += w * (M[r] * fv.pos[0] + M[4 + r] * fv.pos[1] + M[8 + r] * fv.pos[2] + M[12 + r]);
+                n[r] += w * (M[r] * fv.nrm[0] + M[4 + r] * fv.nrm[1] + M[8 + r] * fv.nrm[2]);   // upper 3x3 only
+            }
+        }
+        const float l = sqrtf(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+        if (l > 1e-12f && isfinite(l)) { n[0] /= l; n[1] /= l; n[2] /= l; } else { n[0] = 0; n[1] = 1; n[2] = 0; }
+        memcpy(po + v * 3, p, sizeof(p));
+        memcpy(no + v * 3, n, sizeof(n));
+    }
+    return true;
+}
+
 } // namespace dance
