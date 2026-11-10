@@ -244,6 +244,23 @@ TEST(TestContent_IndexComplete)
     fs::remove_all(root);
 }
 
+TEST(TestContent_ToTextEscapesControlChars)
+{
+    Diagnostics d;
+    d.Add("CODE", "\t", "/p\x7f", std::string("a\nb\x01"));
+    d.Add("X\r", "f", "", "ok");
+    const std::string t = d.ToText();
+    CHECK(t.find("a\\x0Ab\\x01") != std::string::npos);
+    CHECK(t.find("\\x09") != std::string::npos);
+    CHECK(t.find("\\x7F") != std::string::npos);
+    CHECK(t.find("X\\x0D ") != std::string::npos);
+    size_t nl = 0;
+    for (char c : t) if (c == '\n') nl++;
+    CHECK(nl == d.items.size());
+    CHECK(t.find('\x01') == std::string::npos);
+    CHECK(t.find('\r') == std::string::npos);
+}
+
 TEST(TestContent_DiagText)
 {
     Diagnostics d;

@@ -305,8 +305,28 @@ CompatibilityReport BindCharacter(const RigModel& rig, const Character& desc, co
     if (n > 0) {
         std::vector<Mat4> g(n, Mat4Identity());
         ComputeGlobals(rig, bc.order, RestPose(rig), &g);
-        for (size_t k = 0; k < n && k < g.size(); k++)
-            if (!Mat4ScaleIsUniform(g[k], 0.01f)) rep.warnings.push_back("NONUNIFORM_SCALE " + rig.joints[k].name);
+        // one line per code: "<CODE> <first joint> (+N more)"
+        int nonUniform = 0, negative = 0;
+        std::string firstNonUniform, firstNegative;
+        for (size_t k = 0; k < n && k < g.size(); k++) {
+            if (!Mat4ScaleIsUniform(g[k], 0.01f)) {
+                if (nonUniform++ == 0) firstNonUniform = rig.joints[k].name;
+            }
+            const float* m = g[k].m;   // column-major: determinant of the upper 3x3
+            const float det = m[0] * (m[5] * m[10] - m[9] * m[6])
+                            - m[4] * (m[1] * m[10] - m[9] * m[2])
+                            + m[8] * (m[1] * m[6] - m[5] * m[2]);
+            if (det < 0.0f) {
+                if (negative++ == 0) firstNegative = rig.joints[k].name;
+            }
+        }
+        const auto collapsed = [](const char* code, int count, const std::string& first) {
+            std::string w = std::string(code) + " " + first;
+            if (count > 1) w += " (+" + std::to_string(count - 1) + " more)";
+            return w;
+        };
+        if (nonUniform > 0) rep.warnings.push_back(collapsed("NONUNIFORM_SCALE", nonUniform, firstNonUniform));
+        if (negative > 0) rep.warnings.push_back(collapsed("NEGATIVE_SCALE", negative, firstNegative));
     }
 
     // motions

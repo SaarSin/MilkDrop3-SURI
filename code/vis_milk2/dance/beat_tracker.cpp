@@ -55,6 +55,7 @@ void BeatTracker::Reset() {
 }
 
 void BeatTracker::Add(float bass, float mid, float treb, float dtSec) {
+    const bool hitch = dtSec > kMaxFrameDt;     // a hitch frame (also +inf); NaN and negative fail this test
     dtSec = SanitizeDt(dtSec);                  // spec 13.1: bad -> 0, long -> 0.25 s
     if (dtSec <= 0.f) return;
     m_in[0] = Pos(bass); m_in[1] = Pos(mid); m_in[2] = Pos(treb);
@@ -73,7 +74,7 @@ void BeatTracker::Add(float bass, float mid, float treb, float dtSec) {
         for (int i = 0; i < 3; i++) m_prevLog[i] = logf(m_in[i] + eps);
     }
 
-    m_frameTicks += (dtSec * kRate - m_frameTicks) * kFrameAlpha;
+    if (!hitch) m_frameTicks += (dtSec * kRate - m_frameTicks) * kFrameAlpha;   // a hitch is not a frame duration
     // The new levels start m_acc into the current tick interval; the first tick that sees them places
     // the onset by that fraction (the rest of it goes to the next tick), so an onset's position in the
     // ring keeps its sub-tick time instead of snapping to the next tick.
@@ -83,12 +84,12 @@ void BeatTracker::Add(float bass, float mid, float treb, float dtSec) {
     m_acc += dtSec;
     while (m_acc >= (double)kDt) {
         m_acc -= (double)kDt;
-        Tick(frac);
+        Tick(frac, hitch);
         frac = 0.f;
     }
 }
 
-void BeatTracker::Tick(float frac) {
+void BeatTracker::Tick(float frac, bool rebase) {
     // --- onset ---
     float onset = 0.f;
     static const float kW[3] = { 2.f, 1.f, 1.f };
@@ -98,6 +99,9 @@ void BeatTracker::Tick(float frac) {
         onset += kW[i] * Pos(l - m_prevLog[i]);
         m_prevLog[i] = l;
     }
+    // A hitch frame: the levels after it are not a step that happened inside it, so the call adds no onset; the log
+    // levels above are re-based to the current input instead (ruling 19).
+    if (rebase) onset = 0.f;
     // sub-tick placement: an onset whose levels began 'frac' of a tick before the previous tick ended
     // sits at (this tick + frac); split it linearly between this tick and the next (a whole tick of
     // delay, as for an onset that starts exactly on a tick)

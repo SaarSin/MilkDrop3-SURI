@@ -31,7 +31,8 @@ public:
     static const int kPhaseBins = 32;  // period folding resolution (1/32 beat)
 
 private:
-    void Tick(float frac);            // frac: sub-tick start of new levels (see Add)
+    friend struct BeatTrackerTestAccess;   // tests read the onset ring
+    void Tick(float frac, bool rebase);   // frac: sub-tick start of new levels (see Add); rebase: no onset (hitch)
     void UpdateTempo();
     void AcceptTempo(float bpm);
     void UpdatePhase();

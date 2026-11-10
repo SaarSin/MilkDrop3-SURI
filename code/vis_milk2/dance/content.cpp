@@ -455,8 +455,20 @@ void Diagnostics::Sort()
 
 std::string Diagnostics::ToText() const
 {
+    // bytes below 0x20 and 0x7F become \xNN (upper-case hex), so every item stays on one line
+    const auto esc = [](const std::string& s) {
+        static const char hex[] = "0123456789ABCDEF";
+        std::string o;
+        o.reserve(s.size());
+        for (char ch : s) {
+            const unsigned char c = (unsigned char)ch;
+            if (c < 0x20 || c == 0x7F) { o += "\\x"; o += hex[c >> 4]; o += hex[c & 15]; }
+            else o += ch;
+        }
+        return o;
+    };
     std::string t;
-    for (const Diag& g : items) t += g.code + " " + g.file + "#" + g.pointer + " " + g.message + "\n";
+    for (const Diag& g : items) t += esc(g.code) + " " + esc(g.file) + "#" + esc(g.pointer) + " " + esc(g.message) + "\n";
     return t;
 }
 

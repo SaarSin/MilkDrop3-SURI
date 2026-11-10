@@ -5,8 +5,10 @@
 
 #include "../mini_test.h"
 #include "dance/beat_tracker.h"
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <vector>
 
 using namespace dance;
 
@@ -402,4 +404,47 @@ TEST(TestBeat_TripletHatsNotOneAndHalf) {
     // the tempo prior favours 106 over 70 (0.99 vs 0.87). It failed the same way before M4. Printed only.
     printf("  triplet hats 70 BPM @ 30 fps (known limit, not checked): %.1f %%\n",
            TripletHatsOkShare(70.0, 30.0, 5.0, 30.0) * 100.0);
+}
+
+// Tests read the onset ring through this friend.
+namespace dance {
+struct BeatTrackerTestAccess {
+    static int Head(const BeatTracker &bt) { return bt.m_head; }
+    static float Ring(const BeatTracker &bt, int idx) { return bt.m_ring[(idx % BeatTracker::kRingLen + BeatTracker::kRingLen) % BeatTracker::kRingLen]; }
+    static float Carry(const BeatTracker &bt) { return bt.m_carry; }
+};
+}
+
+// A hitch frame (dt over kMaxFrameDt) must not add an onset: the 25 ticks it covers would otherwise carry the whole
+// level step of the frame after it (here a click) as one onset at the wrong time. Recorded: the confidence dip after
+// a hitch comes from the 0.25 s of music the tracker never sees (the dip is the same with and without the fix), so
+// the test asserts the onset itself: nothing the hitch call writes exceeds the 95th percentile of the onsets before it.
+TEST(TestBeat_HitchNoConfidenceDent) {
+    BeatTracker bt;
+    Clicks c(120.0, 60.0);
+    for (long i = 0; i < 20 * 60; i++) c.Step(bt);        // the next frame is a click; the last one was quiet
+    const float before = bt.Snapshot(0.f).confidence;
+    CHECK(before > 0.5f);
+    std::vector<float> hist;
+    for (int i = 1; i <= BeatTracker::kRingLen; i++) hist.push_back(BeatTrackerTestAccess::Ring(bt, BeatTrackerTestAccess::Head(bt) - i));
+    std::sort(hist.begin(), hist.end());
+    const float p95 = hist[(size_t)(hist.size() * 95 / 100)];
+    const int head0 = BeatTrackerTestAccess::Head(bt);
+    // one hitch Add (dt 1.0) with the levels of the frame after it: a click
+    bt.Add(1.0f, 0.6f, 0.4f, 1.0f);
+    c.lastBeat = (long)floor(c.t * c.bpm / 60.0);
+    c.t += 0.25;   // the tracker saw 0.25 s (kMaxFrameDt): keep the signal timeline in step
+    const int added = BeatTrackerTestAccess::Head(bt) - head0;
+    CHECK(added == 25);
+    float worst = BeatTrackerTestAccess::Carry(bt);
+    for (int i = 0; i < added; i++) worst = fmaxf(worst, BeatTrackerTestAccess::Ring(bt, head0 + i));
+    CHECK(worst <= p95 + 1e-6f);
+    float minConf = 1.f;
+    for (long i = 0; i < 6 * 60; i++) {
+        c.Step(bt);
+        float cf = bt.Snapshot(0.f).confidence;
+        if (cf < minConf) minConf = cf;
+    }
+    printf("  hitch: p95 %.4f, hitch onset %.4f, confidence before %.3f, minimum after %.3f\n", p95, worst, before, minConf);
+    CHECK(minConf > 0.5f);   // the hitch does not break the tempo lock
 }
