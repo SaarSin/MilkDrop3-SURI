@@ -3708,12 +3708,14 @@ void CPlugin::FigureUpdate(int redraw)
         }
         if (m_figSession->LoadCount() != loadsBefore || !r.ok)   // a load that did the work (not the cached result)
         {
-            if (r.ok)
-                FigureWriteErrorsFile(GetConfigIniFile(), std::string(), true);
-            else if (!r.errorsText.empty())
+            // written when there are errors to report, deleted otherwise (a success, or a failure before the
+            // content was checked), so a stale file cannot mislead (ruling 9)
+            if (!r.ok && !r.errorsText.empty())
                 FigureWriteErrorsFile(GetConfigIniFile(), r.errorsText, false);
+            else
+                FigureWriteErrorsFile(GetConfigIniFile(), std::string(), true);
             for (size_t i = 0; i < r.log.size(); i++)
-                LOG(L"Figure: %.400s", FigureWide(r.log[i]).c_str());
+                LOG(L"%.400s", FigureWide(r.log[i]).c_str());   // the session's lines start with "Figure: "
         }
         if (!r.ok)
         {
@@ -5896,11 +5898,12 @@ LRESULT CPlugin::MyWindowProc(HWND hWnd, unsigned uMsg, WPARAM wParam, LPARAM lP
 				// a list, menu or K / Y prompt has the keys: swallow the key so it neither acts nor closes them
 				if (ctrlCmd != Cmd::None)
 				{
-					const AppSnapshot snap = GetAppSnapshot();
+					// SURI: only a figure key scans models\ for the model
+					const bool bFigureKey = ctrlCmd >= Cmd::FigureToggle && ctrlCmd <= Cmd::FigureActivityHigh;
+					const AppSnapshot snap = GetAppSnapshot(bFigureKey);
 					if (!QueryState(ctrlCmd, snap).enabled)
 					{
 						// SURI: a figure key with no model (and no prompt open) still says why (spec 17)
-						const bool bFigureKey = ctrlCmd >= Cmd::FigureToggle && ctrlCmd <= Cmd::FigureActivityHigh;
 						if (bFigureKey && !snap.figureHasModel && !snap.textEditActive && !snap.inputModeOpen)
 						{
 							wchar_t msg[] = L"Figure: no model";
@@ -6376,7 +6379,7 @@ bool CPlugin::DispatchCommand(Cmd c, HWND hWnd)
 
 	case Cmd::PresetDelete:
 		{
-			AppSnapshot s = GetAppSnapshot();
+			AppSnapshot s = GetAppSnapshot(false);
 			if (!s.canDeleteCurrent || s.textEditActive)
 				return false;
 		}
@@ -6562,7 +6565,7 @@ bool CPlugin::DispatchCommand(Cmd c, HWND hWnd)
 		return true;
 
 	case Cmd::SpriteLaunchPrompt:	// 'k', then two digits: milk2_img.ini [imgNN]
-		if (GetAppSnapshot().textEditActive)
+		if (GetAppSnapshot(false).textEditActive)
 			return false;
 		m_nNumericInputMode   = NUMERIC_INPUT_MODE_SPRITE;
 		m_nNumericInputNum    = 0;
@@ -6572,7 +6575,7 @@ bool CPlugin::DispatchCommand(Cmd c, HWND hWnd)
 		return true;
 
 	case Cmd::MessagePrompt:		// 'y', then two digits: milk2_msg.ini [messageNN]
-		if (GetAppSnapshot().textEditActive)
+		if (GetAppSnapshot(false).textEditActive)
 			return false;
 		ReadCustomMessages();	// pick up edits made since the start
 		m_nNumericInputMode   = NUMERIC_INPUT_MODE_CUST_MSG;
@@ -6700,7 +6703,7 @@ bool CPlugin::DispatchCommand(Cmd c, HWND hWnd)
 	}
 }
 
-AppSnapshot CPlugin::GetAppSnapshot() const
+AppSnapshot CPlugin::GetAppSnapshot(bool bFigureModel) const
 {
 	AppSnapshot s;
 	s.presetLockedByUser = m_bPresetLockedByUser;
@@ -6733,8 +6736,8 @@ AppSnapshot CPlugin::GetAppSnapshot() const
 	s.antiFlicker        = (int)m_pState->m_calm.antiFlicker;   // SURI: calm motion
 	s.hasPresetFile      = m_szCurrentPresetFile[0] != 0;
 	s.calmMeterOn        = m_bCalmMeter;   // SURI: calm meter (phase 15)
-	// SURI: dancing figure (phase 17); FigureModelExists is a directory scan, so only menus and commands get here
-	s.figureHasModel     = FigureModelExists();
+	// SURI: dancing figure (phase 17); FigureModelExists is a directory scan, so only menus and figure commands ask for it
+	s.figureHasModel     = bFigureModel ? FigureModelExists() : (m_figSession && m_figSession->Loaded());
 	s.figurePreset       = m_pState->m_nFigure;
 	s.figureGlobal       = m_bFigure;
 	s.figureOn           = m_bFigureOn && m_figSession && m_figSession->Loaded();

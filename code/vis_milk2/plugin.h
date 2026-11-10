@@ -686,7 +686,7 @@ public:
 	    bool		ReversePropagatePoint(float fx, float fy, float *fx2, float *fy2);
 	    int 		HandleRegularKey(WPARAM wParam);
 	    bool		DispatchCommand(Cmd c, HWND hWnd);	// SURI: true if handled; false -> caller continues the old key path
-	    AppSnapshot	GetAppSnapshot() const;			// SURI: menu state (fullscreen/stretch are filled in by the window code)
+	    AppSnapshot	GetAppSnapshot(bool bFigureModel = true) const;	// SURI: menu state (fullscreen/stretch are filled in by the window code); bFigureModel false skips the models\ scan (figureHasModel is then true only while loaded)
 	    FxState		m_fx;							// SURI: live shader effects, injected into the comp shader text on every preset load
 	    void		ApplyFxToState(CState* pState);	// SURI: upgrades comp to ps_2_0 if needed, then injects m_fx into pState's comp text
 	    void		RefreshFx();					// SURI: re-injects into the current preset and recompiles its comp shader (and a preset still loading)
