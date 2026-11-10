@@ -150,6 +150,23 @@ TEST(TestPose_SpecP8)
     CHECK(AngleBetweenDeg(u, QX(5)) < 0.01f);
 }
 
+TEST(TestPose_LimitsLargeRotations)
+{
+    // a pitch of 120 is ToEulerDeg [60, 180, 180]; the limit clamps the nearer triple [120, 0, 0] -> [30, 0, 0]
+    LimitsDeg lim = { { -30, -180, -180 }, { 30, 180, 180 } };
+    CHECK(!WithinLimits(QX(120), lim));
+    CHECK(AngleBetweenDeg(LimitRelativeRotation(QX(120), lim), QX(30)) < 0.05f);
+    CHECK(WithinLimits(QX(25), lim));
+    // wide limits keep any rotation, including a turn of the whole body
+    LimitsDeg wide = { { -180, -180, -180 }, { 180, 180, 180 } };
+    const Quat back = FromEulerDeg(0, 180, 0), odd = FromEulerDeg(130, -170, 100);
+    CHECK(WithinLimits(back, wide) && WithinLimits(odd, wide));
+    CHECK(AngleBetweenDeg(LimitRelativeRotation(odd, wide), odd) < 0.05f);
+    // accents: clamp the nearer triple, so [120, 0, 0] clamps to [15, 0, 0], not to [15, 15, 15]
+    const Vec3 a = ClampAccentDeg(ToEulerDegNearest(QX(120)), 1.0f, 15.0f);
+    CHECK(NearV(a, 15, 0, 0, 0.01f));
+}
+
 TEST(TestPose_SpecP9)
 {
     Vec3 z = { 0, 0, 0 };

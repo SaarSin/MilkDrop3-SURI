@@ -29,7 +29,12 @@ void ApplyCharacterDeltas(const RigModel& rig, const std::vector<int>& order,
 void ComputeGlobals(const RigModel& rig, const std::vector<int>& order, const Pose& pose, std::vector<Mat4>* globals);
 
 struct LimitsDeg { float lo[3]; float hi[3]; };            // x, y, z in character-space Euler (6.3)
-Quat LimitRelativeRotation(const Quat& relative, const LimitsDeg& lim);   // ToEulerDeg, clamp, FromEulerDeg
+// True when either Euler triple of `relative` (ToEulerDeg or its EulerAltDeg) is inside the limits.
+bool WithinLimits(const Quat& relative, const LimitsDeg& lim);
+// Clamps the Euler triple of `relative` to the limits: an inside triple is kept; otherwise the ToEulerDegNearest
+// triple is clamped (for rotations within +-90 that is ToEulerDeg, as before). Large rotations clamp sensibly.
+Quat LimitRelativeRotation(const Quat& relative, const LimitsDeg& lim);
 Vec3 ClampAccentDeg(const Vec3& eulerDeg, float weight, float maxDeg);    // each component (v*weight) clamped to +-maxDeg
+                                                                          // (pass ToEulerDegNearest of the delta)
 
 } // namespace dance
