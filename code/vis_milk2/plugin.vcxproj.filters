@@ -220,6 +220,12 @@
     <ClCompile Include="figure\figure_model.cpp">
       <Filter>figure</Filter>
     </ClCompile>
+    <ClCompile Include="figure\figure_motion.cpp">
+      <Filter>figure</Filter>
+    </ClCompile>
+    <ClCompile Include="figure\figure_render_win32.cpp">
+      <Filter>figure</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <Image Include="plugin_icon.ico">
@@ -336,6 +342,12 @@
       <Filter>dance</Filter>
     </ClInclude>
     <ClInclude Include="figure\figure_model.h">
+      <Filter>figure</Filter>
+    </ClInclude>
+    <ClInclude Include="figure\figure_motion.h">
+      <Filter>figure</Filter>
+    </ClInclude>
+    <ClInclude Include="figure\figure_render_win32.h">
       <Filter>figure</Filter>
     </ClInclude>
     <ClInclude Include="resstrings.h">
