@@ -142,7 +142,10 @@ xcopy /Y /Q "$(RepoRoot)content\MODELS-LICENSE.md" "$(OutDir)plugins\Milkdrop2\m
     <ClCompile Include="menu.cpp" />
     <ClCompile Include="Milkdrop2PcmVisualizer.cpp" />
     <ClCompile Include="milkdropfs.cpp" />
-    <ClCompile Include="plugin.cpp" />
+    <ClCompile Include="plugin.cpp">
+      <!-- SURI: C++17 for figure/figure_session.h (<filesystem>); the old for-scope rule stays as in the project -->
+      <LanguageStandard>stdcpp17</LanguageStandard>
+    </ClCompile>
     <ClCompile Include="pluginshell.cpp" />
     <ClCompile Include="state.cpp" />
     <ClCompile Include="support.cpp" />
@@ -252,6 +255,10 @@ xcopy /Y /Q "$(RepoRoot)content\MODELS-LICENSE.md" "$(OutDir)plugins\Milkdrop2\m
       <LanguageStandard>stdcpp17</LanguageStandard>
       <ForceConformanceInForLoopScope>true</ForceConformanceInForLoopScope>
     </ClCompile>
+    <ClCompile Include="figure\figure_session.cpp">
+      <LanguageStandard>stdcpp17</LanguageStandard>
+      <ForceConformanceInForLoopScope>true</ForceConformanceInForLoopScope>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <Image Include="plugin_icon.ico" />
@@ -297,6 +304,7 @@ xcopy /Y /Q "$(RepoRoot)content\MODELS-LICENSE.md" "$(OutDir)plugins\Milkdrop2\m
     <ClInclude Include="figure\figure_model.h" />
     <ClInclude Include="figure\figure_motion.h" />
     <ClInclude Include="figure\figure_render_win32.h" />
+    <ClInclude Include="figure\figure_session.h" />
     <ClInclude Include="..\audio\cleanup.h" />
     <ClInclude Include="..\audio\common.h" />
     <ClInclude Include="..\audio\device-watch.h" />
