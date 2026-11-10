@@ -84,8 +84,7 @@ if exist "$(RepoRoot)content\presets" xcopy /Y /Q /E /I /D "$(RepoRoot)content\p
 if exist "$(RepoRoot)content\textures" xcopy /Y /Q /E /I /D "$(RepoRoot)content\textures" "$(OutDir)plugins\Milkdrop2\textures"
 if exist "$(OutDir)plugins\Milkdrop2\dance" rmdir /S /Q "$(OutDir)plugins\Milkdrop2\dance"
 xcopy /Y /Q /E /I "$(RepoRoot)content\dance" "$(OutDir)plugins\Milkdrop2\dance"
-if exist "$(RepoRoot)content\models" xcopy /Y /Q /E /I /D "$(RepoRoot)content\models" "$(OutDir)plugins\Milkdrop2\models"
-xcopy /Y /Q "$(RepoRoot)content\MODELS-LICENSE.md" "$(OutDir)plugins\Milkdrop2\models\"</Command>
+powershell -NoProfile -ExecutionPolicy Bypass -File "$(RepoRoot)tools\stage-models.ps1" -Dest "$(OutDir)plugins\Milkdrop2\models"</Command>
     </PostBuildEvent>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)'=='Debug'">

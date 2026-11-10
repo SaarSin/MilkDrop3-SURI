@@ -191,9 +191,11 @@ Tests live in `code/tests/dance/` (fixtures in `code/tests/dance/fixtures/`). Th
 
 ## Build integration
 
-`plugin.vcxproj` builds C++14 by default (only `now_playing_winrt.cpp` is stdcpp17). The
-`dance/*.cpp` and `figure/figure_model.cpp` entries carry a per-file `stdcpp17` (done in M5), so
-the old MilkDrop sources stay on C++14.
+`plugin.vcxproj` builds C++14 by default. These files carry a per-file `stdcpp17`:
+`features/now_playing_winrt.cpp`, all `dance/*.cpp`, all four `figure/*.cpp` (`figure_model`,
+`figure_motion`, `figure_render_win32`, `figure_session`) and `plugin.cpp` (it includes
+`figure/figure_session.h`, which needs `<filesystem>`; done in M5). The other old MilkDrop
+sources stay on C++14.
 
 The engine is compiled and linked into the plugin (done in M5). The unit test project builds
 the same sources.
@@ -202,9 +204,11 @@ The post-build step stages the content next to the exe (done in M5):
 
 - `content/dance` is mirrored to `plugins\Milkdrop2\dance` (delete, then copy), so a stale
   unlisted file cannot fail `CheckIndexComplete`.
-- `content/models` is copied to `plugins\Milkdrop2\models` with `/D` (no delete), so a model the
-  user dropped there survives a rebuild.
-- `MODELS-LICENSE.md` is copied into `models\`.
+- `tools/stage-models.ps1` copies only the models listed in `content/models/SHIPPED.txt` (and
+  `MODELS-LICENSE.md`) into `plugins\Milkdrop2\models`. It is the same list and script that
+  `build.ps1 -Package` uses, so the dev build runs on the model that ships. Any `.glb` in the build's
+  `models\` that is not on the list is deleted (MilkDrop uses the first `.glb` in alphabetical order, so
+  an old or local copy would win). To try another model in a dev build, add it to the list.
 
 ## Content
 

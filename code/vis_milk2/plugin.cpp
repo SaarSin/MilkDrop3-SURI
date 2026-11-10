@@ -5107,9 +5107,12 @@ void CPlugin::DrawInfoCard(RECT* pCard, int* upper_right_corner_y, int xL, int x
         UiText(it.f, it.s.c_str(), &r, DT_SINGLELINE, it.color);
         x += it.w;
     }
+    // SURI: the bottom of the name / meta rows, matching innerH (after a name with no meta row, y already holds
+    // the gap)
+    const int rowsBottom = (nameH && !metaH) ? y - lineGap : y + metaH;
     if (meterH)
     {
-        const int my = y + metaH + lineGap;
+        const int my = rowsBottom + lineGap;
         RECT r = { pCard->left + padX, my, pCard->left + padX + innerW, my + meterH };
         UiText(fMeta, meter.c_str(), &r, DT_SINGLELINE, meterColor);
         if (meter2H)
@@ -5121,7 +5124,7 @@ void CPlugin::DrawInfoCard(RECT* pCard, int* upper_right_corner_y, int xL, int x
     }
     if (figH)
     {
-        const int fy = y + metaH + (meterH ? lineGap + meterH : 0) + (meter2H ? lineGap + meter2H : 0) + lineGap;
+        const int fy = rowsBottom + (meterH ? lineGap + meterH : 0) + (meter2H ? lineGap + meter2H : 0) + lineGap;
         RECT r = { pCard->left + padX, fy, pCard->left + padX + innerW, fy + figH };
         UiText(fMeta, figLine.c_str(), &r, DT_SINGLELINE, CARD_TEXT_2);
     }
@@ -5900,14 +5903,26 @@ LRESULT CPlugin::MyWindowProc(HWND hWnd, unsigned uMsg, WPARAM wParam, LPARAM lP
 				{
 					// SURI: only a figure key scans models\ for the model
 					const bool bFigureKey = ctrlCmd >= Cmd::FigureToggle && ctrlCmd <= Cmd::FigureActivityHigh;
+					// SURI: a held figure key acts once (lParam bit 30 = the key was already down), so an
+					// auto-repeat neither rewrites the preset file nor re-creates the D3D objects
+					if (bFigureKey && (lParam & (1 << 30)))
+						return 0;
 					const AppSnapshot snap = GetAppSnapshot(bFigureKey);
 					if (!QueryState(ctrlCmd, snap).enabled)
 					{
-						// SURI: a figure key with no model (and no prompt open) still says why (spec 17)
-						if (bFigureKey && !snap.figureHasModel && !snap.textEditActive && !snap.inputModeOpen)
+						// SURI: a figure key that can't act (and no prompt open) still says why (spec 17)
+						if (bFigureKey && !snap.textEditActive && !snap.inputModeOpen)
 						{
-							wchar_t msg[] = L"Figure: no model";
-							AddError(msg, 2.5f, ERR_NOTIFY, false);
+							if (!snap.figureHasModel)
+							{
+								wchar_t msg[] = L"Figure: no model";
+								AddError(msg, 2.5f, ERR_NOTIFY, false);
+							}
+							else if (ctrlCmd == Cmd::FigureToggle && !snap.hasPresetFile)
+							{
+								wchar_t msg[] = L"Figure: no preset file";
+								AddError(msg, 2.5f, ERR_NOTIFY, false);
+							}
 						}
 						return 0;
 					}

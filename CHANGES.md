@@ -163,12 +163,12 @@ A 3D skeleton figure that dances to the music, drawn on top of the picture. It i
   - **Ctrl+Shift+5** turns the figure on or off (saved in `milk2.ini` as `bFigure`).
   - **Ctrl+5** sets it for the current preset: follow the global setting, on, or off. The choice is saved in the preset file (`nFigure`).
   - **Ctrl+6** locks the dance style: Auto, then each style in turn. The lock is kept only until you quit.
-  - The keys do nothing while a text prompt, the preset list or a menu is open. With no model, they show `Figure: no model`.
-- **Menu:** right-click, View, Figure. It has On / Off, Per preset, Style (Auto and the style names) and Activity (Low, Medium, High; saved as `nFigureActivity`, default Medium). Everything is greyed out when there is no model.
+  - The keys do nothing while a text prompt, the preset list or a menu is open. With no model, they show `Figure: no model`; Ctrl+5 with no preset file loaded shows `Figure: no preset file`. Holding a figure key acts once (no auto-repeat).
+- **Menu:** right-click, View, Figure. It has For this preset (Follow global, On, Off), On for all presets, Style (Auto and the style names) and Activity (Low, Medium, High; saved as `nFigureActivity`, default Medium). Everything is greyed out when there is no model.
 - **Info card (F5):** when the card is shown, it has a line such as `Figure: House · basic-eight · 124 BPM`, with `free` when the dance runs without the beat and `(locked)` when a style is locked. It shows `Figure: Silence`, `Figure: Warm-up` or `Figure: Peak` in those states.
 - **Content and model:**
   - The dance library is in `content/dance/` (JSON files) and is copied to `plugins\Milkdrop2\dance`.
-  - The model is `skeleton/skeleton-30k-slim.glb` from `content/models/`, copied to `plugins\Milkdrop2\models`. You can add your own model there (see the user guide).
+  - The model is `skeleton/skeleton-30k-slim.glb` from `content/models/`, copied to `plugins\Milkdrop2\models`. The build and the package copy only the models listed in `content/models/SHIPPED.txt` (`tools/stage-models.ps1`); a build also deletes any other `.glb` from its `models` folder, so an old or local copy is never picked. You can add your own model there (see the user guide).
   - A broken or missing file never stops the visualizer: the figure turns off with one message.
 - **Packaging and licence:** both zips contain `dance\` and `models\`. The model's licence is **non-commercial**, so every copy of `models\` also carries `MODELS-LICENSE.md`. Read it before you use the program commercially.
 - **`dance-errors.txt`:** when the dance content has errors, a readable list is written next to `milk2.ini` and the figure stays off with the toast `Figure: dance content has errors (see dance-errors.txt)`. The file is deleted after the next successful load.

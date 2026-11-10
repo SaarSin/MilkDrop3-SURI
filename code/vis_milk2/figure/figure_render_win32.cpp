@@ -339,6 +339,7 @@ void FigureRenderer::Draw(LPDIRECT3DDEVICE9 dev, const RECT& view, float yaw, co
     // ---- draw ----------------------------------------------------------------------------------------------------
     dev->SetDepthStencilSurface(m_depth);
     dev->SetViewport(&vp);
+    dev->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);   // before Clear: a scissor rect would also clip the clear
     dev->Clear(0, NULL, D3DCLEAR_ZBUFFER, 0, 1.0f, 0);   // the viewport only
     dev->SetVertexShader(m_vs);
     dev->SetPixelShader(m_ps);
@@ -352,7 +353,6 @@ void FigureRenderer::Draw(LPDIRECT3DDEVICE9 dev, const RECT& view, float yaw, co
     dev->SetRenderState(D3DRS_ALPHATESTENABLE, FALSE);
     dev->SetRenderState(D3DRS_FOGENABLE, FALSE);
     dev->SetRenderState(D3DRS_STENCILENABLE, FALSE);
-    dev->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
     dev->SetRenderState(D3DRS_SRGBWRITEENABLE, FALSE);
     dev->SetRenderState(D3DRS_CLIPPLANEENABLE, 0);
     dev->SetRenderState(D3DRS_LIGHTING, FALSE);
