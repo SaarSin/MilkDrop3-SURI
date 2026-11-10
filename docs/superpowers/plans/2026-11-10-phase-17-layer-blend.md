@@ -34,7 +34,7 @@ The composer applies outgoing layers before the others, so two primaries on one 
 1. **Blend length:** `b = tuning.layerBlendCounts`, default 0.5, range 0..2. `b = 0` means today's behaviour.
 2. **Exempt layers:** a whole layer (one that covers the whole phrase and loops, `s.whole`) has no ramp and no tail.
 3. **Ramp in:** for `cip` in `[start, start + b)`, `ramp = smoothstep((cip - start) / b)`.
-   - A layer whose `start` is 0 ramps in only when the run has wrapped (play > 0) and some layer of the previous play had a tail into it.
+   - A layer whose `start` is 0 ramps in only when the run has wrapped (play > 0, rule 5) and its `end` is before `length`. (Final review M1: the earlier extra condition "some layer of the previous play had a tail into it" is dropped; a layer at 0 whose regions are neutral at the wrap would otherwise snap in.)
    - In the first play of a run, a layer at count 0 is not ramped, because the run crossfade (8.5) already blends it.
 4. **Tail:** for `cip` in `[end, end + b)`, the layer stays active.
    - Its count and clip time continue.
@@ -42,7 +42,7 @@ The composer applies outgoing layers before the others, so two primaries on one 
    - **Per region** (fix round 1, controller ruling): `holdMask = (union of the masks of the primaries that are active and not outgoing in this frame) & its own mask`. The composer applies the tail at its full weight on the regions of `holdMask`, and at `weight * (1 - smoothstep((cip - end) / b))` on its other regions.
    - A blending primary (outgoing, or ramping in) also acts on the joints of its regions that its motion does not animate: they are mixed toward neutral by its ramp, so a held tail never snaps at `end + b`.
    - Accents always ramp down.
-5. **Wrap:** a tail past `length` wraps into `[0, b)` of the next play. It plays only when the run continues, not after `AtEnd`.
+5. **Wrap:** a tail past `length` wraps into `[0, b)` of the next play. It plays only when the run continues (planned plays, minimum hold, same-phrase carry-on) or keeps playing as the outgoing run of a crossfade (final review I1, controller ruling): the engine calls `RunPlayer::SetFadingOut()` before the boundary frame's `Update` of a run it fades away from, and from then on that run wraps as if it continued, so the layer that ended gets its tail and the count-0 layer its ramp while the run crossfade proceeds. `Start` clears the mark.
 6. **No double-counting:** a layer is never both in its tail and active again in the same frame. If its next activation starts before its tail ends, the tail stops.
 7. **Effective weight:** `ActiveLayer.weight = s.weight * ramp`.
 8. **Order:** the composer's `Before()` puts outgoing primaries first (after the rule that orders primaries before accents and before any other key).

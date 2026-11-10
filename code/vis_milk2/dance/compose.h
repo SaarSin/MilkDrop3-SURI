@@ -34,7 +34,9 @@ struct ActiveLayer {
     // ramp, or by 1 on the regions of holdMask. A ramp of 1 thus reproduces the layer's own pose exactly, whatever
     // an outgoing layer left on the joint, so nothing snaps when a tail ends. Other layers use weight as before.
     float ramp = 1.f;        // the blend ramp (weight = baseWeight * ramp)
-    float baseWeight = 0.f;  // the authored weight; 0 = use weight
+    // The authored weight. 0 (or not finite) means "use weight": a layer whose authored weight is 0 then also has
+    // weight 0 and is skipped, so a caller never needs a separate "no base weight" value.
+    float baseWeight = 0.f;
     unsigned holdMask = 0;   // rule 4: the regions of an outgoing primary held at the full ramp (1)
 };
 

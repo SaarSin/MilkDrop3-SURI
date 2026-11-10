@@ -104,9 +104,12 @@ struct Exporter {
         return true;
     }
 
-    // Appends one clip object to *json.
-    void ExportPhrase(const Style& st, const Phrase& ph, std::string* json) const
+    // Appends one clip object to *json. Returns false (and appends nothing) when ph.id is not a registry phrase: the
+    // run would otherwise be an empty Neutral run and the clip a silent neutral pose.
+    bool ExportPhrase(const Style& st, const Phrase& ph, std::string* json) const
     {
+        const int pi = reg.FindPhrase(ph.id);
+        if (pi < 0) return false;
         const float bpm = 0.5f * (st.bpmMin + st.bpmMax);
         // whole phrases: at least 16 counts, rounded up to a multiple of the phrase length (the loop seam is a phrase boundary)
         const int len = ph.lengthCounts;
@@ -117,7 +120,6 @@ struct Exporter {
         // the phrase plays as the engine plays it: one RunPlayer run (layer windows, weights, region masks, the track lead,
         // clip players and the 7.5 blend at layer switches), with enough plays that the run never ends, so every phrase
         // boundary (the recorded loop seam included) wraps with its tails as a continuing engine run does
-        const int pi = reg.FindPhrase(ph.id);
         RunPlayer rp;
         rp.Bind(rig, reg, bc);
         RunPlan plan; plan.phrase = pi; plan.countRate = 1.f; plan.safeMotion = -1;
@@ -161,6 +163,7 @@ struct Exporter {
         head.append(",\"styleName\":"); AppendStr(&head, st.name);
         head.append(",\"phrase\":"); AppendStr(&head, ph.id);
         WriteClip(head, rec, bpm, counts, frames, (float)(frames / (counts * 60.0 / bpm)), json, ",\"kind\":\"phrase\"");
+        return true;
     }
 
     // Writes one clip object: head is the opening "{" plus the identifying fields (no trailing comma); rec holds the
@@ -358,8 +361,13 @@ static int ExportPreviewFiles(const std::string& phrasePath, const std::string& 
                 int pi = ex.reg.FindPhrase(pe.phrase);
                 if (pi < 0 || !ex.bc.phraseUsable[pi]) continue;
                 if (ex.reg.phrases[pi].lengthCounts <= 0) { fprintf(stderr, "dance-preview: skipping %s (lengthCounts <= 0)\n", pe.phrase.c_str()); continue; }
+                std::string clip;
+                if (!ex.ExportPhrase(st, ex.reg.phrases[pi], &clip)) {
+                    fprintf(stderr, "dance-preview: %s is not in the registry\n", pe.phrase.c_str());
+                    return 7;
+                }
                 if (clips++) json.push_back(',');
-                ex.ExportPhrase(st, ex.reg.phrases[pi], &json);
+                json.append(clip);
             }
         json.append("]}\n");
         if (clips == 0) { fprintf(stderr, "dance-preview: no phrase exported\n"); return 3; }
@@ -458,11 +466,16 @@ TEST(TestPreview_LongPhrase)
     if (si < 0 || pi < 0) return;
     ex.reg.phrases[pi].lengthCounts = 32;   // the exporter plays the registry phrase (RunPlayer), so change it there
     std::string json;
-    ex.ExportPhrase(ex.reg.styles[si], ex.reg.phrases[pi], &json);
+    CHECK(ex.ExportPhrase(ex.reg.styles[si], ex.reg.phrases[pi], &json));
     nlohmann::json c = nlohmann::json::parse(json, nullptr, false);
     CHECK(!c.is_discarded());
     if (c.is_discarded()) return;
     CHECK(c["counts"] == 32);
+    Phrase unknown = ex.reg.phrases[pi];   // final review M3: a phrase that is not in the registry fails loudly
+    unknown.id = "test.not-in-registry";
+    std::string none;
+    CHECK(!ex.ExportPhrase(ex.reg.styles[si], unknown, &none));
+    CHECK(none.empty());
     const double bpm = c["bpm"].get<double>();
     CHECK(std::fabs(c["frames"].get<int>() - 32.0 / (bpm / 60.0) * 30.0) <= 1.0);
 }

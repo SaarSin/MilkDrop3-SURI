@@ -202,7 +202,8 @@ double DanceEngine::GridStartSec(double startBeat) const
 
 void DanceEngine::StartRun(const RunPlan& plan, PlanSource src, double startBeat, bool byStateChange)
 {
-    in_ = 1 - in_;   // the playing run becomes the outgoing one
+    runs_[in_].SetFadingOut();   // 7.5 rule 5 with 8.5: the outgoing run keeps wrapping its tails during the fade
+    in_ = 1 - in_;               // the playing run becomes the outgoing one
     runs_[in_].Start(plan, startBeat, GridStartSec(startBeat));
     history_.Push(plan.phrase);
     source_ = src;
@@ -262,6 +263,7 @@ void DanceEngine::Update(const MusicSnapshot& m, float dtSec, Pose* out)
     // 4. the incoming run; its end plans the next one. AtEnd and EndBeat do not depend on this frame's Update (the
     // minimum-hold extension in Update only happens while AtEnd is false), so the end is decided first: a run that
     // carries on is extended before its Update, and the tails of its last play wrap into the next one (7.5 rule 5).
+    // A run that ends into another one is marked fading out before its Update, so it wraps in the same way (8.5).
     int nIn = 0;
     int nOut = 0;
     bool outDone = false;
@@ -281,7 +283,10 @@ void DanceEngine::Update(const MusicSnapshot& m, float dtSec, Pose* out)
             runsContinued_++;
             nIn = UpdateRun(in_, dt, layersIn_);
         } else {
-            nIn = UpdateRun(in_, dt, layersIn_);                             // the ended run's last frame (no wrap)
+            // the ended run's frame on the boundary: it keeps playing as the outgoing run (8.5), so the layer that
+            // ended tails and its count-0 layer ramps in (7.5 rule 5), as in a carry-on
+            runs_[in_].SetFadingOut();
+            nIn = UpdateRun(in_, dt, layersIn_);
             for (int i = 0; i < nIn; i++) layersOut_[i] = layersIn_[i];   // this frame's outgoing layers
             nOut = nIn;
             outDone = true;

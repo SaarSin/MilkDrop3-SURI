@@ -417,16 +417,21 @@ TEST(TestLibrary_PhrasesV1)
         std::vector<PhraseTempo> tempos = PoolTempos(reg, ph.id, false);
         if (tempos.empty()) tempos.push_back({ "no pool", 1.f, 120.f });
         for (const PhraseTempo& tp : tempos) {
-            RunPlan plan; plan.phrase = pi; plan.countRate = tp.rate; plan.plays = 1; plan.safeMotion = -1;
-            const float bpm = tp.countBpm / tp.rate;        // the music tempo
-            const double beats = ph.lengthCounts / tp.rate;  // one whole phrase
+            // two plays (final review I2), so the switch at the loop point (the wrap blend) is measured too; past the
+            // run end the player keeps wrapping as the engine's outgoing run does (SetFadingOut)
+            RunPlan plan; plan.phrase = pi; plan.countRate = tp.rate; plan.plays = 2; plan.safeMotion = -1;
+            const float bpm = tp.countBpm / tp.rate;              // the music tempo
+            const double beats = 2.0 * ph.lengthCounts / tp.rate;  // two whole phrases
             const float lead = TrackLeadCounts((float)reg.tuning.smoothingSec, bpm, tp.rate);
             for (float act : { 1.f, 0.f }) {
                 RunPlayer rp;
                 rp.Bind(rig, reg, bc);
                 rp.Start(plan, 0, 0);
                 const FootStats st = MeasureFeetFrom(rig, bc, reg,
-                    [&](double beat, double t, ActiveLayer* out) { return rp.Update(beat, t, 1.f / 60, bpm, lead, out); },
+                    [&](double beat, double t, ActiveLayer* out) {
+                        if (rp.AtEnd(beat, t)) rp.SetFadingOut();
+                        return rp.Update(beat, t, 1.f / 60, bpm, lead, out);
+                    },
                     beats, settle / tp.rate, act, bpm);
                 printf("  V1 phrase %-28s %-15s rate %.1f %5.1f BPM i %s  dist %.4f h  low-foot speed %.4f h/s  "
                        "lift %.4f h  sink %.4f h\n", ph.id.c_str(), tp.style.c_str(), tp.rate, bpm,
@@ -631,9 +636,12 @@ TEST(TestLibrary_PhrasesComposedSwitchSpeed)
             std::string whereSwitch = "-", whereAll = "-";
             bool prevBlend = false;
             int blendFrames = 0;
-            const int frames = (int)std::lround(beats * 60.0 / bpm * fps);
-            for (int f = 0; f < frames; f++) {   // the run's own end (no tail after AtEnd) is the engine's crossfade
+            // two phrases and one count past the run end, where the player keeps wrapping as the engine's outgoing
+            // run does (SetFadingOut, final review I1), so the switch at the loop point is measured at both wraps
+            const int frames = (int)std::lround((beats + 1.0 / tp.rate) * 60.0 / bpm * fps);
+            for (int f = 0; f <= frames; f++) {
                 const double t = f * dt;
+                if (rp.AtEnd(bpm / 60.0 * t, t)) rp.SetFadingOut();
                 const int cnt = rp.Update(bpm / 60.0 * t, t, (float)dt, (float)bpm, 0.f, layers);
                 bool blend = false;
                 for (int k = 0; k < cnt; k++) if (layers[k].outgoing || layers[k].ramp < 1.f) blend = true;

@@ -852,3 +852,80 @@ TEST(TestEngine_PendingStyle)
     s = e.Status();
     CHECK(!s.styleLocked && !s.stylePending && s.styleId[0] == 0 && s.pendingStyleId[0] == 0);
 }
+
+namespace {
+
+// a phrase that switches layers at its loop point: a layer (not whole) ends at the phrase end after starting later
+// than 0, and another starts at 0 and ends before the end, so the last layer and the count-0 layer differ
+bool SwitchesAtLoop(const Registry& reg, const std::string& id)
+{
+    const int pi = reg.FindPhrase(id);
+    if (pi < 0) return false;
+    const Phrase& p = reg.phrases[pi];
+    const float len = (float)p.lengthCounts;
+    bool endsAtLen = false, startsAtZero = false;
+    for (const Layer& l : p.layers) {
+        if (l.start > 0.f && l.end >= len) endsAtLen = true;
+        if (l.start <= 0.f && l.end < len) startsAtZero = true;
+    }
+    return endsAtLen && startsAtZero;
+}
+
+}  // namespace
+
+// Final review I1 and M2 (7.5 rule 5, 8.5): Deep House (every phrase switches at its loop point) at 118 BPM for 150 s.
+// On a run end into a different phrase the outgoing run keeps wrapping (its last layer tails, its count-0 layer ramps),
+// and a same-phrase carry-on wraps too, so the largest raw joint step on the boundary frames (and the two after) is no
+// larger than the largest step inside the runs. Before the fix the outgoing raw cut from the last layer to the count-0
+// layer on the boundary frame.
+TEST(TestEngine_RunBoundaryBlends)
+{
+    DanceEngine e;
+    CHECK(Setup(&e, HumanRig(), "skeleton-30k-slim.glb"));
+    e.Start(Session(5, "deephouse.style"));
+    Music mu;
+    Pose out, prev;
+    const float dt = 1.0f / 60.0f;
+    const int frames = 150 * 60;
+    std::vector<double> step(frames + 1, 0.0);
+    std::vector<int> kind(frames + 1, 0);   // 0 none, 1 run change after a loop switch, 2 carry-on of one, 3 other
+    long long prevRuns = 0, prevCont = 0;
+    bool normalAll = true;
+    std::string oldPhrase;
+    for (int f = 1; f <= frames; f++) {
+        const double t = f / 60.0;
+        oldPhrase = e.Status().phraseId;
+        e.Update(mu.Step(dt, 118.f, 0.9f, 0.5f), dt, &out);
+        const Pose& raw = e.LastRaw();
+        if (prev.local.size() == raw.local.size())
+            for (size_t j = 0; j < raw.local.size(); j++)
+                step[f] = std::fmax(step[f], AngleBetweenDeg(prev.local[j].r, raw.local[j].r) / dt);
+        prev.local = raw.local;
+        const EngineRunInfo r = e.RunInfo();
+        const bool loop = SwitchesAtLoop(e.Content(), oldPhrase);
+        if (r.runsStarted != prevRuns) kind[f] = (!r.byStateChange && loop) ? 1 : 3;
+        else if (r.runsContinued != prevCont) kind[f] = loop ? 2 : 3;
+        prevRuns = r.runsStarted; prevCont = r.runsContinued;
+        if (t > 10.0 && e.Status().state != DanceState::Normal) normalAll = false;
+    }
+    double inside = 0, atChange = 0, atCarry = 0;
+    int changes = 0, carries = 0;
+    for (int f = 600; f <= frames; f++) {   // after 10 s (the start-up fade and warm-up runs are over)
+        bool near = false;
+        for (int d = -3; d <= 3; d++) if (f + d >= 0 && f + d <= frames && kind[f + d]) near = true;
+        if (!near) inside = std::fmax(inside, step[f]);
+        if (kind[f] == 1 || kind[f] == 2) {
+            double w = 0;
+            for (int d = 0; d <= 2 && f + d <= frames; d++) w = std::fmax(w, step[f + d]);
+            if (kind[f] == 1) { changes++; atChange = std::fmax(atChange, w); }
+            else { carries++; atCarry = std::fmax(atCarry, w); }
+        }
+    }
+    printf("  run boundaries: %d changes (raw step max %.1f deg/s), %d carry-ons (max %.1f deg/s); inside the runs "
+           "max %.1f deg/s\n", changes, atChange, carries, atCarry, inside);
+    CHECK(normalAll);
+    CHECK(changes >= 3);
+    CHECK(carries >= 1);
+    CHECK(atChange <= inside);
+    CHECK(atCarry <= inside);
+}
