@@ -606,85 +606,138 @@ def world_targets(rig, chain, G):
     return out
 
 
-def pick_segments(G, Wall, beats_f, per_f, n=3, max_close=35.0, max_yaw=1e9):
+def pick_segments(G, Wall, beats_f, per_f, n=3, max_close=35.0, max_resid=30.0, max_frame_step=45.0):
     """Three non-overlapping 8-count windows starting on a beat: the most energetic (mean joint angular speed) among
-    the loopable ones (start/end pose difference <= max_close deg on average, pelvis yaw within +-max_yaw deg of its
-    mean); the limits are relaxed step by step when fewer than n windows qualify."""
+    the loopable ones: the end pose close to the start pose (mean joint difference <= max_close deg) and the unwrapped
+    net pelvis yaw close to a multiple of 360 (residual <= max_resid deg), so full spins are allowed. The limits are
+    relaxed step by step when fewer than n windows qualify. Windows with a source glitch (any mapped joint rotating more
+    than max_frame_step deg in one 60 fps frame, e.g. a 170 deg pelvis flip) are never used: the direction of such a
+    flip is ambiguous, and the keys turn it into a long spin the wrong way."""
     sp = angle_deg(np.einsum("nkji,nkjl->nkil", G[:-1, :22], G[1:, :22])).mean(1)
-    yaw_all = np.arctan2(*np.einsum("nij,j->ni", G[:, 0], FWD)[:, [0, 2]].T)
+    fstep = angle_deg(np.einsum("nkji,nkjl->nkil", Wall[:-1], Wall[1:])).max(1)
+    yaw_all = np.degrees(np.unwrap(np.arctan2(*np.einsum("nij,j->ni", G[:, 0], FWD)[:, [0, 2]].T)))
     cand = []
     for b, f0 in enumerate(beats_f):
         f1 = f0 + int(round(SEG * per_f))
         if f0 < FPS or f1 + 2 >= len(G):        # skip the first second (start pose) and the end
             continue
-        y = yaw_all[f0:f1]
-        m = np.arctan2(np.sin(y).mean(), np.cos(y).mean())
-        spread = float(np.degrees(np.abs(np.angle(np.exp(1j * (y - m))))).max())
+        if fstep[f0:f1 + 1].max() > max_frame_step:
+            continue
+        net = yaw_all[f1] - yaw_all[f0]
+        resid = float(abs(net - 360 * np.round(net / 360)))
         close = float(angle_deg(Wall[f0] @ np.swapaxes(Wall[f1], -1, -2)).mean())
-        cand.append((float(sp[f0:f1].mean()), b, close, spread))
+        cand.append((float(sp[f0:f1].mean()), b, close, resid, float(net)))
     cand.sort(reverse=True)
     for relax in (1.0, 1.5, 2.0, 3.0, 100.0):
         chosen = []
-        for e, b, close, spread in cand:
-            if close > max_close * relax or spread > max_yaw * relax:
+        for e, b, close, resid, net in cand:
+            if close > max_close * relax or resid > max_resid * relax:
                 continue
             if all(abs(b - c[1]) >= SEG + 2 for c in chosen):
-                chosen.append((e, b, close, spread))
+                chosen.append((e, b, close, resid, net))
             if len(chosen) == n:
-                return [(c[1], c[0], c[2], c[3], relax) for c in chosen]
+                return [dict(beat=c[1], energy=c[0], close=c[2], resid=c[3], net=c[4], relax=relax) for c in chosen]
     raise SystemExit("not enough segments")
 
 
-def build_segment(rig, chain, neu, G, hips, f0, per_f):
-    """Keys (33, J, 3) Euler (clamped) + raw, hips translationH keys, plus the dense reference for the fidelity check."""
-    nk = int(SEG / STEP) + 1
-    cs = np.arange(nk) * STEP
-    fk = np.round(f0 + cs * per_f).astype(int)
+def rot_y_batch(a):
+    c, s = np.cos(a), np.sin(a)
+    o, l = np.zeros_like(a), np.ones_like(a)
+    return np.stack([np.stack([c, o, s], -1), np.stack([o, l, o], -1), np.stack([-s, o, c], -1)], -2)
+
+
+KEY_FINE = 0.125     # a key between two 0.25-count keys where a joint would step >= MAX_KEY_STEP
+MAX_KEY_STEP = 120.0
+
+
+def build_segment(rig, chain, neu, G, hips, f0, per_f, facing):
+    """Keys every 0.25 count (+ 0.125 where needed), Euler (clamped) + raw, Hips translationH keys, and the dense
+    reference for the fidelity check.
+    Loop closure over the whole segment: (a) the residual of the net pelvis yaw (net - nearest multiple of 360) is
+    removed by a linear yaw ramp of the whole body; (b) each joint's remaining end-vs-start mismatch is spread over
+    the 8 counts: W'(c) = slerp(I, W(0) W(8)^-1, smoothstep(c/8)) W(c)."""
+    nf = int(round(SEG / KEY_FINE)) + 1
+    cf = np.arange(nf) * KEY_FINE
+    ff = np.round(f0 + cf * per_f).astype(int)
     fd = np.arange(f0, f0 + int(round(SEG * per_f)))      # dense frames of one cycle
-    # facing: no per-segment normalisation; the dancer's real pelvis yaw (front = the clip's first frame) is kept
-    fwd = np.einsum("nij,j->ni", G[fd, 0], FWD)
-    yu = np.degrees(np.unwrap(np.arctan2(fwd[:, 0], fwd[:, 2])))
-    Ry = np.eye(3)
-    Gs = G
-    yaw_spread = (float(yu.min()), float(yu.max()))
-    Wk = world_targets(rig, chain, Gs[fk])
+    yaw_of = lambda GG: np.degrees(np.unwrap(np.arctan2(*np.einsum("nij,j->ni", GG[:, 0], FWD)[:, [0, 2]].T)))
+    yd = yaw_of(G[fd])
+    if facing == "segment":     # constant yaw so the pelvis faces front at count 0; turns inside the segment are kept
+        Ry = rot_y(-np.radians(yd[0]))
+    else:                       # front = the clip's first frame
+        Ry = np.eye(3)
+    Gs = Ry @ G
+    yd = yaw_of(Gs[fd])
+    yk = yaw_of(Gs[ff])
+    net = float(yk[-1] - yk[0])
+    resid = net - 360 * np.round(net / 360)
+    W = world_targets(rig, chain, Gs[ff])
     Wd = world_targets(rig, chain, Gs[fd])
-    # loop closure over the last 2 counts: W'(c) = slerp(I, W(0) W(8)^-1, s(c)) W(c)
-    s = smoothstep((cs - (SEG - 2)) / 2.0)
-    err = Wk[0] @ np.swapaxes(Wk[-1], -1, -2)                                   # (J,3,3)
-    Wc = rot_power(np.broadcast_to(err, Wk.shape), np.broadcast_to(s[:, None], Wk.shape[:2])) @ Wk
+    ramp = rot_y_batch(np.radians(-resid * cf / SEG))[:, None]                # (nf,1,3,3)
+    Wc = ramp @ W
+    s = smoothstep(cf / SEG)
+    err = Wc[0] @ np.swapaxes(Wc[-1], -1, -2)                                  # (J,3,3)
+    Wc = rot_power(np.broadcast_to(err, Wc.shape), np.broadcast_to(s[:, None], Wc.shape[:2])) @ Wc
     Wc[-1] = Wc[0]
     closure = angle_deg(err)
-    Eraw, E, Gk = chain.solve(Wc)
+    Eraw, E, _ = chain.solve(Wc)
     E[-1] = E[0]
+    # keys: every 0.25 count, plus the 0.125 key of an interval where any joint would step >= MAX_KEY_STEP
+    q = quat_of(from_euler(E))
+    step = lambda i, j: float(np.degrees(2 * np.arccos(np.clip(np.abs((q[i] * q[j]).sum(-1)), 0, 1))).max())
+    keep, fine = [0], 0
+    for i in range(0, nf - 1, 2):
+        if step(i, i + 2) >= MAX_KEY_STEP:
+            keep.append(i + 1)
+            fine += 1
+        keep.append(i + 2)
+    max_step = max(step(a, b) for a, b in zip(keep, keep[1:]))
     # hips translationH (character space, in H): vertical vs the neutral hips, horizontal travel removed
     hb = neu.worldP[chain.bone[0]]
-    hk = hips[fk] - hips[fk[0]]
-    hk = (Ry @ hk.T).T
-    T = np.zeros((nk, 3))
+    hk = (Ry @ (hips[ff] - hips[ff[0]]).T).T
+    T = np.zeros((nf, 3))
     for a in (0, 2):
-        v = hk[:, a] - hk[0, a] - (hk[-1, a] - hk[0, a]) * cs / SEG
+        v = hk[:, a] - (hk[-1, a] - hk[0, a]) * cf / SEG
         T[:, a] = (v - v[:-1].mean()) / neu.H
-    y = (hips[fk, 1] - hb[1]) / neu.H
+    y = (hips[ff, 1] - hb[1]) / neu.H
     T[:, 1] = y + s * (y[0] - y[-1])
     Traw = T.copy()
     T = np.round(np.clip(T, -MAX_H, MAX_H), 4)
     T[-1] = T[0]
-    return dict(cs=cs, E=E, Eraw=Eraw, Wk_raw=Wk, Wd=Wd, T=T, Traw=Traw, closure=closure, yaw_spread=yaw_spread,
-                fd=fd, per_f=per_f, Wc=Wc)
+    k = np.array(keep)
+    return dict(cs=cf[k], E=E[k], Eraw=Eraw[k], Wk_raw=W[k], Wd=Wd, T=T[k], Traw=Traw[k], closure=closure,
+                yaw=(float(yd.min()), float(yd.max())), net=net, resid=float(resid), fine=fine, max_step=max_step,
+                fd=fd, per_f=per_f)
+
+
+def catmull_general(cs, kq, c):
+    """motion.cpp EvaluateTracks for a looping cubic track: keys at counts cs (first == last value), counts c."""
+    n = len(cs)
+    u = n - 1
+    c = np.mod(c, cs[-1])
+    k = np.clip(np.searchsorted(cs, c, side="right") - 1, 0, n - 2)
+    f = (c - cs[k]) / (cs[k + 1] - cs[k])
+    q0, q1, q2, q3 = (kq[np.mod(k + o, u)] for o in (-1, 0, 1, 2))
+    q1 = np.where(((q0 * q1).sum(-1) < 0)[..., None], -q1, q1)
+    q2 = np.where(((q1 * q2).sum(-1) < 0)[..., None], -q2, q2)
+    q3 = np.where(((q2 * q3).sum(-1) < 0)[..., None], -q3, q3)
+    t = f[..., None]
+    t2, t3 = t * t, t * t * t
+    o = 0.5 * (2 * q1 + (-q0 + q2) * t + (2 * q0 - 5 * q1 + 4 * q2 - q3) * t2 + (-q0 + 3 * q1 - 3 * q2 + q3) * t3)
+    return o / np.linalg.norm(o, axis=-1, keepdims=True)
 
 
 def fidelity(chain, seg, tunings):
     """Angular error (deg) of each canonical joint's global vs the raw retarget: at keys, dense cubic, + post."""
     E = seg["E"]
     J = E.shape[1]
-    kq = quat_of(from_euler(E))                              # (33, J, 4)
+    kq = quat_of(from_euler(E))
     res = {}
     Gk, _ = chain.compose(kq)
     res["keys"] = angle_deg(np.einsum("nkji,nkjl->nkil", Gk, seg["Wk_raw"]))
     res["keys<6"] = res["keys"][seg["cs"] < SEG - 2]
     c = (seg["fd"] - seg["fd"][0]) / seg["per_f"]
-    Qd = np.stack([catmull_quats(kq[:, j], c) for j in range(J)], 1)
+    Qd = np.stack([catmull_general(seg["cs"], kq[:, j], c) for j in range(J)], 1)
     Gd, Ld = chain.compose(Qd)
     res["cubic"] = angle_deg(np.einsum("nkji,nkjl->nkil", Gd, seg["Wd"]))
     lq = quat_of(Ld)
@@ -695,6 +748,155 @@ def fidelity(chain, seg, tunings):
         res[name + "<6"] = res[name][c < SEG - 2]
     res["cubic<6"] = res["cubic"][c < SEG - 2]
     return res
+
+
+# ---------------------------------------------------------------- jump measurement (engine semantics, from the JSON)
+def load_track_motion(path):
+    with open(path, encoding="utf-8") as f:
+        m = json.load(f)
+    tracks = {}
+    for t in m["tracks"]:
+        if t["property"] == "rotationDeg":
+            cs = np.array([k["count"] for k in t["keyframes"]], dtype=np.float64)
+            tracks[t["joint"]] = (cs, quat_of(from_euler(np.array([k["value"] for k in t["keyframes"]], dtype=np.float64))))
+    return m["id"], tracks
+
+
+def motion_deltas(tracks, c):
+    Q = np.zeros((len(c), len(CANON), 4))
+    Q[..., 3] = 1
+    for j, (cn, _) in enumerate(CANON):
+        if cn in tracks:
+            Q[:, j] = catmull_general(tracks[cn][0], tracks[cn][1], c)
+    return Q
+
+
+def slerp_q(a, b, t):
+    b = np.where(((a * b).sum(-1) < 0)[..., None], -b, b)
+    d = np.clip((a * b).sum(-1), -1, 1)
+    th = np.arccos(d)
+    sn = np.sin(th)
+    t = np.broadcast_to(t, d.shape)
+    w0 = np.where(sn > 1e-6, np.sin((1 - t) * th) / np.maximum(sn, 1e-12), 1 - t)
+    w1 = np.where(sn > 1e-6, np.sin(t * th) / np.maximum(sn, 1e-12), t)
+    o = w0[..., None] * a + w1[..., None] * b
+    return o / np.linalg.norm(o, axis=-1, keepdims=True)
+
+
+def simulate(chain, layers, frames_c, tuning):
+    """layers(c) -> (out_tracks, out_count, in_tracks, in_count, ramp) per frame (vectorised over frames_c): the
+    composer's sweep (7.4/7.5: an outgoing tail at full weight on held regions, the incoming layer mixed in by its
+    ramp, both under the parent's final global), then the 7.6 speed limit and smoothing. Returns the globals."""
+    QA, QB, ramp = layers(frames_c)
+    J = len(CANON)
+    G, Loc = [None] * J, [None] * J
+    for c in range(J):
+        P = chain.parent_rot(c, G)
+        PR = P @ chain.RN[c]
+        rA = quat_of(np.swapaxes(P, -1, -2) @ mat_of(QA[:, c]) @ PR)
+        rB = quat_of(np.swapaxes(P, -1, -2) @ mat_of(QB[:, c]) @ PR)
+        r = slerp_q(rA, rB, ramp)
+        Loc[c] = r
+        G[c] = P @ mat_of(r)
+    lq = np.stack(Loc, 1)
+    pq = post_process(lq, 1.0 / FPS, tuning[0], tuning[1], loops=1)
+    return chain.from_locals(mat_of(pq))
+
+
+def steps(chain, G):
+    """Per-frame steps (deg): the Hips facing yaw and the largest global rotation step of any canonical joint."""
+    hipsN = chain.RN[0]                                     # Hips: parent = root (identity), so global N = R_N
+    fwd = np.einsum("nij,j->ni", G[:, 0] @ hipsN.T, FWD)
+    yaw = np.degrees(np.arctan2(fwd[:, 0], fwd[:, 2]))
+    dy = np.abs((np.diff(yaw) + 180) % 360 - 180)
+    dj = angle_deg(np.einsum("nkji,nkjl->nkil", G[:-1], G[1:])).max(1)
+    return dy, dj, np.degrees(np.unwrap(np.radians(yaw)))
+
+
+def half_turn(yu, cpf):
+    """|facing change| over the next 0.5 count from each frame (deg): a sustained turn, not a one-frame step."""
+    n = max(1, int(round(0.5 / cpf)))
+    t = np.zeros(len(yu) - 1)
+    t[:len(yu) - n] = np.abs(yu[n:] - yu[:-n])
+    return t
+
+
+def window_max(c, d, lo, hi, period):
+    m = np.mod(c, period)
+    sel = (m >= lo) & (m < hi) if lo >= 0 else (m >= period + lo) | (m < hi)
+    return float(d[sel].max()) if sel.any() else 0.0
+
+
+def measure(chain, dance, tuning, b_blend=0.5):
+    rows = []
+    for src in SOURCES:
+        bpm = 0.5 * (src["bpmRange"][0] + src["bpmRange"][1])      # the preview plays the style's mid BPM
+        cpf = bpm / 60.0 / FPS                                       # counts per frame
+        mot = {}
+        for n in range(1, 4):
+            mid, tr = load_track_motion(os.path.join(dance, "motions", src["ns"], "%s-%d.json" % (src["slug"], n)))
+            mot[mid] = tr
+            kmax = 0.0
+            for cs, kq in tr.values():
+                kmax = max(kmax, float(np.degrees(2 * np.arccos(np.clip(np.abs((kq[:-1] * kq[1:]).sum(-1)), 0, 1))).max()))
+            c = np.arange(int(3 * SEG / cpf)) * cpf                  # three cycles, the last two measured
+            Q = motion_deltas(tr, c)
+            G = simulate(chain, lambda cc, Q=Q: (Q, Q, np.zeros(len(cc))), c, tuning)
+            dy, dj, yu = steps(chain, G)
+            ht = half_turn(yu, cpf)
+            cc, keep = c[1:], c[1:] >= SEG
+            r = dict(kind="motion", id=mid, bpm=bpm, keystep=kmax)
+            for name, lo, hi in (("last2", SEG - 2, SEG), ("wrap", -0.25, 0.25), ("other", 0.25, SEG - 2)):
+                r[name] = (window_max(cc[keep], dy[keep], lo, hi, SEG), window_max(cc[keep], dj[keep], lo, hi, SEG),
+                           window_max(cc[keep], ht[keep], lo, hi, SEG))
+            rows.append(r)
+        ids = list(mot)
+        for pname, a, b in (("%s-a" % src["phrase"], ids[0], ids[1]), ("%s-b" % src["phrase"], ids[2], ids[0])):
+            c = np.arange(int(2 * 2 * SEG / cpf)) * cpf               # two plays of the 16-count phrase, the 2nd measured
+
+            def layers(cc, A=mot[a], B=mot[b]):
+                m = np.mod(cc, 2 * SEG)
+                play = cc >= 2 * SEG
+                inA = m < SEG
+                # A plays [0, 8) and its tail [8, 8.5); B plays [8, 16) and its tail [0, 0.5) of the next play
+                QA_ = motion_deltas(A, m)                                   # A's count = m (it starts at 0)
+                QB_ = motion_deltas(B, m - SEG)                             # B's count = m - 8 (mod 8 by the loop)
+                ramp = np.zeros(len(cc))
+                out, inn = np.empty_like(QA_), np.empty_like(QA_)
+                # default: the active layer alone (out = in)
+                out[inA], inn[inA] = QA_[inA], QA_[inA]
+                out[~inA], inn[~inA] = QB_[~inA], QB_[~inA]
+                sw = (m >= SEG) & (m < SEG + b_blend)                      # A tail -> B ramp
+                out[sw], inn[sw], ramp[sw] = QA_[sw], QB_[sw], smoothstep((m[sw] - SEG) / b_blend)
+                wr = (m < b_blend) & play                                   # B tail -> A ramp (later play)
+                out[wr], inn[wr], ramp[wr] = QB_[wr], QA_[wr], smoothstep(m[wr] / b_blend)
+                return out, inn, ramp
+            G = simulate(chain, layers, c, tuning)
+            dy, dj, yu = steps(chain, G)
+            ht = half_turn(yu, cpf)
+            cc, keep = c[1:], (c[1:] >= 2 * SEG) & (c[1:] < 4 * SEG - 0.5)
+            r = dict(kind="phrase", id="%s.%s" % (src["ns"], pname), bpm=bpm, keystep=float("nan"))
+            P = 2 * SEG
+            for name, lo, hi in (("switch8", SEG - 0.25, SEG + 0.75), ("wrap16", -0.25, 0.75),
+                                 ("last2", SEG - 2, SEG - 0.25), ("other", 0.75, SEG - 2)):
+                r[name] = tuple(window_max(cc[keep], d[keep], lo, hi, P) for d in (dy, dj, ht))
+            l2b = tuple(window_max(cc[keep], d[keep], P - 2, P - 0.25, P) for d in (dy, dj, ht))
+            r["last2"] = tuple(max(u, v) for u, v in zip(r["last2"], l2b))
+            o2 = tuple(window_max(cc[keep], d[keep], SEG + 0.75, P - 2, P) for d in (dy, dj, ht))
+            r["other"] = tuple(max(u, v) for u, v in zip(r["other"], o2))
+            rows.append(r)
+    return rows
+
+
+def print_measure(rows, tuning):
+    print("Jump measurement at 60 fps, engine semantics, tuning speed %g deg/s smoothing %g s; per-frame max step "
+          "(deg) as hipsYaw/anyJoint, and | the Hips facing change within 0.5 count (deg)" % tuning)
+    print("  %-22s %6s %8s %19s %19s %19s %19s" % ("id", "bpm", "keystep", "last2", "wrap/wrap16", "switch8", "other"))
+    for r in rows:
+        f = lambda k: "%4.1f/%4.1f | %5.1f" % r[k] if k in r else "-"
+        print("  %-22s %6.1f %8s %19s %19s %19s %19s" % (r["id"], r["bpm"], "%.1f" % r["keystep"] if r["keystep"] == r["keystep"] else "-",
+                                                        f("last2"), f("wrap") if r["kind"] == "motion" else f("wrap16"),
+                                                        f("switch8"), f("other")))
 
 
 # ---------------------------------------------------------------- JSON writing
@@ -724,7 +926,7 @@ def motion_json(mid, tags, E, T, cs):
         L.append('      "interpolation": "cubic",')
         L.append('      "keyframes": [')
         for k, v in enumerate(vals):
-            L.append('        {"count": %s, "value": [%s]}%s' % (fnum(cs[k], 2), ", ".join(v), "," if k < len(vals) - 1 else ""))
+            L.append('        {"count": %s, "value": [%s]}%s' % (fnum(cs[k], 3), ", ".join(v), "," if k < len(vals) - 1 else ""))
         L.append('      ]')
         L.append('    }' + ("," if ti < len(tracks) - 1 else ""))
     L += ['  ]', '}', '']
@@ -769,6 +971,9 @@ def main():
     ap.add_argument("--motions", required=True)
     ap.add_argument("--repo", required=True)
     ap.add_argument("--write", action="store_true", help="write the content files and the index")
+    ap.add_argument("--facing", choices=["segment", "clip"], default="segment",
+                    help="segment: each segment starts facing front (turns inside it kept); clip: front = clip start")
+    ap.add_argument("--measure", action="store_true", help="only measure the jumps of the content in --repo")
     a = ap.parse_args()
     glb = os.path.join(a.repo, "content", "models", "skeleton", "skeleton-30k-slim.glb")
     rig = Rig(glb)
@@ -778,6 +983,9 @@ def main():
         tun = json.load(f)
     tunings = {"post-default": (720.0, 0.09),   # the shipped tuning.json (this branch commits a loose one)
                "post-loose": (3600.0, 0.03)}
+    if a.measure:
+        print_measure(measure(chain, os.path.join(a.repo, "content", "dance"), tunings["post-loose"]), tunings["post-loose"])
+        return
     print("neutral: Idle_02 sample %s, H = %.4f, neutral hips world %s" % (neu.clip, neu.H, np.round(neu.worldP[chain.bone[0]], 4)))
     print("tunings (speed deg/s, smoothing s):", tunings)
     dance = os.path.join(a.repo, "content", "dance")
@@ -791,15 +999,17 @@ def main():
         print("\n=== %s  %s  %d BPM  %.1f s  beat phase %.3f s (depth %.3f m)" % (
             src["name"], src["file"], src["bpm"], len(G) / FPS, phase, depth))
         ids, allE, allEraw, allT, allTraw, fid = [], [], [], [], [], []
-        for n, (b, e, close, spread, relax) in enumerate(segs):
-            seg = build_segment(rig, chain, neu, G, hips, beats_f[b], per_f)
+        for n, sg in enumerate(segs):
+            b, e, relax = sg["beat"], sg["energy"], sg["relax"]
+            seg = build_segment(rig, chain, neu, G, hips, beats_f[b], per_f, a.facing)
             mid = "%s.%s-%d" % (src["ns"], src["slug"], n + 1)
             ids.append(mid)
-            print("  %s: beat %d (t = %.2f..%.2f s), mean joint speed %.0f deg/s, pelvis yaw %.0f..%.0f deg (range %.0f), "
-                  "loop closure mean %.1f max %.1f deg (selection limits x%.1f)" % (
-                      mid, b, beats_f[b] / FPS, (beats_f[b] + SEG * per_f) / FPS, e * FPS, seg["yaw_spread"][0], seg["yaw_spread"][1], seg["yaw_spread"][1] - seg["yaw_spread"][0],
-                      seg["closure"].mean(), seg["closure"].max(), relax))
-            print("    Hips key yaw (Euler y) %.1f..%.1f deg" % (seg["E"][:, 0, 1].min(), seg["E"][:, 0, 1].max()))
+            print("  %s: beat %d (t = %.2f..%.2f s), mean joint speed %.0f deg/s, pelvis yaw %.0f..%.0f deg (range %.0f, "
+                  "net %.0f, residual vs n*360 %.0f), end-vs-start mismatch spread over 8 counts: mean %.1f max %.1f deg, "
+                  "%d keys (%d at 0.125), max key step %.1f deg (selection limits x%.1f)" % (
+                      mid, b, beats_f[b] / FPS, (beats_f[b] + SEG * per_f) / FPS, e * FPS, seg["yaw"][0], seg["yaw"][1],
+                      seg["yaw"][1] - seg["yaw"][0], seg["net"], seg["resid"], seg["closure"].mean(), seg["closure"].max(),
+                      len(seg["cs"]), seg["fine"], seg["max_step"], relax))
             allE.append(seg["E"][:-1]); allEraw.append(seg["Eraw"][:-1])
             allT.append(seg["T"][:-1]); allTraw.append(seg["Traw"][:-1])
             fid.append(fidelity(chain, seg, tunings))
