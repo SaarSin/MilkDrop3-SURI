@@ -156,6 +156,24 @@ A meter that measures the image and suggests Speed, Sensitivity and Anti-flicker
   - The 40 %/s target was checked on Soup (217 %/s at 100% suggests Speed 20%; at 15% the motion is 21 %/s). Presets that swirl the whole image all the time can read high (300 %/s and more) even when they look smooth.
 - **Code:** `features/calm.*` (flicker meter, mesh motion, suggestion).
 
+### Dancing figure (phase 17)
+A 3D skeleton figure that dances to the music, drawn on top of the picture. It is **off by default** and costs nothing while it is off: nothing is loaded until you turn it on.
+- **What it does:** it follows the beat of the music and picks a dance from its library: 5 styles (House, Deep House, Hip-Hop, Chillout and Trance), each with several dances. The tempo is found from the audio. Silence, the first seconds of a song (warm-up) and loud peaks have their own moves. When the dance changes, the old and new moves blend smoothly. The figure is neon-coloured from the preset's wave colour, and it faces front with a slow turn.
+- **Keys:**
+  - **Ctrl+Shift+5** turns the figure on or off (saved in `milk2.ini` as `bFigure`).
+  - **Ctrl+5** sets it for the current preset: follow the global setting, on, or off. The choice is saved in the preset file (`nFigure`).
+  - **Ctrl+6** locks the dance style: Auto, then each style in turn. The lock is kept only until you quit.
+  - The keys do nothing while a text prompt, the preset list or a menu is open. With no model, they show `Figure: no model`.
+- **Menu:** right-click, View, Figure. It has On / Off, Per preset, Style (Auto and the style names) and Activity (Low, Medium, High; saved as `nFigureActivity`, default Medium). Everything is greyed out when there is no model.
+- **Info card (F5):** when the card is shown, it has a line such as `Figure: House · basic-eight · 124 BPM`, with `free` when the dance runs without the beat and `(locked)` when a style is locked. It shows `Figure: Silence`, `Figure: Warm-up` or `Figure: Peak` in those states.
+- **Content and model:**
+  - The dance library is in `content/dance/` (JSON files) and is copied to `plugins\Milkdrop2\dance`.
+  - The model is `skeleton/skeleton-30k-slim.glb` from `content/models/`, copied to `plugins\Milkdrop2\models`. You can add your own model there (see the user guide).
+  - A broken or missing file never stops the visualizer: the figure turns off with one message.
+- **Packaging and licence:** both zips contain `dance\` and `models\`. The model's licence is **non-commercial**, so every copy of `models\` also carries `MODELS-LICENSE.md`. Read it before you use the program commercially.
+- **`dance-errors.txt`:** when the dance content has errors, a readable list is written next to `milk2.ini` and the figure stays off with the toast `Figure: dance content has errors (see dance-errors.txt)`. The file is deleted after the next successful load.
+- **Code:** `code/vis_milk2/dance/` (the pure engine) and `code/vis_milk2/figure/` (session, skinning, placement and the D3D renderer). Design: [docs/dance/architecture.md](docs/dance/architecture.md).
+
 ## Content
 
 - **`content/presets/`:** 9,795 presets from the "Cream of the Crop" pack by ISOSCELES, as distributed by projectM. Upstream ships no presets.
@@ -182,6 +200,8 @@ The project was planned on top of the upstream commit above, as a roadmap of pha
 | [Phase 10 design](docs/superpowers/specs/2026-10-25-phase-10-drag-drop-playlist-design.md) and [plan](docs/superpowers/plans/2026-10-25-phase-10-drag-drop-playlist.md) | Drag & drop and Playlist |
 | [Phase 13](docs/superpowers/plans/2026-10-27-phase-13-packaging.md) | Packaging |
 | [Phases 14-15](docs/superpowers/plans/2026-10-27-phase-14-calm-motion.md) | Calm motion and the calm meter (done; manual test 2026-11-06/07, two fix rounds) |
+| [Phase 17 design](docs/superpowers/specs/2026-11-07-phase-17-dance-engine-design.md) | The dancing figure: the design |
+| Phase 17 plans: [M3b library](docs/superpowers/plans/2026-11-09-phase-17-m3b-library.md), [layer blend](docs/superpowers/plans/2026-11-10-phase-17-layer-blend.md), [M5 integration](docs/superpowers/plans/2026-11-10-phase-17-m5-integration.md) | The dance library, the blend at layer switches, and putting the figure into MilkDrop (earlier milestones: `2026-11-07-phase-17-m0-foundation.md` to `2026-11-08-phase-17-m4-choreography.md` in the same folder) |
 
 Not built, by decision: webcam input, sending the image to other programs (Spout), and an x64 build. The Audio device menu is postponed until the audio code exposes device selection.
 

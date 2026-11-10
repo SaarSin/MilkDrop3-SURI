@@ -162,6 +162,15 @@ throw nothing and touch no files (`TestEngine_LongSessionNoAllocation` counts he
 the Release x86 build. Regenerate it with `unit_tests.exe --write-golden` only when a change of output is intended,
 and say so in the commit message.
 
+## Integration (M5)
+
+- **`FigureSession`** (`figure/figure_session.*`, pure) owns the model search, the model and `RigModel`, the content, the `BeatTracker`, the `DanceEngine`, the skinning buffers, the neon colour, the glow fade-in and the card data. `Load(modelsDir, danceDir)` does all the work and sizes every buffer; it never throws, and after a success it returns the cached result. Only `plugin.cpp` includes it (built as C++17; `plugin.h` forward-declares it and holds a pointer).
+- **The plugin's frame order** (`MyRenderFn`): `DoCustomSoundAnalysis` -> `FigureUpdate` (when the figure is on, or on the frame it turns off) -> `RenderFrame` / `CalmHoldFrame` -> `FigureDraw`. Inside `FigureSession::Update` the order is the one in "Per-frame order": `tracker.Add` -> one `tracker.Snapshot` -> `engine.Update`.
+- **The `dt` rule (ruling 4):** `dt` is the measured wall-clock time between displayed frames (QPC), not `1/fps` and not the calm-Speed clock, because the musical clock must follow real time. The first frame after a turn-on uses `dt = 0`. The plugin passes `dt` unchanged and the session sanitises it (`SanitizeDt`). Facing (the slow turn) uses the animation clock.
+- **The cadence (ruling 5):** `Update` runs on every displayed non-redraw frame. `Skin` and `Upload` run only on preset steps (at most 60 per second), and again when the vertex buffer is new after a device reset. `Draw` runs on every displayed frame, hold frames included, so above 60 fps the mesh lags one step behind.
+- **Turn-on and off:** nothing is loaded at start-up. The first turn-on loads; turning off stops the session and releases the renderer but keeps the model and content in memory. A failure turns the figure off, shows one `Figure: <reason>` toast and latches it until the user toggles again. Content errors also write `dance-errors.txt` next to `milk2.ini` (deleted after a successful load).
+- **Layer blend:** at a layer switch inside a phrase, the outgoing layer keeps a tail and the weights blend over `layerBlendCounts` (spec 7.5; see "Choreography (M4)").
+
 ## Include paths
 
 The test project adds `$(RepoRoot)third_party` and `$(RepoRoot)code\vis_milk2`:

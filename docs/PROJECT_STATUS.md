@@ -38,6 +38,8 @@ build\Release\
     docs\
     presets\   10,557 presets (9,795 "Cream of the Crop" + 762 Milkdrop2077 from Milkwave)
     textures\
+    dance\    the dance library (phase 17: index.json, styles, phrases, motions)
+    models\   the figure model (skeleton-30k-slim.glb) and MODELS-LICENSE.md
 ```
 The program looks for its files in `<exe folder>\plugins\Milkdrop2\` (see `plugin.cpp`, `SUBDIR` in `defines.h`).
 To move it to another computer, copy the whole `build\Release` folder, or use the zip from `-Package`.
@@ -61,6 +63,8 @@ To move it to another computer, copy the whole `build\Release` folder, or use th
 | `code/vis_milk2/features/calm.*` | Calm motion (phase 14): speed, sensitivity and anti-flicker maths, the animation clock and the per-preset settings, and the calm meter (phase 15); pure code, tested in `code/tests/` |
 | `code/vis_milk2/features/desktop_mode.*` | Desktop mode logic: WorkerW selection, reattach rules and tray menu layout (phase 7, testable without Win32) |
 | `code/vis_milk2/features/desktop_mode_win32.cpp` | The Win32 part: `SetParent`, tray icon, `RegisterHotKey`, `TaskbarCreated` (phase 7) |
+| `code/vis_milk2/dance/` | The dance engine (phase 17): beat tracker, rig, motions, phrases, choreography; pure code, no Win32 or D3D |
+| `code/vis_milk2/figure/` | The dancing figure (phase 17 M5): `figure_session` (load, per-frame pipeline, card data), skinning, placement, and the D3D renderer |
 | `code/audio/` | WASAPI loopback capture (`loopback-capture.cpp`), device selection (`prefs.cpp`), buffer (`audiobuf.cpp`) |
 | `code/ns-eel2/` | The preset expression compiler. It generates x86 code with inline asm, **so Win32 only** |
 | `content/` | Presets and textures. Copied to the output after the build |
@@ -116,6 +120,7 @@ To move it to another computer, copy the whole `build\Release` folder, or use th
 | 15 | **Phases 14–15 (2026-10-28, merged 2026-11-07): calm motion and the calm meter.**<br>• Per-preset Speed (10%–150%), Sensitivity (0%–200%) and Anti-flicker (Off / Soft / Strong), stored in the preset file (`fCalmSpeed`, `fCalmSensitivity`, `nCalmAntiFlicker`, only non-default values). Keys: Ctrl+Shift+ +/- (speed), Ctrl+ +/- (sensitivity), Ctrl+0 (reset), and right-click, View, Motion.<br>• At most 60 preset steps per second, so fast displays do not speed presets up.<br>• Calm meter: Ctrl+9 shows flashes and motion per second and a suggestion; Ctrl+7 applies it. Nothing is applied by itself.<br>• Also fixed: a failed preset load no longer leaves an empty place in the history ("preset not found" on every Space).<br>Manually tested 2026-11-06/07, after two fix rounds. Details: [CHANGES.md](../CHANGES.md) | `features/calm.*`, `milkdropfs.cpp`, `plugin.cpp`, `plugin.rc`, `code/tests/test_calm.cpp` |
 | 16 | **Content (2026-11-07):** 762 MilkDrop2077 presets (folder `Milkdrop2077`) and the 31 textures they use, from IkeC/Milkwave at `002dedc`, without `Webcam.milk`. Sources and licences in `content/PROVENANCE.md` | `content/presets/Milkdrop2077/*`, `content/textures/*`, `content/PROVENANCE.md` |
 | 17 | **Preset list search (2026-11-07):** typing in the L list shows only the presets and folders whose name contains the text (`*` and `?` wildcards; `[ .. ]` always shows). Backspace erases, Esc clears first and closes second, Ctrl+V / Shift+Insert pastes the clipboard. Replaces the old A–Z jump. Also fixed: pressing L during the start-up scan started a second scan thread, so a later folder change showed the old folder's presets ("preset not found" on Enter). Manually tested | `features/preset_filter.*`, `plugin.cpp`, `help_text.cpp`, `code/tests/test_preset_filter.cpp`, `user-guide.html` |
+| 18 | **Phase 17 M5 (2026-11-10): the dancing figure in MilkDrop.**<br>• Off by default. Ctrl+Shift+5 on/off, Ctrl+5 per preset, Ctrl+6 style lock, View, Figure menu (Style, Activity), an info-card line, `nFigure` in the preset and `bFigure` / `nFigureActivity` in `milk2.ini`.<br>• Library of 5 styles (House, Deep House, Hip-Hop, Chillout, Trance) and a blend at layer switches.<br>• The build copies `content\dance` to `plugins\Milkdrop2\dance` and the model to `plugins\Milkdrop2\models`, with `MODELS-LICENSE.md` (the model licence is non-commercial). Failures write `dance-errors.txt` next to `milk2.ini`.<br>• Headless tests pass; the manual tests V2 and V3 are the user's and are still open | `code/vis_milk2/figure/*`, `code/vis_milk2/dance/*`, `plugin.cpp`, `docs/dance/architecture.md` |
 
 **Verified:** the build passes. The program starts with the window "MilkDrop 3.0.A" (today "MilkDrop 3.0.S"). Capture runs in real time
 (about 1.38 million frames in about 29 seconds, 48kHz) from a 7.1 headset, without crashing.
@@ -184,7 +189,7 @@ Detailed plan: [superpowers/plans/2026-10-25-phase-5-7-effects-screens-desktop.m
 - [x] Phases 14–15 (calm motion and the calm meter): manually tested after two fix rounds and merged into `main` (2026-11-07).
 - [x] Milkwave content (762 MilkDrop2077 presets and 31 textures) merged into `main` (2026-11-07).
 - [ ] Phase 16 (dancing 3D figure): a **feasibility study** on the `suri/phase-16` branch. Kept for reference and **not to be merged** as it is.
-- [ ] Phase 17 (dance engine, a new C++ engine for a dancing figure): in progress on the `suri/phase-17` branch. Milestones M0–M1 are done; M2 (timing) is under way.
+- [ ] Phase 17 (dance engine, a new C++ engine for a dancing figure): in progress on the `suri/phase-17` branch. Milestones M0–M5 are built (M5: the figure is in the program, off by default); the manual tests V2 and V3 and M6 are open.
 - [x] Preset list search (type-to-filter in L, Ctrl+V paste) and the start-up scan race fix: manually tested and merged into `main` (2026-11-07).
 - [ ] Known limit: the calm meter reads presets that swirl the whole image as high motion (300 %/s and more) even when they look smooth.
 - [ ] Later: the Audio device menu (needs device selection in the audio code).
