@@ -5,7 +5,7 @@ content/models/skeleton/skeleton-30k-slim.glb (the method of the dance-lab aistp
 and writes one `"kind": "tracks"` motion per segment: a rotationDeg track for every mapped canonical joint and a Hips
 translationH track, keys every 0.25 count, cubic, as deltas from the engine's neutral pose N (spec 6.1, 6.4).
 It then writes two 16-count phrases and one style per source and adds them to content/dance/index.json, and reports
-the Euler clamping (each component to +-90, spec 4.4) and a fidelity check (the motions composed by the engine's
+the Euler clamping (each component to +-180, spec 4.4 after suri/p17-free-facing) and a fidelity check (the motions composed by the engine's
 rules in Python, against the raw retarget).
 
 AIST Dance DB / AIST++ data must not be redistributed: the generated content is derived from it. Commit it locally
@@ -402,7 +402,7 @@ CANON = [("Hips", "Hips"), ("Spine", "Spine"), ("Chest", "Spine2"), ("Neck", "Ne
 REQUIRED = ["Hips", "Spine", "Chest", "LeftUpperArm", "LeftLowerArm", "RightUpperArm", "RightLowerArm",
             "LeftUpperLeg", "LeftLowerLeg", "RightUpperLeg", "RightLowerLeg"]
 OPTIONAL = [c for c, _ in CANON if c not in REQUIRED]
-MAX_DEG, MAX_H = 90.0, 0.1
+MAX_DEG, MAX_H = 180.0, 0.1   # rotationDeg up to +-180 since suri/p17-free-facing (any facing)
 
 
 def from_euler(e):
@@ -606,7 +606,7 @@ def world_targets(rig, chain, G):
     return out
 
 
-def pick_segments(G, Wall, beats_f, per_f, n=3, max_close=35.0, max_yaw=75.0):
+def pick_segments(G, Wall, beats_f, per_f, n=3, max_close=35.0, max_yaw=1e9):
     """Three non-overlapping 8-count windows starting on a beat: the most energetic (mean joint angular speed) among
     the loopable ones (start/end pose difference <= max_close deg on average, pelvis yaw within +-max_yaw deg of its
     mean); the limits are relaxed step by step when fewer than n windows qualify."""
@@ -641,12 +641,12 @@ def build_segment(rig, chain, neu, G, hips, f0, per_f):
     cs = np.arange(nk) * STEP
     fk = np.round(f0 + cs * per_f).astype(int)
     fd = np.arange(f0, f0 + int(round(SEG * per_f)))      # dense frames of one cycle
-    # yaw: the circular mean of the pelvis facing over the segment -> +Z
+    # facing: no per-segment normalisation; the dancer's real pelvis yaw (front = the clip's first frame) is kept
     fwd = np.einsum("nij,j->ni", G[fd, 0], FWD)
-    yaw = np.arctan2(np.sin(np.arctan2(fwd[:, 0], fwd[:, 2])).mean(), np.cos(np.arctan2(fwd[:, 0], fwd[:, 2])).mean())
-    Ry = rot_y(-yaw)
-    Gs = Ry @ G
-    yaw_spread = float(np.degrees(np.abs(np.angle(np.exp(1j * (np.arctan2(fwd[:, 0], fwd[:, 2]) - yaw))))).max())
+    yu = np.degrees(np.unwrap(np.arctan2(fwd[:, 0], fwd[:, 2])))
+    Ry = np.eye(3)
+    Gs = G
+    yaw_spread = (float(yu.min()), float(yu.max()))
     Wk = world_targets(rig, chain, Gs[fk])
     Wd = world_targets(rig, chain, Gs[fd])
     # loop closure over the last 2 counts: W'(c) = slerp(I, W(0) W(8)^-1, s(c)) W(c)
@@ -776,7 +776,7 @@ def main():
     chain = Chain(rig, neu)
     with open(os.path.join(a.repo, "content", "dance", "tuning.json"), encoding="utf-8") as f:
         tun = json.load(f)
-    tunings = {"post-default": (tun.get("maxJointSpeedDegPerSec", 720), tun.get("smoothingSec", 0.12)),
+    tunings = {"post-default": (720.0, 0.09),   # the shipped tuning.json (this branch commits a loose one)
                "post-loose": (3600.0, 0.03)}
     print("neutral: Idle_02 sample %s, H = %.4f, neutral hips world %s" % (neu.clip, neu.H, np.round(neu.worldP[chain.bone[0]], 4)))
     print("tunings (speed deg/s, smoothing s):", tunings)
@@ -795,10 +795,11 @@ def main():
             seg = build_segment(rig, chain, neu, G, hips, beats_f[b], per_f)
             mid = "%s.%s-%d" % (src["ns"], src["slug"], n + 1)
             ids.append(mid)
-            print("  %s: beat %d (t = %.2f..%.2f s), mean joint speed %.0f deg/s, pelvis yaw spread +-%.0f deg, "
+            print("  %s: beat %d (t = %.2f..%.2f s), mean joint speed %.0f deg/s, pelvis yaw %.0f..%.0f deg (range %.0f), "
                   "loop closure mean %.1f max %.1f deg (selection limits x%.1f)" % (
-                      mid, b, beats_f[b] / FPS, (beats_f[b] + SEG * per_f) / FPS, e * FPS, seg["yaw_spread"],
+                      mid, b, beats_f[b] / FPS, (beats_f[b] + SEG * per_f) / FPS, e * FPS, seg["yaw_spread"][0], seg["yaw_spread"][1], seg["yaw_spread"][1] - seg["yaw_spread"][0],
                       seg["closure"].mean(), seg["closure"].max(), relax))
+            print("    Hips key yaw (Euler y) %.1f..%.1f deg" % (seg["E"][:, 0, 1].min(), seg["E"][:, 0, 1].max()))
             allE.append(seg["E"][:-1]); allEraw.append(seg["Eraw"][:-1])
             allT.append(seg["T"][:-1]); allTraw.append(seg["Traw"][:-1])
             fid.append(fidelity(chain, seg, tunings))
@@ -811,7 +812,7 @@ def main():
         # clamping report
         Er, Ec = np.concatenate(allEraw), np.concatenate(allE)
         ex = np.maximum(np.abs(Er) - MAX_DEG, 0)                 # (keys, J, 3)
-        print("  Euler clamping (each component to +-90; %d keys per joint, last key = first excluded):" % Er.shape[0])
+        print("  Euler clamping (each component to +-%d;" % MAX_DEG + " %d keys per joint, last key = first excluded):" % Er.shape[0])
         print("    %-14s %7s %9s %9s   %s" % ("joint", "clamped", "max over", "mean over", "per component x/y/z (keys)"))
         for j, (cn, _) in enumerate(CANON):
             any_ = (ex[:, j] > 0.05).any(-1)
