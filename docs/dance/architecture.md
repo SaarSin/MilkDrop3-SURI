@@ -127,7 +127,10 @@ throw nothing and touch no files (`TestEngine_LongSessionNoAllocation` counts he
    (13.3).
    When the plan is the playing phrase (or safe motion) at the same `countRate`, the run is extended in place
    instead (`RunPlayer::Extend`): no new run and no fade, so the figure never fades into itself.
-5. During a fade from the live outgoing run, that run is updated too: it keeps advancing and looping.
+5. During a fade from the live outgoing run, that run is updated too: it keeps advancing and looping. It is marked
+   fading out (`RunPlayer::SetFadingOut`) when the fade away from it starts, before its `Update` on the boundary
+   frame, so its layer tails wrap past its end as in a continuing run (7.5 rule 5) and the switch at its loop point
+   blends inside the fade's source instead of cutting.
 6. `ComposeLayers` of the incoming run; during a fade, `BlendPoses(outgoing raw or the frozen pose, incoming raw,
    weight)`; then one `PostProcess` into the visible pose, which is copied to `out`; then `Crossfade::Advance(dt)`.
 

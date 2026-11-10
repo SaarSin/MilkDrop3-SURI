@@ -759,7 +759,9 @@ TEST(TestRuns_LayerTailFadesWhenUncovered)
 }
 
 // Rule 5: in a 2-play run a layer on [4, 8) keeps its tail into counts 8.0-8.5 of the next play, held, while the layer
-// on [0, 4) ramps in; after the run end (1 play) there is no tail and no ramp; a run extended at its end wraps.
+// on [0, 4) ramps in; past the run end (1 play) a run that is not fading out has no tail and no ramp; a run extended at
+// its end wraps, and so does a run that keeps playing as the outgoing run of a crossfade (SetFadingOut, final review
+// I1), until Start clears that.
 TEST(TestRuns_TailWrapsOnRepeat)
 {
     Lib lib;
@@ -794,12 +796,31 @@ TEST(TestRuns_TailWrapsOnRepeat)
         CHECK(n == 1 && WeightOf(layers, n, rock) == 1.f);
     }
     {
-        RunPlayer rp;   // 1 play: the run ends at 8; the outgoing run keeps playing (8.5) without tails into it
+        RunPlayer rp;   // 1 play, not marked fading out: past the end there is no tail into the next play
         rp.Bind(lib.rig, lib.reg, lib.bc);
         rp.Start(Plan(pi, 1, 1), 0, 0);
         const int n = StepTo(&rp, 0, 8.25, layers);
         CHECK(rp.AtEnd(8.25, 8.25 * 0.5));
         CHECK(n == 1 && WeightOf(layers, n, rock) == 1.f && WeightOf(layers, n, bounce) == -1.f);
+    }
+    {
+        RunPlayer rp;   // 1 play; the engine fades away from it at its end (8.5): it keeps wrapping as if it continued
+        rp.Bind(lib.rig, lib.reg, lib.bc);
+        rp.Start(Plan(pi, 1, 1), 0, 0);
+        StepTo(&rp, 0, 7.99, layers);
+        CHECK(rp.AtEnd(8.0, 4.0));
+        rp.SetFadingOut();
+        int n = StepTo(&rp, 7.99, 8.0, layers);
+        const ActiveLayer* b = FindLayer(layers, n, bounce);
+        CHECK(n == 2 && b && b->outgoing && b->weight == 1.f && WeightOf(layers, n, rock) == 0.f);
+        n = StepTo(&rp, 8.0, 8.25, layers);
+        CHECK(n == 2 && WeightOf(layers, n, bounce) == 1.f && std::fabs(WeightOf(layers, n, rock) - 0.5f) < 1e-6f);
+        n = StepTo(&rp, 8.25, 16.25, layers);   // later plays wrap too while the fade lasts
+        CHECK(n == 2 && WeightOf(layers, n, bounce) == 1.f && std::fabs(WeightOf(layers, n, rock) - 0.5f) < 1e-6f);
+        rp.Start(Plan(pi, 1, 1), 16.25, 8.125);   // a new run clears the mark
+        StepTo(&rp, 16.25, 24.0, layers);
+        n = StepTo(&rp, 24.0, 24.25, layers);
+        CHECK(n == 1 && WeightOf(layers, n, rock) == 1.f);
     }
     {
         RunPlayer rp;   // 1 play, extended at its end (the engine's same-phrase carry-on): the tail wraps
@@ -811,6 +832,33 @@ TEST(TestRuns_TailWrapsOnRepeat)
         const int n = StepTo(&rp, 7.99, 8.25, layers);
         CHECK(n == 2 && WeightOf(layers, n, bounce) == 1.f && std::fabs(WeightOf(layers, n, rock) - 0.5f) < 1e-6f);
     }
+}
+
+// Rule 3 (final review M1): a layer at count 0 that ends before the phrase end ramps in on a wrapped play even when no
+// layer of the previous play tails into it (here a [4, 6) arm layer ends well before the phrase end): its regions come
+// from neutral, so it must not snap in.
+TEST(TestRuns_WrapRampWithoutTail)
+{
+    Lib lib;
+    CHECK(lib.Load());
+    if (!lib.ok) return;
+    lib.reg.tuning.minRunSec = 0;
+    lib.reg.tuning.layerBlendCounts = 0.5;
+    const int pi = AddPhrase(&lib, "test.wrap-no-tail", 8,
+        { Lay("hiphop.rock", "primary", 0, 4, 1, kLegs), Lay("core.arm-wave", "primary", 4, 6, 1, kArms) });
+    const int rock = lib.M("hiphop.rock"), wave = lib.M("core.arm-wave");
+    CHECK(rock >= 0 && wave >= 0);
+    RunPlayer rp;
+    rp.Bind(lib.rig, lib.reg, lib.bc);
+    rp.Start(Plan(pi, 1, 2), 0, 0);
+    ActiveLayer layers[kMaxComposeLayers];
+    int n = StepTo(&rp, 0, 0.25, layers);
+    CHECK(WeightOf(layers, n, rock) == 1.f);   // first play: the run crossfade blends it
+    n = StepTo(&rp, 0.25, 8.25, layers);
+    CHECK(n == 1 && WeightOf(layers, n, wave) == -1.f);
+    CHECK(std::fabs(WeightOf(layers, n, rock) - 0.5f) < 1e-6f);
+    n = StepTo(&rp, 8.25, 8.5, layers);
+    CHECK(WeightOf(layers, n, rock) == 1.f);
 }
 
 // Rule 1: with layerBlendCounts 0 the layers equal today's (active on [start, end), weight as authored, count from the

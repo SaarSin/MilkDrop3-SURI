@@ -21,7 +21,8 @@ float TrackLeadCounts(float smoothingSec, float bpmS, float countRate)
 
 RunPlayer::RunPlayer()
     : rig_(nullptr), reg_(nullptr), bc_(nullptr), phrase_(-1), safeMotion_(-1), countRate_(1.f), plays_(1),
-      length_(8), endPlays_(1), startBeat_(0), startSec_(0), lastRunCount_(0), minRunSec_(0), blend_(0), nSlots_(0)
+      length_(8), endPlays_(1), startBeat_(0), startSec_(0), lastRunCount_(0), minRunSec_(0), blend_(0),
+      fadingOut_(false), nSlots_(0)
 {
     for (int i = 0; i < kMaxComposeLayers; i++) slots_[i] = Slot{};
 }
@@ -52,6 +53,7 @@ void RunPlayer::Clear(double startBeat, double nowSec)
     startBeat_ = Finite(startBeat) ? startBeat : 0;
     startSec_ = Finite(nowSec) ? nowSec : 0;
     lastRunCount_ = 0;
+    fadingOut_ = false;
     nSlots_ = 0;
 }
 
@@ -139,6 +141,8 @@ void RunPlayer::Extend(int plays, double boundarySec)
     if (Finite(boundarySec)) startSec_ = boundarySec;
 }
 
+void RunPlayer::SetFadingOut() { fadingOut_ = true; }
+
 double RunPlayer::RunCount(double beatPosition) const
 {
     if (!Finite(beatPosition)) return lastRunCount_;
@@ -167,8 +171,9 @@ int RunPlayer::Update(double beatPosition, double nowSec, float dtSec, float bpm
     const double cip = run - (double)play * len;
     const float lead = (std::isfinite(leadCounts) && leadCounts > 0.f) ? leadCounts : 0.f;
     const double b = blend_;
-    // 7.5 rule 5: the run continued into this play, so the tails of the previous play wrap into it
-    const bool wrapped = b > 0 && play >= 1 && play < endPlays_;
+    // 7.5 rule 5: the run continued into this play (or keeps playing as the outgoing run of a crossfade, 8.5), so
+    // the tails of the previous play wrap into it
+    const bool wrapped = b > 0 && play >= 1 && (play < endPlays_ || fadingOut_);
 
     // pass 1: the state of each slot (0 absent, 1 in its window, 2 in its tail), its activation, its count in the
     // layer and its tail position
@@ -189,15 +194,6 @@ int RunPlayer::Update(double beatPosition, double nowSec, float dtSec, float bpm
         }
         if (state[i] == 1 && !s.accent) covered |= s.regionMask;
     }
-    // rule 3: a layer at count 0 ramps in on a wrapped play only when a layer of the previous play had a tail into
-    // it (a layer whose window does not start at 0, so its tail is not cut at once, and whose tail passes the end)
-    bool tailIntoPlay = false;
-    if (wrapped)
-        for (int i = 0; i < nSlots_; i++) {
-            const Slot& s = slots_[i];
-            if (!s.whole && s.start > 0.f && (double)s.end + b > len) tailIntoPlay = true;
-        }
-
     int k = 0;
     for (int i = 0; i < nSlots_; i++) {
         Slot& s = slots_[i];
@@ -205,10 +201,11 @@ int RunPlayer::Update(double beatPosition, double nowSec, float dtSec, float bpm
         float ramp = 1.f;
         unsigned hold = 0;
         if (state[i] == 1 && !s.whole && b > 0 && local[i] < b) {
-            // rule 3; a layer at count 0 in the first play is blended by the run crossfade (8.5), and one that also
-            // played at the end of the previous play (end = length) has nothing to blend from
+            // rule 3; a layer at count 0 ramps in on a wrapped play only: in the first play the run crossfade (8.5)
+            // blends it, and one that also played at the end of the previous play (end = length) has nothing to blend
+            // from
             const bool atZero = s.start <= 0.f;
-            if (!atZero || (tailIntoPlay && (double)s.end < len)) ramp = Smoothstep01((float)(local[i] / b));
+            if (!atZero || (wrapped && (double)s.end < len)) ramp = Smoothstep01((float)(local[i] / b));
         } else if (state[i] == 2) {
             // rule 4, per region: the regions the incoming primaries cover are held at the full weight, the others
             // (and every region of an accent) ramp down

@@ -54,6 +54,11 @@ public:
     // reached; see Start). Counts, clip players and layer state carry on, so nothing restarts. Allocates nothing.
     void Extend(int plays, double boundarySec);
 
+    // The run keeps playing as the outgoing run of a crossfade (8.5): from now on its plays past the end wrap as if
+    // the run continued (7.5 rule 5), so the layer that ended tails and a layer at count 0 ramps in. Call it before
+    // the Update of the frame on which the fade away from this run starts. Start and StartSafe clear it.
+    void SetFadingOut();
+
     // One frame. count = (beatPosition - startBeat) * countRate (8.1); a layer is active while
     // start <= countInPhrase < end. Its count is countInPhrase - start, except that a whole-phrase layer
     // (start 0, end lengthCounts) of a looping motion counts from the run start (planning ruling "Clip time across
@@ -67,9 +72,10 @@ public:
     // continue). Per region, a primary's tail holds its full weight on the regions the incoming primaries of this
     // frame cover (holdMask) and ramps down on the others (ActiveLayer::ramp); an accent's tail always ramps down.
     // A tail past the phrase end plays in [0, b) of the next play only when the run continued into that play (it was
-    // extended, or planned with more plays), and a layer at count 0 ramps in only then (and only when it was not
-    // playing at the end of the previous play). A layer that becomes active again ends its tail at once. Each slot
-    // gives at most one layer, so the count never exceeds kMaxComposeLayers.
+    // extended, planned with more plays, or keeps playing as a fading-out run: SetFadingOut), and a layer at count 0
+    // ramps in only then (and only when it was not playing at the end of the previous play). A layer that becomes
+    // active again ends its tail at once. Each slot gives at most one layer, so the count never exceeds
+    // kMaxComposeLayers.
     int Update(double beatPosition, double nowSec, float dtSec, float bpmS, float leadCounts, ActiveLayer* layers);
 
     // True once the run's end boundary (plays phrases, plus the phrases added by the minimum hold) is reached and
@@ -121,6 +127,7 @@ private:
     double lastRunCount_;      // the run count of the last Update
     double minRunSec_;
     double blend_;             // layerBlendCounts (7.5), >= 0
+    bool fadingOut_;           // the outgoing run of a crossfade: its plays past the end wrap (SetFadingOut)
     int nSlots_;
     Slot slots_[kMaxComposeLayers];
     ClipPlayer players_[kMaxComposeLayers];

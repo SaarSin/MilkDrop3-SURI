@@ -539,14 +539,14 @@ A layer that starts or ends inside a phrase (for example a primary that switches
 1. **Blend length:** `b = layerBlendCounts` (4.8), in counts, default 0.5, range 0..2. `b = 0` gives hard switches (no ramp and no tail).
 2. **Exempt layers:** a whole-phrase layer (start 0, end `lengthCounts`, a looping tracks motion or a clip; it counts from the run start, 8.3) has no ramp and no tail.
 3. **Ramp in:** while `start ≤ c < start + b`, the layer's ramp is `smoothstep((c − start) / b)`.
-   - A layer whose `start` is 0 ramps in only on a later play of the run (play > 0) that the run continued into, when a layer of the previous play has a tail into it. A layer that also played at the end of the previous play (`end = lengthCounts`) is not ramped.
+   - A layer whose `start` is 0 ramps in only on a later play of the run (play > 0) that the run continued into (rule 5). A layer that also played at the end of the previous play (`end = lengthCounts`) is not ramped. On a wrapped play the regions of a layer at count 0 are either held by a tail of the previous play or neutral, so the ramp blends from that tail or from neutral.
    - In the first play of a run, a layer at count 0 is not ramped: the run crossfade (8.5) already blends it.
 4. **Tail:** while `end ≤ c < end + b`, the layer stays active and is **outgoing**. Its count and clip time continue.
    - **Per region:** its held regions (`holdMask`) are those of its own regions that the primaries active in this frame and not outgoing cover. On them it keeps its full weight, and the composer lands on the incoming move.
    - On its other regions its ramp is `1 − smoothstep((c − end) / b)`: it fades to neutral.
    - An accent's tail always ramps down, on every region.
    - **Joints a blending primary does not animate:** a primary that is outgoing or ramping in first forms its own pose at `weight · intensity` from neutral, with neutral on the joints of its regions that its motion does not animate. It then mixes that pose into the joint by its ramp (by 1 on a held region). At a ramp of 1 the joint is exactly the layer's own pose, so nothing that an outgoing layer left there snaps when its tail ends.
-5. **Wrap:** a tail past `lengthCounts` continues in `[0, b)` of the next play, only when the run continues into that play (its planned plays, the minimum hold of 8.4, or a run that carries on with the same phrase), never after the run end.
+5. **Wrap:** a tail past `lengthCounts` continues in `[0, b)` of the next play, only when the run continues into that play: its planned plays, the minimum hold of 8.4, a run that carries on with the same phrase, or a run that keeps playing as the outgoing run of a crossfade (8.5). From the frame on which a fade away from a run starts (a run end into another run, or a state change), that run wraps as if it continued, so the layer that ended gets its tail and the layer at count 0 its ramp while the fade proceeds. A run that ends and is neither continued nor faded from plays no further.
 6. **No double counting:** a layer is never in its tail and active again in the same frame. When its next activation starts before its tail ends, the tail stops.
 7. **Effective weight:** the layer's weight is `weight · ramp`.
 8. **Order:** the composer applies primaries before accents, and within each role the outgoing layers first, before the other keys of the canonical order (7.3). An outgoing primary at weight 1 and an incoming primary at weight `t` on one region then give `slerp(outgoing, incoming, t)` (at intensity 1).
@@ -608,7 +608,7 @@ A run ends at its last phrase boundary, but no earlier than `minRunSec` after it
 - **Shape:** the weight follows smoothstep in time.
 
 **During the fade:**
-- the outgoing run keeps playing (its motions keep looping);
+- the outgoing run keeps playing (its motions keep looping, and its layer tails wrap past its end as in a continuing run, 7.5 rule 5);
 - the incoming run starts at count 0 on the boundary;
 - per joint, the result is `slerp(outgoing, incoming, w)`.
 
