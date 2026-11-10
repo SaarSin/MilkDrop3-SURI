@@ -116,6 +116,84 @@ function Test-Package_Curated {
     Assert ($got -eq $want) "presets in stage $got, in curated.txt $want"
 }
 
+function Get-RelHashes([string]$dir) {
+    $base = (Resolve-Path -LiteralPath $dir).Path.TrimEnd('\')
+    $h = @{}
+    foreach ($f in Get-ChildItem -LiteralPath $base -Recurse -File -Force) {
+        $h[$f.FullName.Substring($base.Length + 1).ToLowerInvariant()] = (Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256).Hash
+    }
+    return $h
+}
+function Assert-ShippedModelAndLicence([string]$stage) {
+    $m = 'skeleton\skeleton-30k-slim.glb'
+    $dst = Join-Path $stage "plugins\Milkdrop2\models\$m"
+    Assert (Test-Path -LiteralPath $dst -PathType Leaf) "model missing in stage: $dst"
+    $want = (Get-FileHash -LiteralPath (Join-Path $script:Repo "content\models\$m") -Algorithm SHA256).Hash
+    Assert ((Get-FileHash -LiteralPath $dst -Algorithm SHA256).Hash -eq $want) 'staged model differs from source'
+    foreach ($l in 'MODELS-LICENSE.md', 'plugins\Milkdrop2\models\MODELS-LICENSE.md') {
+        Assert (Test-Path -LiteralPath (Join-Path $stage $l) -PathType Leaf) "licence missing in stage: $l"
+    }
+}
+function Test-Package_DanceContent {
+    if (-not (Have-BuildOutput)) { return 'SKIP' }
+    $s = Get-StageDir
+    $r = Run-Build @('-StageOnly')
+    Assert ($r.Exit -eq 0) "exit $($r.Exit): $($r.Out)"
+    $src = Get-RelHashes (Join-Path $script:Repo 'content\dance')
+    $dst = Get-RelHashes (Join-Path $s.Stage 'plugins\Milkdrop2\dance')
+    Assert ($src.Count -gt 0) 'content\dance is empty'
+    Assert ($src.Count -eq $dst.Count) "dance files in stage $($dst.Count), in content $($src.Count)"
+    foreach ($k in $src.Keys) {
+        Assert ($dst.ContainsKey($k)) "dance file missing in stage: $k"
+        Assert ($dst[$k] -eq $src[$k]) "dance file differs in stage: $k"
+    }
+}
+function Test-Package_ModelAndLicence {
+    if (-not (Have-BuildOutput)) { return 'SKIP' }
+    $s = Get-StageDir
+    $r = Run-Build @('-StageOnly')
+    Assert ($r.Exit -eq 0) "exit $($r.Exit): $($r.Out)"
+    Assert-ShippedModelAndLicence $s.Stage
+}
+function Test-Package_OnlyShippedModels {
+    if (-not (Have-BuildOutput)) { return 'SKIP' }
+    $dir = Join-Path $script:Repo 'content\models\zz-local'
+    $file = Join-Path $dir 'extra.glb'
+    $madeDir = $false; $madeFile = $false
+    try {
+        if (-not (Test-Path -LiteralPath $file)) {
+            if (-not (Test-Path -LiteralPath $dir)) { [void](New-Item -ItemType Directory -Path $dir); $madeDir = $true }
+            [IO.File]::WriteAllBytes($file, [byte[]](1, 2, 3)); $madeFile = $true
+        }
+        $s = Get-StageDir
+        $r = Run-Build @('-StageOnly')
+        Assert ($r.Exit -eq 0) "exit $($r.Exit): $($r.Out)"
+        $glbs = @(Get-ChildItem -LiteralPath $s.Stage -Recurse -File -Filter *.glb)
+        Assert ($glbs.Count -eq 1) "glb files in stage: $($glbs.Count) ($($glbs.FullName -join ', '))"
+        Assert ($glbs[0].Name -eq 'skeleton-30k-slim.glb') "unexpected glb in stage: $($glbs[0].FullName)"
+    }
+    finally {
+        if ($madeFile) { Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue }
+        if ($madeDir) { Remove-Item -LiteralPath $dir -Force -ErrorAction SilentlyContinue }
+    }
+}
+function Test-Package_CuratedHasDance {
+    if (-not (Have-BuildOutput)) { return 'SKIP' }
+    $s = Get-StageDir
+    $r = Run-Build @('-StageOnly', '-PresetSet', 'Curated')
+    Assert ($r.Exit -eq 0) "exit $($r.Exit): $($r.Out)"
+    Assert (Test-Path -LiteralPath (Join-Path $s.Stage 'plugins\Milkdrop2\dance\index.json') -PathType Leaf) 'dance\index.json missing in curated stage'
+    Assert-ShippedModelAndLicence $s.Stage
+}
+function Test-Package_NoSlimTool {
+    if (-not (Have-BuildOutput)) { return 'SKIP' }
+    $s = Get-StageDir
+    $r = Run-Build @('-StageOnly')
+    Assert ($r.Exit -eq 0) "exit $($r.Exit): $($r.Out)"
+    $bad = @(Get-ChildItem -LiteralPath $s.Stage -Recurse -File -Force | Where-Object { $_.Name -eq 'slim-glb.py' -or $_.Extension -eq '.py' })
+    Assert ($bad.Count -eq 0) "python files in stage: $($bad.FullName -join ', ')"
+}
+
 try {
     $tests = Get-ChildItem Function:\Test-* | Sort-Object Name
     foreach ($t in $tests) {
