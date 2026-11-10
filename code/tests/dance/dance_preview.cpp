@@ -35,6 +35,7 @@
 //        "hipsJoint": "mixamorig:Hips",                     // the joint that also translates
 //        "hips": [x,y,z, ...] } ] }                         // frames * 3: its local translation (model units)
 
+#include <process.h>   // _getpid: per-process temp names (parallel worktrees)
 #include "../mini_test.h"
 #include "dance/bind.h"
 #include "dance/compose.h"
@@ -439,7 +440,7 @@ int ExportDancePreviewEngine(const std::string& outPath)
 
 TEST(TestPreview_ExportSmall)
 {
-    fs::path tmp = fs::temp_directory_path() / "dance-preview-test.json";
+    fs::path tmp = fs::temp_directory_path() / ("dance-preview-test-" + std::to_string(_getpid()) + ".json");
     std::string path = tmp.string();
     CHECK(ExportDancePreview(path, "house.basic-eight") == 0);
     FILE* f = fopen(path.c_str(), "rb");
@@ -502,7 +503,7 @@ TEST(TestPreview_LongPhrase)
 
 TEST(TestPreview_EngineExport)
 {
-    fs::path dir = fs::temp_directory_path() / "dance-preview-engine-test";
+    fs::path dir = fs::temp_directory_path() / ("dance-preview-engine-test-" + std::to_string(_getpid()));
     std::error_code ec;
     fs::remove_all(dir, ec);   // no stale files from an earlier run
     fs::create_directories(dir);

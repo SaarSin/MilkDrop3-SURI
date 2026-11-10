@@ -2,6 +2,7 @@
 //
 // Phase 17 M1 Task 2: content diagnostics, field tables, index and tuning.
 
+#include <process.h>   // _getpid: per-process temp names (parallel worktrees)
 #include "../mini_test.h"
 #include "dance/content_json.h"
 
@@ -158,7 +159,7 @@ TEST(TestContent_ParseErrorAndDepth)
 
 TEST(TestContent_BomAccepted)
 {
-    fs::path root = fs::temp_directory_path() / "dance-test-bom";
+    fs::path root = fs::temp_directory_path() / ("dance-test-bom-" + std::to_string(_getpid()));
     fs::remove_all(root);
     std::string body = std::string("\xEF\xBB\xBF{\"schemaVersion\":\"3.1.0\",") + kIndexBody + "}";
     WriteFile(root / "index.json", body);
@@ -198,7 +199,7 @@ TEST(TestContent_BackslashPathRejected)
 
 TEST(TestContent_ReadFileGuards)
 {
-    fs::path root = fs::temp_directory_path() / "dance-test-read";
+    fs::path root = fs::temp_directory_path() / ("dance-test-read-" + std::to_string(_getpid()));
     fs::remove_all(root);
     WriteFile(root / "ok.json", "{}");
     WriteFile(root / "big.json", std::string(1024 * 1024 + 1, ' '));
@@ -214,7 +215,7 @@ TEST(TestContent_ReadFileGuards)
 
 TEST(TestContent_IndexComplete)
 {
-    fs::path root = fs::temp_directory_path() / "dance-test-index";
+    fs::path root = fs::temp_directory_path() / ("dance-test-index-" + std::to_string(_getpid()));
     fs::remove_all(root);
     WriteFile(root / "index.json", "{}");
     WriteFile(root / "tuning.json", "{}");
@@ -477,7 +478,7 @@ struct TempTree {
     fs::path dir;
     TempTree(const char* name)
     {
-        dir = fs::temp_directory_path() / (std::string("md3-dance-") + name);
+        dir = fs::temp_directory_path() / (std::string("md3-dance-") + name + "-" + std::to_string(_getpid()));
         std::error_code ec;
         fs::remove_all(dir, ec);
         fs::create_directories(dir);
