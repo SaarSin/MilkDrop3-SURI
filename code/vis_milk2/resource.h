@@ -513,6 +513,19 @@
 #define IDS_MENU_CALM_APPLY             852
 #define IDS_UI_BROWSER_SEARCH           853   // SURI: preset list search
 #define IDS_UI_BROWSER_NO_MATCH         854
+#define IDS_MENU_FIGURE                 855   // SURI: dancing figure (phase 17)
+#define IDS_MENU_FIGURE_PRESET          856
+#define IDS_MENU_FIGURE_FOLLOW          857
+#define IDS_MENU_FIGURE_ON              858
+#define IDS_MENU_FIGURE_OFF             859
+#define IDS_MENU_FIGURE_GLOBAL          860
+#define IDS_MENU_FIGURE_STYLE           861
+#define IDS_MENU_FIGURE_STYLE_AUTO      862
+#define IDS_MENU_FIGURE_STYLE_SLOT      863
+#define IDS_MENU_FIGURE_ACTIVITY        864
+#define IDS_MENU_FIGURE_LOW             865
+#define IDS_MENU_FIGURE_MEDIUM          866
+#define IDS_MENU_FIGURE_HIGH            867
 
 // Next default values for new objects
 // 
