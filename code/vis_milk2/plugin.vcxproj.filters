@@ -23,6 +23,12 @@
     <Filter Include="features">
       <UniqueIdentifier>{5d1a7c3e-2b4f-4e8a-9c61-0f3b8e7a2d41}</UniqueIdentifier>
     </Filter>
+    <Filter Include="dance">
+      <UniqueIdentifier>{6b1e4f2a-7c3d-4a95-8e10-2d5f9a3c7b61}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="figure">
+      <UniqueIdentifier>{9c4a2e7d-1b58-4f36-a0d2-5e8c1f7b3a94}</UniqueIdentifier>
+    </Filter>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="..\ns-eel2\nseel-caltab.c">
@@ -163,6 +169,57 @@
     <ClCompile Include="features\help_text.cpp">
       <Filter>features</Filter>
     </ClCompile>
+    <ClCompile Include="dance\beat_tracker.cpp">
+      <Filter>dance</Filter>
+    </ClCompile>
+    <ClCompile Include="dance\bind.cpp">
+      <Filter>dance</Filter>
+    </ClCompile>
+    <ClCompile Include="dance\compose.cpp">
+      <Filter>dance</Filter>
+    </ClCompile>
+    <ClCompile Include="dance\content.cpp">
+      <Filter>dance</Filter>
+    </ClCompile>
+    <ClCompile Include="dance\content_entities.cpp">
+      <Filter>dance</Filter>
+    </ClCompile>
+    <ClCompile Include="dance\dance_state.cpp">
+      <Filter>dance</Filter>
+    </ClCompile>
+    <ClCompile Include="dance\engine.cpp">
+      <Filter>dance</Filter>
+    </ClCompile>
+    <ClCompile Include="dance\mat4.cpp">
+      <Filter>dance</Filter>
+    </ClCompile>
+    <ClCompile Include="dance\motion.cpp">
+      <Filter>dance</Filter>
+    </ClCompile>
+    <ClCompile Include="dance\musical_clock.cpp">
+      <Filter>dance</Filter>
+    </ClCompile>
+    <ClCompile Include="dance\planner.cpp">
+      <Filter>dance</Filter>
+    </ClCompile>
+    <ClCompile Include="dance\pose.cpp">
+      <Filter>dance</Filter>
+    </ClCompile>
+    <ClCompile Include="dance\quat.cpp">
+      <Filter>dance</Filter>
+    </ClCompile>
+    <ClCompile Include="dance\rig.cpp">
+      <Filter>dance</Filter>
+    </ClCompile>
+    <ClCompile Include="dance\runs.cpp">
+      <Filter>dance</Filter>
+    </ClCompile>
+    <ClCompile Include="dance\seeded_random.cpp">
+      <Filter>dance</Filter>
+    </ClCompile>
+    <ClCompile Include="figure\figure_model.cpp">
+      <Filter>figure</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <Image Include="plugin_icon.ico">
@@ -223,6 +280,63 @@
     </ClInclude>
     <ClInclude Include="features\help_text.h">
       <Filter>features</Filter>
+    </ClInclude>
+    <ClInclude Include="dance\beat_tracker.h">
+      <Filter>dance</Filter>
+    </ClInclude>
+    <ClInclude Include="dance\bind.h">
+      <Filter>dance</Filter>
+    </ClInclude>
+    <ClInclude Include="dance\compose.h">
+      <Filter>dance</Filter>
+    </ClInclude>
+    <ClInclude Include="dance\content.h">
+      <Filter>dance</Filter>
+    </ClInclude>
+    <ClInclude Include="dance\content_json.h">
+      <Filter>dance</Filter>
+    </ClInclude>
+    <ClInclude Include="dance\dance_state.h">
+      <Filter>dance</Filter>
+    </ClInclude>
+    <ClInclude Include="dance\engine.h">
+      <Filter>dance</Filter>
+    </ClInclude>
+    <ClInclude Include="dance\frame.h">
+      <Filter>dance</Filter>
+    </ClInclude>
+    <ClInclude Include="dance\mat4.h">
+      <Filter>dance</Filter>
+    </ClInclude>
+    <ClInclude Include="dance\motion.h">
+      <Filter>dance</Filter>
+    </ClInclude>
+    <ClInclude Include="dance\music.h">
+      <Filter>dance</Filter>
+    </ClInclude>
+    <ClInclude Include="dance\musical_clock.h">
+      <Filter>dance</Filter>
+    </ClInclude>
+    <ClInclude Include="dance\planner.h">
+      <Filter>dance</Filter>
+    </ClInclude>
+    <ClInclude Include="dance\pose.h">
+      <Filter>dance</Filter>
+    </ClInclude>
+    <ClInclude Include="dance\quat.h">
+      <Filter>dance</Filter>
+    </ClInclude>
+    <ClInclude Include="dance\rig.h">
+      <Filter>dance</Filter>
+    </ClInclude>
+    <ClInclude Include="dance\runs.h">
+      <Filter>dance</Filter>
+    </ClInclude>
+    <ClInclude Include="dance\seeded_random.h">
+      <Filter>dance</Filter>
+    </ClInclude>
+    <ClInclude Include="figure\figure_model.h">
+      <Filter>figure</Filter>
     </ClInclude>
     <ClInclude Include="resstrings.h">
       <Filter>library\headers</Filter>
