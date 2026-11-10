@@ -24,7 +24,7 @@ The composer applies outgoing layers before the others, so two primaries on one 
 - `.\build.ps1 -Test` prints `0 failed`. `.\build.ps1` prints `Build OK` with only the two known C4477 warnings.
 - **Per frame:** no heap allocation and no exceptions (the alloc-count tests stay green).
 - LF line endings, except the spec, which keeps CRLF: edit it byte-preservingly.
-- English only. No "3.37".
+- English only. No references to the old upstream version number.
 - Commit trailer: `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
 - Implementers never merge or push, and never touch desktop windows. No git stash or reset.
 - **Content limits stay** (V1, Calm, the 15° look rule, an accent weight of at most 0.5). The validator's one-primary-per-region rule still applies to the authored windows. The blend is runtime only and never makes authored content invalid.

@@ -41,7 +41,7 @@
   - at most 512 phrases and 512 motions.
 - **Atomic load:** on any error `LoadContent` returns false and leaves the output registry unchanged.
 - **Docs and files:**
-  - Docs are in English; no "3.37" anywhere.
+  - Docs are in English; no references to the old upstream version number anywhere.
   - New files use LF. Edited files keep their own line endings.
 - **Commit trailer:** `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
 

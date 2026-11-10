@@ -16,7 +16,7 @@
 
 - C++17, MSVC v143, Win32 x86. `.\build.ps1 -Test` must print `0 failed`. `.\build.ps1` must print `Build OK` with only the two known C4477 warnings (plugin.cpp).
 - LF line endings in every new or changed file.
-- English only, in code, content and docs. No "3.37" anywhere.
+- English only, in code, content and docs. no references to the old upstream version number anywhere.
 - All content uses `"schemaVersion": "3.1.0"`. Ids are `<group>.<name>`: motions `core.*`, `house.*`, `hiphop.*`, `chillout.*`, `trance.*`; styles `<group>.style`; phrases `<style group>.<name>`.
 - Style bands come from spec section 19:
   - Deep House: 110–125 BPM.

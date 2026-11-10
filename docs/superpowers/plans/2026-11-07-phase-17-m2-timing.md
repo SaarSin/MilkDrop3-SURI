@@ -33,7 +33,7 @@
   - `beatPhase` NaN or outside 0..1 → no PLL correction that frame;
   - `energy` NaN → keep the last valid value.
 - **Line endings:** new files use LF. Check the stored bytes with `git cat-file -p HEAD:<path> | tr -cd '\r' | wc -c`, which must print `0`. `grep -c $'\r'` is unreliable in this shell.
-- **Docs:** in English; no "3.37" anywhere.
+- **Docs:** in English; no references to the old upstream version number anywhere.
 - **Commit trailer:** `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
 
 ## Rulings made while planning

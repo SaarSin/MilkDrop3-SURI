@@ -35,7 +35,7 @@ M4 ends with a preview of whole engine runs, so the user can review and tune how
 - **Intensity:** use `MusicalClock::IntensityFactorSmoothed()`.
 - **Conventions:** spec §6.1–§6.4, unchanged; per-frame pose calls pass `correction = nullptr`.
 - **Line endings:** new and touched files use LF, except the spec, which keeps its CRLF. Check with `git cat-file -p HEAD:<path> | tr -cd '\r' | wc -c`, which must print `0`.
-- **Docs:** in English; no "3.37" anywhere.
+- **Docs:** in English; no references to the old upstream version number anywhere.
 - **Commit trailer:** `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
 
 ## Rulings made while planning

@@ -33,7 +33,7 @@
 - **PRNG** (spec §10.2): seeding with splitmix64, generating with xoshiro128**. `NextUnit() = Next32() / 2^32`.
 - **Files and docs:**
   - Line endings: match each file. New files use LF.
-  - Docs are in English. No "3.37" anywhere.
+  - Docs are in English. no references to the old upstream version number anywhere.
 - **Commit trailer:** `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
 
 ## Review Focus

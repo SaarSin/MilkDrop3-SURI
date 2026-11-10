@@ -37,7 +37,7 @@ M3a also ships the first 8 motions and 3 styles, and a preview that the user rev
 - **Clip speed:** clips play at `clamp(bpmS/clipBpm, rateRange)`, slew 0.5/s, with **no** extra speed factor (§9.2).
 - **Intensity:** use `MusicalClock::IntensityFactorSmoothed()`.
 - **Line endings:** new files use LF. Check the stored bytes with `git cat-file -p HEAD:<path> | tr -cd '\r' | wc -c`, which must print `0`. `grep` is unreliable here.
-- **Docs:** in English; no "3.37" anywhere.
+- **Docs:** in English; no references to the old upstream version number anywhere.
 - **Commit trailer:** `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
 
 ## Rulings made while planning
