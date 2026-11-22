@@ -92,6 +92,38 @@ class RetargetTests(unittest.TestCase):
         step = v.a.angle_deg(np.einsum("nji,njl->nil", G[:-1, 4], G[1:, 4]))
         self.assertLess(float(step.max()), 45.0)
 
+    def test_cut_motion_once_keeps_end_pose(self):
+        F = 400
+        yaw = np.clip((np.arange(F) - 100) / (2 * PER_F), 0, 1) * 90.0   # a quarter turn across the 2-count cut
+        win = v.prepare_window(yaw_poses(F, yaw), np.zeros((F, 3)), 60.0, self.rig)
+        text, seg = v.cut_motion(self.rig, self.chain, self.neu, win, 100, 2, PER_F, "vhouse.q", ["t"], loop=False)
+        m = json.loads(text)
+        self.assertFalse(m["loop"])
+        q = v.a.quat_of(v.a.from_euler(seg["E"][[0, -1], 0]))             # Hips first and last key
+        turn = float(v.a.angle_deg(v.a.mat_of(q[0]).T @ v.a.mat_of(q[1])))
+        self.assertAlmostEqual(turn, 90.0, delta=3.0)
+
+    def test_peak_joint_speed_of_a_spin(self):
+        F = 400
+        # evenly spaced keys, Hips yaw +45 deg per 0.25 count over a 2-count loop (two full turns): the cubic is
+        # exactly linear, 180 deg per count = 372 deg/s at 124 BPM
+        cs = np.arange(9) * 0.25
+        E = np.zeros((9, len(v.a.CANON), 3))
+        E[:, 0, 1] = (np.arange(9) * 45.0 + 180.0) % 360.0 - 180.0
+        seg = {"cs": cs, "E": E}
+        self.assertAlmostEqual(v.peak_joint_speed(self.chain, seg, 124.0), 372.0, delta=0.02 * 372)   # normalized-cubic speed ripple
+
+    def test_peak_joint_speed_once_ignores_the_wrap(self):
+        # a non-looping motion turning 90 deg over 2 counts (45 deg per count = 93 deg/s at 124 BPM): the jump from
+        # the last key back to the first must not count (the engine clamps a non-looping curve's ends)
+        cs = np.arange(9) * 0.25
+        E = np.zeros((9, len(v.a.CANON), 3))
+        E[:, 0, 1] = np.arange(9) * 11.25
+        seg = {"cs": cs, "E": E, "loop": False}
+        peak = v.peak_joint_speed(self.chain, seg, 124.0)
+        self.assertGreater(peak, 0.97 * 93)
+        self.assertLess(peak, 1.25 * 93)      # clamped ends: the end segments run up to ~1.17x (half tangent)
+
     def test_spin_keys_under_180(self):
         F = 400
         yaw = np.clip((np.arange(F) - 100) / PER_F, 0, 1) * 360.0   # one full turn during count 0..1 from frame 100
@@ -132,6 +164,13 @@ class BeatTests(unittest.TestCase):
         speed[:6] = 250                           # walking back to the spot at the start: ignored
         self.assertEqual(v.find_count1(speed, skip=8), 5)
 
+    def test_consensus_skips_the_outlier_rep(self):
+        R0 = v.a.axis_angle_to_mat(yaw_poses(30, np.linspace(0, 40, 30)))[:, :22]
+        reps = [R0, R0 @ v.a.rot_y(np.radians(3)), R0 @ v.a.rot_y(np.radians(-2)),
+                R0 @ v.a.rot_y(np.radians(70))]                         # rep 3 has a capture glitch
+        self.assertIn(v.consensus_index(reps), (0, 1, 2))
+        self.assertEqual(v.consensus_index(reps[:3]), 0)                # the middle one of three
+
     def test_snap_count1(self):
         beats = [0.5, 0.984, 1.468, 1.952]
         self.assertEqual(v.snap_count1(1.37, beats), 1.468)
@@ -160,27 +199,42 @@ class PhraseTests(unittest.TestCase):
     STEPS = [("happy-feet", 4), ("hurdle", 2), ("pas-de-bourree", 2), ("heel-stomp", 2), ("pow", 2),
              ("bicycle-kick", 2), ("loose-legs", 4), ("grapevine", 2), ("roger-rabbit", 4), ("hop-hop-drag", 4)]
 
-    def test_practice_phrase_fills_8_counts(self):
+    def check_phrase(self, p):
+        """Engine limits (phrase.schema.json): 1-4 layers, lengthCounts in 4/8/16/32, primaries back to back."""
+        self.assertIn(p["lengthCounts"], (4, 8, 16, 32))
+        self.assertLessEqual(len(p["layers"]), 4)
+        ends = 0
+        for l in p["layers"]:
+            self.assertEqual(l["start"], ends)
+            self.assertEqual(l["role"], "primary")
+            ends = l["end"]
+        self.assertEqual(ends, p["lengthCounts"])
+
+    def test_practice_phrase_one_layer_per_pass(self):
         p = json.loads(v.practice_phrase_json("hurdle", 2))
+        self.check_phrase(p)
         self.assertEqual(p["lengthCounts"], 8)
-        self.assertEqual([(l["start"], l["end"]) for l in p["layers"]], [(0, 8)])
-        self.assertEqual(p["layers"][0]["motion"], "vhouse.hurdle")
+        self.assertEqual([(l["start"], l["end"]) for l in p["layers"]], [(0, 2), (2, 4), (4, 6), (6, 8)])
+        self.assertEqual({l["motion"] for l in p["layers"]}, {"vhouse.hurdle"})
+
+    def test_practice_phrase_four_count_step(self):
+        p = json.loads(v.practice_phrase_json("loose-legs", 4))
+        self.check_phrase(p)
+        self.assertEqual([(l["start"], l["end"]) for l in p["layers"]], [(0, 4), (4, 8)])
 
     def test_showcase_covers_all_steps(self):
-        a, b = (json.loads(t) for t in v.showcase_phrases_json(self.STEPS))
-        used = {l["motion"] for p in (a, b) for l in p["layers"]}
-        self.assertEqual(used, {"vhouse." + s for s, _ in self.STEPS})
+        ps = [json.loads(t) for t in v.showcase_phrases_json(self.STEPS)]
+        used = [l["motion"] for p in ps for l in p["layers"]]
+        self.assertEqual(sorted(used), sorted("vhouse." + s for s, _ in self.STEPS))   # each step exactly once
 
-    def test_showcase_layers_contiguous(self):
-        for t in v.showcase_phrases_json(self.STEPS):
-            p = json.loads(t)
-            self.assertEqual(p["lengthCounts"], 32)
-            ends = 0
+    def test_showcase_phrases_within_engine_limits(self):
+        ps = [json.loads(t) for t in v.showcase_phrases_json(self.STEPS)]
+        for p in ps:
+            self.check_phrase(p)
             for l in p["layers"]:
-                self.assertEqual(l["start"], ends)
-                self.assertEqual(l["role"], "primary")
-                ends = l["end"]
-            self.assertEqual(ends, 32)
+                counts = dict(self.STEPS)[l["motion"].split(".", 1)[1]]
+                self.assertEqual(l["end"] - l["start"], counts)        # one pass, no hold
+        self.assertEqual(len({p["id"] for p in ps}), len(ps))
 
 
 if __name__ == "__main__":

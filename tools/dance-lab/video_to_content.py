@@ -76,14 +76,31 @@ def retarget_window(npz_path, rig):
     return prepare_window(poses, trans, fps, rig)
 
 
-def cut_motion(rig, chain, neu, win, f0, counts, per_f, mid, tags):
-    """One looping track motion of `counts` counts starting at frame f0 -> (motion JSON text, segment dict).
+def cut_motion(rig, chain, neu, win, f0, counts, per_f, mid, tags, loop=True):
+    """One track motion of `counts` counts starting at frame f0 -> (motion JSON text, segment dict).
+    loop=True: build_segment's closed loop (end-vs-start mismatch spread over the motion).
+    loop=False: the step as danced, played once per layer: keys solved from the raw targets (no yaw ramp, no
+    closure), hips height not closed; "loop": false (the engine clamps the curve ends and holds the last key).
     build_segment/motion_json read the module-global SEG, so it is set to `counts` for the call."""
     old = a.SEG
     a.SEG = counts
     try:
         seg = a.build_segment(rig, chain, neu, win["G"], win["hips"], int(f0), per_f, "segment")
+        if not loop:
+            _, E, _ = chain.solve(seg["Wk_raw"])
+            ff = np.round(f0 + seg["cs"] * per_f).astype(int)
+            fwd = win["G"][int(f0), 0] @ a.FWD
+            Ry = a.rot_y(-np.arctan2(fwd[0], fwd[2]))
+            hk = (Ry @ (win["hips"][ff] - win["hips"][ff[0]]).T).T
+            T = np.zeros((len(ff), 3))
+            for ax in (0, 2):
+                tr = hk[:, ax] - (hk[-1, ax] - hk[0, ax]) * seg["cs"] / counts
+                T[:, ax] = (tr - tr.mean()) / neu.H
+            T[:, 1] = (win["hips"][ff, 1] - neu.worldP[chain.bone[0]][1]) / neu.H
+            seg = dict(seg, E=E, T=np.round(np.clip(T, -a.MAX_H, a.MAX_H), 4), loop=False)
         text = a.motion_json(mid, tags, seg["E"], seg["T"], seg["cs"])
+        if not loop:
+            text = text.replace('"loop": true', '"loop": false', 1)
     finally:
         a.SEG = old
     return text, seg
@@ -133,6 +150,18 @@ def find_count1(speed_per_beat, cycle=16, dance=8, skip=8):
     return int(np.argmax(block))
 
 
+def consensus_index(reps):
+    """Index of the repetition closest to all the others: mean joint angle (deg) to every other rep, over the frames
+    they share. reps: list of (frames, joints, 3, 3) rotation arrays. A rep with a capture glitch is far from the rest."""
+    n = min(len(r) for r in reps)
+    R = [r[:n] for r in reps]
+    d = np.zeros((len(R), len(R)))
+    for i in range(len(R)):
+        for j in range(i + 1, len(R)):
+            d[i, j] = d[j, i] = float(a.angle_deg(np.swapaxes(R[i], -1, -2) @ R[j]).mean())
+    return int(np.argmin(d.sum(1)))
+
+
 def snap_count1(approx_sec, beats):
     beats = np.asarray(beats, dtype=np.float64)
     return float(beats[int(np.argmin(np.abs(beats - approx_sec)))])
@@ -152,6 +181,37 @@ def tempo_range(peak_deg_s, double_time, limit=SPEED_LIMIT, src_bpm=SRC_BPM):
     return mn, min(int(src_bpm), mx), mx, False
 
 
+def catmull_once(cs, kq, c):
+    """motion.cpp EvaluateTracks for a NON-looping cubic track: neighbours clamp at the ends (NeighbourIndex)."""
+    n = len(cs)
+    c = np.clip(c, cs[0], cs[-1])
+    k = np.clip(np.searchsorted(cs, c, side="right") - 1, 0, n - 2)
+    f = (c - cs[k]) / (cs[k + 1] - cs[k])
+    q0, q1, q2, q3 = (kq[np.clip(k + o, 0, n - 1)] for o in (-1, 0, 1, 2))
+    q1 = np.where(((q0 * q1).sum(-1) < 0)[..., None], -q1, q1)
+    q2 = np.where(((q1 * q2).sum(-1) < 0)[..., None], -q2, q2)
+    q3 = np.where(((q2 * q3).sum(-1) < 0)[..., None], -q3, q3)
+    t = f[..., None]
+    t2, t3 = t * t, t * t * t
+    o = 0.5 * (2 * q1 + (-q0 + q2) * t + (2 * q0 - 5 * q1 + 4 * q2 - q3) * t2 + (-q0 + 3 * q1 - 3 * q2 + q3) * t3)
+    return o / np.linalg.norm(o, axis=-1, keepdims=True)
+
+
+def peak_joint_speed(chain, seg, bpm, fps=a.FPS, pct=98.0):
+    """Largest local joint angular speed (deg/s) of the motion as the engine evaluates it (cubic keys, final locals
+    before the speed limit) when played at `bpm`. The engine's 720 deg/s limit acts on these locals.
+    Per joint the pct-th percentile over the frames: a 2-3 frame snap (e.g. a knee whipped back) clipped by a few %
+    is invisible after the engine's smoothing, so it should not set the step's tempo limit."""
+    kq = a.quat_of(a.from_euler(seg["E"]))
+    per_f = fps * 60.0 / bpm
+    c = np.arange(int(round(seg["cs"][-1] * per_f)) + 1) / per_f
+    ev = a.catmull_general if seg.get("loop", True) else catmull_once
+    Qd = np.stack([ev(seg["cs"], kq[:, j], c) for j in range(kq.shape[1])], 1)
+    _, Ld = chain.compose(Qd)
+    step = a.angle_deg(np.einsum("nkji,nkjl->nkil", Ld[:-1], Ld[1:]))       # (frames-1, joints) deg per frame
+    return float(np.percentile(step, pct, axis=0).max() * fps)
+
+
 def tempo_tags(peak_deg_s, double_time):
     mn, sw, mx, fast = tempo_range(peak_deg_s, double_time)
     return ["bpm-range:%d-%d" % (mn, mx), "bpm-sweet:%d" % sw] + (["too-fast"] if fast else [])
@@ -169,32 +229,43 @@ def _phrase(pid, length, layers, tags):
                       indent=2) + "\n"
 
 
+MAX_LAYERS = 4          # phrase.schema.json: layers maxItems
+LENGTHS = (4, 8, 16, 32)
+
+
 def practice_phrase_json(step, counts):
-    """8 counts of one step (the looping motion repeats inside the layer)."""
-    return _phrase("%s.practice-%s" % (NS, step), 8, [("%s.%s" % (NS, step), 0, 8)], [NS, "practice"])
+    """8 counts of one step. The step motion does not loop (it plays once per layer), so each pass is its own layer;
+    the engine blends layer switches (layerBlendCounts). A pass that does not fit is cut at count 8."""
+    layers, s = [], 0
+    while s < 8:
+        layers.append(("%s.%s" % (NS, step), s, min(8, s + counts)))
+        s += counts
+    if len(layers) > MAX_LAYERS:
+        raise ValueError("practice-%s needs %d layers (max %d)" % (step, len(layers), MAX_LAYERS))
+    return _phrase("%s.practice-%s" % (NS, step), 8, layers, [NS, "practice"])
 
 
 def showcase_phrases_json(steps):
-    """Two 32-count phrases playing every step in order (first half of `steps`, then the second). Each step gets a
-    whole number of its cycles; repeats are added round-robin until the phrase is full."""
+    """Every step once, packed into phrases of 8 counts (first fit, longest steps first) with at most MAX_LAYERS
+    layers; a last phrase may be 4 counts. Each phrase's steps fill it exactly (no held keys)."""
+    bins = []
+    for name, c in sorted(steps, key=lambda s: -s[1]):
+        for b in bins:
+            if sum(x[1] for x in b) + c <= 8 and len(b) < MAX_LAYERS:
+                b.append((name, c))
+                break
+        else:
+            bins.append([(name, c)])
     out = []
-    half = (len(steps) + 1) // 2
-    for name, part in (("a", steps[:half]), ("b", steps[half:])):
-        slots = [c for _, c in part]
-        grew = True
-        while sum(slots) < 32 and grew:
-            grew = False
-            for i, (_, c) in enumerate(part):
-                if sum(slots) + c <= 32:
-                    slots[i] += c
-                    grew = True
-        if sum(slots) != 32:
-            raise ValueError("showcase-%s cannot fill 32 counts with %s" % (name, part))
+    for i, b in enumerate(bins):
+        total = sum(c for _, c in b)
+        if total not in LENGTHS:
+            raise ValueError("showcase phrase %d has %d counts (must be one of %s): %s" % (i + 1, total, LENGTHS, b))
         layers, s = [], 0
-        for (step, _), n in zip(part, slots):
-            layers.append(("%s.%s" % (NS, step), s, s + n))
-            s += n
-        out.append(_phrase("%s.showcase-%s" % (NS, name), 32, layers, [NS, "showcase"]))
+        for name, c in b:
+            layers.append(("%s.%s" % (NS, name), s, s + c))
+            s += c
+        out.append(_phrase("%s.showcase-%s" % (NS, "abcdefgh"[i]), total, layers, [NS, "showcase"]))
     return out
 
 
@@ -205,3 +276,130 @@ def load_gvhmr(path):
         trans = np.asarray(d["transl"], dtype=np.float64).reshape(-1, 3)
         fps = float(np.asarray(d["fps"]).reshape(-1)[0])
     return poses, trans, fps
+
+
+# ---------------------------------------------------------------- main
+def _fidelity(chain, seg, counts):
+    old = a.SEG
+    a.SEG = counts
+    try:
+        return a.fidelity(chain, seg, {"post-default": (SPEED_LIMIT, 0.09)})
+    finally:
+        a.SEG = old
+
+
+def catalogue_md(rows, video):
+    L = ["# Video House steps — catalogue", "",
+         "Source: https://youtu.be/%s (sections danced to the song, %d BPM). Captured with GVHMR, retargeted by "
+         "`tools/dance-lab/video_to_content.py`." % (video, int(SRC_BPM)), "",
+         "BPM max = the tempo where the step's fastest joint reaches the engine limit (%d deg/s), capped at %d; "
+         "BPM min = 110 for double-time footwork, 100 otherwise; sweet = min(%d, max)." % (SPEED_LIMIT, BPM_CAP, SRC_BPM),
+         "", "| Package | Counts | Source | BPM min / sweet / max | Peak joint speed at %d | Fidelity mean / max (deg) "
+         "| Loop seam (deg) | Status |" % SRC_BPM, "|---|---|---|---|---|---|---|---|"]
+    for r in rows:
+        L.append("| `%s` | %s | %s (section %s, rep %d) | %d / %d / %d%s | %.0f deg/s | %.1f / %.1f | %.1f | %s |" % (
+            r["id"], r["counts"], r["source"], r["section"], r["rep"], r["bpm"][0], r["bpm"][1], r["bpm"][2],
+            " (too fast)" if r["bpm"][3] else "", r["peak"], r["fid"][0], r["fid"][1], r["seam"], r["status"]))
+    return "\n".join(L) + "\n"
+
+
+def main():
+    import argparse
+    import json
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--steps", required=True, help="research-data/video-dances/steps.json")
+    ap.add_argument("--data", required=True, help="research-data/video-dances (gvhmr/<section>.npz, windows/<section>.raw)")
+    ap.add_argument("--repo", required=True)
+    ap.add_argument("--only", nargs="*", help="step ids to process (default: all)")
+    ap.add_argument("--write", action="store_true")
+    args = ap.parse_args()
+    with open(args.steps, encoding="utf-8") as f:
+        cfg = json.load(f)
+    glb = os.path.join(args.repo, "content", "models", "skeleton", "skeleton-30k-slim.glb")
+    rig = a.Rig(glb)
+    neu = a.Neutral(rig, glb)
+    chain = a.Chain(rig, neu)
+    bpm, cyc = float(cfg["bpm"]), int(cfg["cycle_beats"])
+    per_f = a.FPS * 60.0 / bpm
+    steps = [s for s in cfg["steps"] if not args.only or s["id"] in args.only]
+    dance = os.path.join(args.repo, "content", "dance")
+    cache, rows, add = {}, [], {"styles": [], "phrases": [], "motions": []}
+    for st in steps:
+        sec = st["section"]
+        if sec not in cache:
+            win = retarget_window(os.path.join(args.data, "gvhmr", sec + ".npz"), rig)
+            beats = beat_grid(os.path.join(args.data, "windows", sec + ".raw"), 11025, bpm)
+            cache[sec] = (win, beats)
+        win, beats = cache[sec]
+        c1 = cfg["sections"][sec]["count1_beat"]
+        if c1 is None:
+            print("%s: section %s has no confirmed count1_beat; skipped" % (st["id"], sec))
+            continue
+        cands = []
+        for k in range(0, 8):
+            b = c1 + k * cyc + st["offset"]
+            if b >= len(beats):
+                break
+            f0 = int(round(beats[b] * a.FPS))
+            if f0 + st["counts"] * per_f + 2 >= len(win["G"]):
+                break
+            _, seg = cut_motion(rig, chain, neu, win, f0, st["counts"], per_f, "tmp", ["tmp"], loop=False)
+            cands.append((k, b, f0, seg))
+        if not cands:
+            print("%s: no complete repetition in section %s" % (st["id"], sec))
+            continue
+        pick = consensus_index([c[3]["Wd"] for c in cands])
+        for i, (k, b, f0, seg) in enumerate(cands):
+            print("  %-15s rep %d: beat %d (t %.2f s)%s" % (st["id"], k, b, beats[b], "  <- consensus" if i == pick else ""))
+        k, b, f0, seg = cands[pick]
+        seam = float(a.angle_deg(seg["Wd"][0] @ np.swapaxes(seg["Wd"][-1], -1, -2)).mean())
+        peak = peak_joint_speed(chain, seg, bpm)
+        rng = tempo_range(peak, st["double_time"])
+        Gk, _ = chain.compose(a.quat_of(a.from_euler(seg["E"])))
+        fid = a.angle_deg(np.einsum("nkji,nkjl->nkil", Gk, seg["Wk_raw"]))      # key fidelity vs the raw retarget
+        mid = "%s.%s" % (cfg["namespace"], st["id"])
+        tags = [cfg["namespace"], "house", "video", st["id"]] + tempo_tags(peak, st["double_time"])
+        old = a.SEG
+        a.SEG = st["counts"]
+        try:
+            text = a.motion_json(mid, tags, seg["E"], seg["T"], seg["cs"]).replace('"loop": true', '"loop": false', 1)
+        finally:
+            a.SEG = old
+        rows.append(dict(id=mid, counts=st["counts"], source=st["source"], section=sec, rep=k, bpm=rng, peak=peak,
+                         fid=(float(fid.mean()), float(fid.max())), seam=seam, status="waiting for approval"))
+        print("%-15s -> rep %d, peak %.0f deg/s, BPM %d/%d/%d%s, fidelity %.1f/%.1f deg, seam %.1f deg" % (
+            st["id"], k, peak, rng[0], rng[1], rng[2], " TOO FAST" if rng[3] else "", fid.mean(), fid.max(), seam))
+        if args.write:
+            rel = "motions/%s/%s.json" % (cfg["namespace"], st["id"])
+            os.makedirs(os.path.join(dance, "motions", cfg["namespace"]), exist_ok=True)
+            with open(os.path.join(dance, rel), "w", encoding="utf-8", newline="\n") as f:
+                f.write(text)
+            add["motions"].append(rel)
+            rel = "phrases/%s/practice-%s.json" % (cfg["namespace"], st["id"])
+            os.makedirs(os.path.join(dance, "phrases", cfg["namespace"]), exist_ok=True)
+            with open(os.path.join(dance, rel), "w", encoding="utf-8", newline="\n") as f:
+                f.write(practice_phrase_json(st["id"], st["counts"]))
+            add["phrases"].append(rel)
+    if args.write and rows:
+        done = [(r["id"].split(".", 1)[1], r["counts"]) for r in rows]
+        pids = ["%s.practice-%s" % (cfg["namespace"], s) for s, _ in done]
+        if len(done) == len(cfg["steps"]):
+            for name, text in zip("ab", showcase_phrases_json(done)):
+                rel = "phrases/%s/showcase-%s.json" % (cfg["namespace"], name)
+                with open(os.path.join(dance, rel), "w", encoding="utf-8", newline="\n") as f:
+                    f.write(text)
+                add["phrases"].append(rel)
+                pids.append("%s.showcase-%s" % (cfg["namespace"], name))
+        rel = "styles/%s.json" % cfg["namespace"]
+        with open(os.path.join(dance, rel), "w", encoding="utf-8", newline="\n") as f:
+            f.write(a.style_json(cfg["namespace"] + ".style", "Video House", (115, 130), pids))
+        add["styles"].append(rel)
+        a.write_index(os.path.join(dance, "index.json"), add)
+        with open(os.path.join(dance, "motions", cfg["namespace"], "CATALOGUE.md"), "w", encoding="utf-8",
+                  newline="\n") as f:
+            f.write(catalogue_md(rows, cfg["video"]))
+        print("wrote %d files + index + catalogue" % sum(len(v) for v in add.values()))
+
+
+if __name__ == "__main__":
+    main()
