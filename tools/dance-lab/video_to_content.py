@@ -27,6 +27,68 @@ def smplx_to_smpl24(global_orient, body_pose):
     return poses
 
 
+def resample_rot(R, fps_in, fps_out=a.FPS):
+    """Rotations (F,...,3,3) sampled at fps_in -> the same span at fps_out, slerp between neighbouring frames."""
+    F = R.shape[0]
+    t = np.arange(int(round((F - 1) * fps_out / fps_in)) + 1) * fps_in / fps_out
+    i = np.minimum(np.floor(t).astype(int), F - 2)
+    q = a.quat_of(R)
+    w = (t - i).reshape((-1,) + (1,) * (q.ndim - 2))
+    return a.mat_of(a.slerp_q(q[i], q[i + 1], w))
+
+
+def resample_vec(x, fps_in, fps_out=a.FPS):
+    F = x.shape[0]
+    t = np.arange(int(round((F - 1) * fps_out / fps_in)) + 1) * fps_in / fps_out
+    return np.stack([np.interp(t, np.arange(F), x[:, k]) for k in range(x.shape[1])], 1)
+
+
+def prepare_window(poses, trans, fps, rig):
+    """aistpp_to_content.prepare for a GVHMR window: 60 fps, glitch repair and filters, yawed to face +Z at frame 0,
+    the root scaled by leg length, and the floor anchored per window (5th percentile of the lowest toe at rest toe
+    height). trans is in metres (no AIST scale)."""
+    R = a.axis_angle_to_mat(poses)
+    if fps != a.FPS:
+        R, trans = resample_rot(R, fps), resample_vec(trans, fps)
+    R = a.repair_glitches(R)
+    R = a.filter_spikes(a.filter_arm_twist(R))
+    G = a.globals_from_locals(R)
+    fwd = G[0, 0] @ a.FWD
+    Ry = a.rot_y(-np.arctan2(fwd[0], fwd[2]))
+    G = Ry @ G
+    tr = (Ry @ np.asarray(trans).T).T
+    k = rig.leg_len / a.SMPL_LEG
+    hips = np.empty((len(G), 3))
+    hips[:, 0] = k * (tr[:, 0] - tr[0, 0]) + rig.hips_rest[0]
+    hips[:, 2] = k * (tr[:, 2] - tr[0, 2]) + rig.hips_rest[2]
+    hips[:, 1] = k * tr[:, 1]
+    ix = rig.g["index"]
+    toes = [ix[a.PFX + n] for n in ("LeftToeBase", "RightToeBase", "LeftToe_End", "RightToe_End")]
+    rest_toe = min(rig.g["worldP"][i][1] for i in toes)
+    P = rig.fk(rig.retarget(G), hips)
+    low = np.min(np.stack([P[i][:, 1] for i in toes]), axis=0)
+    hips[:, 1] += rest_toe - np.percentile(low, 5)
+    return {"G": G, "hips": hips}
+
+
+def retarget_window(npz_path, rig):
+    poses, trans, fps = load_gvhmr(npz_path)
+    return prepare_window(poses, trans, fps, rig)
+
+
+def cut_motion(rig, chain, neu, win, f0, counts, per_f, mid, tags):
+    """One looping track motion of `counts` counts starting at frame f0 -> (motion JSON text, segment dict).
+    build_segment/motion_json read the module-global SEG, so it is set to `counts` for the call."""
+    old = a.SEG
+    a.SEG = counts
+    try:
+        seg = a.build_segment(rig, chain, neu, win["G"], win["hips"], int(f0), per_f, "segment")
+        text = a.motion_json(mid, tags, seg["E"], seg["T"], seg["cs"])
+    finally:
+        a.SEG = old
+    return text, seg
+
+
 def load_gvhmr(path):
     """Read a GVHMR window .npz -> (poses (F,24,3), trans (F,3), fps)."""
     with np.load(path, allow_pickle=False) as d:
