@@ -121,6 +121,18 @@ def beat_grid(audio_raw, sr, bpm_hint=124.0, span=3.0):
     return np.arange(ph, t[-1], 60.0 / bpm)
 
 
+def find_count1(speed_per_beat, cycle=16, dance=8, skip=8):
+    """Phase (beat index mod `cycle`) of count 1 in a tutorial's "with music" section: the dancer repeats `dance`
+    counts, then rests while counting the next lead-in, every `cycle` beats. Mean joint speed per beat is folded
+    onto the cycle (the first `skip` beats - walking back to the spot - are ignored) and count 1 is the start of the
+    `dance`-beat block with the most motion."""
+    s = np.asarray(speed_per_beat, dtype=np.float64)
+    idx = np.arange(skip, len(s))
+    fold = np.array([s[idx[idx % cycle == p]].mean() for p in range(cycle)])
+    block = [sum(fold[(p + k) % cycle] for k in range(dance)) for p in range(cycle)]
+    return int(np.argmax(block))
+
+
 def snap_count1(approx_sec, beats):
     beats = np.asarray(beats, dtype=np.float64)
     return float(beats[int(np.argmin(np.abs(beats - approx_sec)))])

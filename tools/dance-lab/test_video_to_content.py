@@ -124,6 +124,14 @@ class BeatTests(unittest.TestCase):
         self.assertAlmostEqual(float(np.median(sp)), 60.0 / bpm, delta=0.005)
         self.assertAlmostEqual(float(beats[0] % (60.0 / bpm)), 0.3 % (60.0 / bpm), delta=0.03)
 
+    def test_find_count1_folds_dance_block(self):
+        rng = np.random.default_rng(5)
+        speed = 60 + 10 * rng.random(70)          # rest: slow joints
+        for s in (21, 37, 53):                    # 8 dancing beats every 16, starting on beat 21 (phase 5)
+            speed[s:s + 8] = 180 + 20 * rng.random(8)
+        speed[:6] = 250                           # walking back to the spot at the start: ignored
+        self.assertEqual(v.find_count1(speed, skip=8), 5)
+
     def test_snap_count1(self):
         beats = [0.5, 0.984, 1.468, 1.952]
         self.assertEqual(v.snap_count1(1.37, beats), 1.468)
