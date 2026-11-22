@@ -106,5 +106,74 @@ class RetargetTests(unittest.TestCase):
         self.assertGreater(float(np.max(np.abs(turned - turned[0]))), 300.0)   # the full turn is kept, not cancelled
 
 
+class BeatTests(unittest.TestCase):
+    def test_beat_grid_click_track(self):
+        sr, bpm = 11025, 124.0
+        x = np.zeros(sr * 12)
+        rng = np.random.default_rng(3)
+        for t in np.arange(0.3, 11.5, 60.0 / bpm):                  # kick-like 60 Hz bursts on every beat
+            i = int(t * sr)
+            n = np.arange(int(0.08 * sr))
+            x[i:i + len(n)] += np.sin(2 * np.pi * 60 * n / sr) * np.exp(-n / (0.02 * sr))
+        x += 0.01 * rng.normal(size=len(x))
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "a.raw")
+            (x / np.abs(x).max() * 20000).astype(np.int16).tofile(p)
+            beats = v.beat_grid(p, sr, 124.0)
+        sp = np.diff(beats)
+        self.assertAlmostEqual(float(np.median(sp)), 60.0 / bpm, delta=0.005)
+        self.assertAlmostEqual(float(beats[0] % (60.0 / bpm)), 0.3 % (60.0 / bpm), delta=0.03)
+
+    def test_snap_count1(self):
+        beats = [0.5, 0.984, 1.468, 1.952]
+        self.assertEqual(v.snap_count1(1.37, beats), 1.468)
+        self.assertEqual(v.snap_count1(0.6, beats), 0.5)
+
+
+class TempoTests(unittest.TestCase):
+    def test_tempo_peak_half_limit(self):
+        self.assertEqual(v.tempo_range(360.0, True)[:3], (110, 124, 140))
+
+    def test_tempo_peak_over_limit(self):
+        mn, sw, mx, flag = v.tempo_range(900.0, True)
+        self.assertEqual((mn, sw, mx), (99, 99, 99))
+        self.assertTrue(flag)
+
+    def test_tempo_single_time_floor(self):
+        self.assertEqual(v.tempo_range(360.0, False)[0], 100)
+
+    def test_tags_written(self):
+        tags = v.tempo_tags(697.0, True)
+        self.assertIn("bpm-range:110-128", tags)
+        self.assertIn("bpm-sweet:124", tags)
+
+
+class PhraseTests(unittest.TestCase):
+    STEPS = [("happy-feet", 4), ("hurdle", 2), ("pas-de-bourree", 2), ("heel-stomp", 2), ("pow", 2),
+             ("bicycle-kick", 2), ("loose-legs", 4), ("grapevine", 2), ("roger-rabbit", 4), ("hop-hop-drag", 4)]
+
+    def test_practice_phrase_fills_8_counts(self):
+        p = json.loads(v.practice_phrase_json("hurdle", 2))
+        self.assertEqual(p["lengthCounts"], 8)
+        self.assertEqual([(l["start"], l["end"]) for l in p["layers"]], [(0, 8)])
+        self.assertEqual(p["layers"][0]["motion"], "vhouse.hurdle")
+
+    def test_showcase_covers_all_steps(self):
+        a, b = (json.loads(t) for t in v.showcase_phrases_json(self.STEPS))
+        used = {l["motion"] for p in (a, b) for l in p["layers"]}
+        self.assertEqual(used, {"vhouse." + s for s, _ in self.STEPS})
+
+    def test_showcase_layers_contiguous(self):
+        for t in v.showcase_phrases_json(self.STEPS):
+            p = json.loads(t)
+            self.assertEqual(p["lengthCounts"], 32)
+            ends = 0
+            for l in p["layers"]:
+                self.assertEqual(l["start"], ends)
+                self.assertEqual(l["role"], "primary")
+                ends = l["end"]
+            self.assertEqual(ends, 32)
+
+
 if __name__ == "__main__":
     unittest.main()

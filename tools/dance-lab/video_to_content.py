@@ -89,6 +89,103 @@ def cut_motion(rig, chain, neu, win, f0, counts, per_f, mid, tags):
     return text, seg
 
 
+# ---------------------------------------------------------------- beats (audio of a window, mono int16)
+def _kick_flux(audio_raw, sr, hop=128, n=512):
+    x = np.fromfile(audio_raw, dtype=np.int16).astype(np.float64)
+    fr = np.lib.stride_tricks.sliding_window_view(x, n)[::hop] * np.hanning(n)
+    nb = max(2, int(round(1300.0 * n / sr)))                # kick band, below ~1.3 kHz
+    S = np.log1p(np.abs(np.fft.rfft(fr, axis=1))[:, :nb])
+    flux = np.maximum(0.0, np.diff(S, axis=0)).sum(1)
+    t = (np.arange(1, len(S)) * hop + n / 2) / sr           # time of the flux value = centre of the later frame
+    return flux, t, sr / hop
+
+
+def beat_grid(audio_raw, sr, bpm_hint=124.0, span=3.0):
+    """Beat times (s) of a steady-tempo window: the (tempo, phase) grid, tempo within bpm_hint +-span, whose beats
+    land on the most kick-band flux (smoothed ~50 ms). A joint search: a one-lag autocorrelation at ~86 frames/s is
+    ~1 BPM coarse, which shifts the phase by tens of ms over a 10 s window."""
+    flux, t, fps = _kick_flux(audio_raw, sr)
+    k = np.hanning(int(round(0.05 * fps)) | 1)
+    sm = np.convolve(flux, k / k.sum(), "same")
+    best = (-1.0, bpm_hint, 0.0)
+    for bpm in np.arange(bpm_hint - span, bpm_hint + span + 1e-9, 0.05):
+        period = 60.0 / bpm
+        n = int((t[-1] - t[0]) / period)
+        phases = np.arange(t[0], t[0] + period, 0.004)
+        grid = phases[:, None] + np.arange(n)[None, :] * period
+        sc = np.interp(grid, t, sm).sum(1)
+        i = int(np.argmax(sc))
+        if sc[i] > best[0]:
+            best = (float(sc[i]), float(bpm), float(phases[i]))
+    _, bpm, ph = best
+    return np.arange(ph, t[-1], 60.0 / bpm)
+
+
+def snap_count1(approx_sec, beats):
+    beats = np.asarray(beats, dtype=np.float64)
+    return float(beats[int(np.argmin(np.abs(beats - approx_sec)))])
+
+
+# ---------------------------------------------------------------- tempo per package
+SRC_BPM, SPEED_LIMIT, BPM_CAP = 124.0, 720.0, 140
+
+
+def tempo_range(peak_deg_s, double_time, limit=SPEED_LIMIT, src_bpm=SRC_BPM):
+    """(min, sweet, max, too_fast). Joint speed scales with tempo: max = the BPM where the step's peak joint speed
+    reaches the engine limit (capped at BPM_CAP); min = 110 for double-time footwork, 100 otherwise."""
+    mx = min(BPM_CAP, int(np.floor(src_bpm * limit / peak_deg_s)))
+    mn = 110 if double_time else 100
+    if mx < mn:
+        return mx, mx, mx, True
+    return mn, min(int(src_bpm), mx), mx, False
+
+
+def tempo_tags(peak_deg_s, double_time):
+    mn, sw, mx, fast = tempo_range(peak_deg_s, double_time)
+    return ["bpm-range:%d-%d" % (mn, mx), "bpm-sweet:%d" % sw] + (["too-fast"] if fast else [])
+
+
+# ---------------------------------------------------------------- phrases
+NS = "vhouse"
+
+
+def _phrase(pid, length, layers, tags):
+    import json
+    return json.dumps({"schemaVersion": "3.1.0", "id": pid, "lengthCounts": length, "tags": tags, "intensity": 0.8,
+                       "energy": {"target": 0.7, "width": 1}, "repeat": {"min": 1, "max": 1}, "crossfadeCounts": 1,
+                       "layers": [{"motion": m, "role": "primary", "start": s, "end": e} for m, s, e in layers]},
+                      indent=2) + "\n"
+
+
+def practice_phrase_json(step, counts):
+    """8 counts of one step (the looping motion repeats inside the layer)."""
+    return _phrase("%s.practice-%s" % (NS, step), 8, [("%s.%s" % (NS, step), 0, 8)], [NS, "practice"])
+
+
+def showcase_phrases_json(steps):
+    """Two 32-count phrases playing every step in order (first half of `steps`, then the second). Each step gets a
+    whole number of its cycles; repeats are added round-robin until the phrase is full."""
+    out = []
+    half = (len(steps) + 1) // 2
+    for name, part in (("a", steps[:half]), ("b", steps[half:])):
+        slots = [c for _, c in part]
+        grew = True
+        while sum(slots) < 32 and grew:
+            grew = False
+            for i, (_, c) in enumerate(part):
+                if sum(slots) + c <= 32:
+                    slots[i] += c
+                    grew = True
+        if sum(slots) != 32:
+            raise ValueError("showcase-%s cannot fill 32 counts with %s" % (name, part))
+        layers, s = [], 0
+        for (step, _), n in zip(part, slots):
+            layers.append(("%s.%s" % (NS, step), s, s + n))
+            s += n
+        out.append(_phrase("%s.showcase-%s" % (NS, name), 32, layers, [NS, "showcase"]))
+    return out
+
+
 def load_gvhmr(path):
     """Read a GVHMR window .npz -> (poses (F,24,3), trans (F,3), fps)."""
     with np.load(path, allow_pickle=False) as d:
