@@ -87,7 +87,6 @@ def cut_motion(rig, chain, neu, win, f0, counts, per_f, mid, tags, loop=True):
     try:
         seg = a.build_segment(rig, chain, neu, win["G"], win["hips"], int(f0), per_f, "segment")
         if not loop:
-            _, E, _ = chain.solve(seg["Wk_raw"])
             ff = np.round(f0 + seg["cs"] * per_f).astype(int)
             fwd = win["G"][int(f0), 0] @ a.FWD
             Ry = a.rot_y(-np.arctan2(fwd[0], fwd[2]))
@@ -97,13 +96,140 @@ def cut_motion(rig, chain, neu, win, f0, counts, per_f, mid, tags, loop=True):
                 tr = hk[:, ax] - (hk[-1, ax] - hk[0, ax]) * seg["cs"] / counts
                 T[:, ax] = (tr - tr.mean()) / neu.H
             T[:, 1] = (win["hips"][ff, 1] - neu.worldP[chain.bone[0]][1]) / neu.H
-            seg = dict(seg, E=E, T=np.round(np.clip(T, -a.MAX_H, a.MAX_H), 4), loop=False)
+            T = np.clip(T, -a.MAX_H, a.MAX_H)
+            Wfix, T, feet = pin_feet(seg["Wk_raw"], T, neu, chain)
+            _, E, _ = chain.solve(Wfix)
+            seg = dict(seg, E=E, T=np.round(np.clip(T, -a.MAX_H, a.MAX_H), 4), loop=False, feet=feet)
         text = a.motion_json(mid, tags, seg["E"], seg["T"], seg["cs"])
         if not loop:
             text = text.replace('"loop": true', '"loop": false', 1)
     finally:
         a.SEG = old
     return text, seg
+
+
+# ---------------------------------------------------------------- feet (no sliding on planted feet)
+LEGS = [("LeftUpperLeg", "LeftLowerLeg", "LeftFoot"), ("RightUpperLeg", "RightLowerLeg", "RightFoot")]
+PLANT_LIFT = 0.02    # a foot (ankle) less than this above its lowest point in the step, in H, is planted
+KNEE_BENT = 20.0     # deg: a leg bent more than this keeps its captured knee direction
+REACH = 0.98         # of the full leg length: where a leg cannot reach its target the hips drop (knee slightly bent)
+
+
+def leg_chains(neu, chain):
+    """Per leg: canonical indices of thigh/shin and the neutral offsets hips->hip joint->knee->ankle in the parent
+    bone's frame, bone lengths, the neutral knee relation and the thigh's forward axis."""
+    names = [c for c, _ in a.CANON]
+    hb = chain.bone[0]
+    out = []
+    for up, lo, ft in LEGS:
+        cu, cl, cf = names.index(up), names.index(lo), names.index(ft)
+        bu, bl, bf = chain.bone[cu], chain.bone[cl], chain.bone[cf]
+        tl = neu.worldR[bu].T @ (neu.worldP[bl] - neu.worldP[bu])
+        tf = neu.worldR[bl].T @ (neu.worldP[bf] - neu.worldP[bl])
+        out.append(dict(cu=cu, cl=cl, tu=neu.worldR[hb].T @ (neu.worldP[bu] - neu.worldP[hb]), tl=tl, tf=tf,
+                        a=float(np.linalg.norm(tl)), b=float(np.linalg.norm(tf)),
+                        knee_n=neu.worldR[bu].T @ neu.worldR[bl], fwd=neu.worldR[bu].T @ a.FWD))
+    return out
+
+
+def _runs(mask):
+    """[(start, length)] of the True runs of a (non-cyclic) boolean array."""
+    runs, k, n = [], 0, len(mask)
+    while k < n:
+        if mask[k]:
+            ln = 1
+            while k + ln < n and mask[k + ln]:
+                ln += 1
+            runs.append((k, ln))
+            k += ln
+        else:
+            k += 1
+    return runs
+
+
+def pin_feet(Wk, T, neu, chain):
+    """A planted foot holds still (spec V1's sliding rule), everything else is kept: on the key globals Wk (N,J,3,3,
+    CANON order) and Hips translationH T (N,3) of a non-looping step. Per leg the ankle's planted runs (lift <
+    PLANT_LIFT above the step's lowest ankle height) are pinned to their mean point; between two pins the lifted
+    foot keeps its own path plus a correction fading from one pin's offset to the next. Two-bone IK (thigh, shin)
+    reaches the targets: the knee along the thigh's forward axis, the shin with no twist of its own (a hinge).
+    The hips drop (Hips translationH y) only where a leg cannot reach (REACH of its length); their rotation and the
+    upper body are not changed. Returns (Wk, T, stats)."""
+    H = neu.H
+    Wk = Wk.copy()
+    T = np.array(T, dtype=np.float64)
+    N = len(Wk)
+    hp = neu.worldP[chain.bone[0]] + T * H
+    err = 0.0
+    slide_before = 0.0
+    legs = leg_chains(neu, chain)
+    targets = []
+    for L in legs:
+        pu = hp + np.einsum("kij,j->ki", Wk[:, 0], L["tu"])
+        pk = pu + np.einsum("kij,j->ki", Wk[:, L["cu"]], L["tl"])
+        P = pk + np.einsum("kij,j->ki", Wk[:, L["cl"]], L["tf"])
+        planted = (P[:, 1] - P[:, 1].min()) / H < PLANT_LIFT
+        tgt = P.copy()
+        pins = []
+        for s0, ln in _runs(planted):
+            pin = P[s0:s0 + ln].mean(0)
+            slide_before = max(slide_before, float(np.ptp(P[s0:s0 + ln, [0, 2]], axis=0).max() / H))
+            tgt[s0:s0 + ln] = pin
+            pins.append((s0, ln))
+        for s0, ln in _runs(~planted):           # lifted runs: own path + a fading correction between the pins
+            prev = [(ps, pl) for ps, pl in pins if ps + pl == s0]
+            nxt = [(ps, pl) for ps, pl in pins if ps == s0 + ln]
+            d0 = tgt[s0 - 1] - P[s0 - 1] if prev else None
+            d1 = tgt[s0 + ln] - P[s0 + ln] if nxt else None
+            for i in range(ln):
+                w = a.smoothstep((i + 1) / (ln + 1))
+                if d0 is not None and d1 is not None:
+                    d = d0 * (1 - w) + d1 * w
+                else:
+                    d = d0 if d0 is not None else (d1 if d1 is not None else np.zeros(3))
+                tgt[s0 + i] = P[s0 + i] + d
+        targets.append((tgt, pk))
+    drop = np.zeros(N)
+    for L, (tgt, _) in zip(legs, targets):
+        pu = hp + np.einsum("kij,j->ki", Wk[:, 0], L["tu"])
+        for k in range(N):
+            dv = tgt[k] - pu[k]
+            reach = REACH * (L["a"] + L["b"])
+            h2 = dv[0] ** 2 + dv[2] ** 2
+            if np.linalg.norm(dv) > reach and h2 < reach ** 2:
+                drop[k] = max(drop[k], pu[k][1] - (tgt[k][1] + np.sqrt(reach ** 2 - h2)))
+    T[:, 1] -= drop / H
+    hp = neu.worldP[chain.bone[0]] + T * H
+    for L, (tgt, pk) in zip(legs, targets):
+        pu = hp + np.einsum("kij,j->ki", Wk[:, 0], L["tu"])
+        for k in range(N):
+            Gu, Gl = Wk[k, L["cu"]], Wk[k, L["cl"]]
+            dv = tgt[k] - pu[k]
+            d = float(np.clip(np.linalg.norm(dv), abs(L["a"] - L["b"]) + 1e-6, L["a"] + L["b"] - 1e-6))
+            u = dv / np.linalg.norm(dv)
+            x = (L["a"] ** 2 - L["b"] ** 2 + d * d) / (2 * d)
+            r = np.sqrt(max(L["a"] ** 2 - x * x, 0.0))
+            # the knee's side: the captured knee when the leg is bent (> KNEE_BENT); the thigh's forward axis when it
+            # is nearly straight, where the captured knee direction is undefined and flips
+            cap = pk[k] - pu[k]
+            ank = pk[k] + Gl @ L["tf"]
+            bend = np.degrees(np.arccos(np.clip(np.dot(cap / np.linalg.norm(cap), (ank - pk[k]) / L["b"]), -1, 1)))
+            v = cap if bend > KNEE_BENT else Gu @ L["fwd"]
+            perp = v - np.dot(v, u) * u
+            if np.linalg.norm(perp) < 1e-6:
+                perp = Gu @ L["fwd"] - np.dot(Gu @ L["fwd"], u) * u
+            perp /= np.linalg.norm(perp)
+            knee = pu[k] + x * u + r * perp
+            # the smallest rotations that carry the captured thigh and shin onto the solved knee and ankle: the
+            # captured bone orientations (twist included) are kept as far as the target allows
+            Gu2 = a.rot_between(Gu @ L["tl"], knee - pu[k]) @ Gu
+            Gl1 = Gu2 @ (Gu.T @ Gl)
+            Wk[k, L["cu"]] = Gu2
+            Wk[k, L["cl"]] = a.rot_between(Gl1 @ L["tf"], pu[k] + u * d - knee) @ Gl1
+            # the foot keeps its world orientation (its global is unchanged in Wk)
+            reached = pu[k] + Wk[k, L["cu"]] @ L["tl"] + Wk[k, L["cl"]] @ L["tf"]
+            err = max(err, float(np.linalg.norm(reached - tgt[k]) / H))
+    return Wk, T, dict(ik_err=err, slide_before=slide_before, hips_drop=float(drop.max() / H))
 
 
 # ---------------------------------------------------------------- beats (audio of a window, mono int16)
@@ -214,7 +340,7 @@ def peak_joint_speed(chain, seg, bpm, fps=a.FPS, pct=98.0):
 
 def tempo_tags(peak_deg_s, double_time):
     mn, sw, mx, fast = tempo_range(peak_deg_s, double_time)
-    return ["bpm-range:%d-%d" % (mn, mx), "bpm-sweet:%d" % sw] + (["too-fast"] if fast else [])
+    return ["bpm-%d-%d" % (mn, mx), "bpm-sweet-%d" % sw] + (["too-fast"] if fast else [])
 
 
 # ---------------------------------------------------------------- phrases
@@ -367,8 +493,10 @@ def main():
             a.SEG = old
         rows.append(dict(id=mid, counts=st["counts"], source=st["source"], section=sec, rep=k, bpm=rng, peak=peak,
                          fid=(float(fid.mean()), float(fid.max())), seam=seam, status="waiting for approval"))
-        print("%-15s -> rep %d, peak %.0f deg/s, BPM %d/%d/%d%s, fidelity %.1f/%.1f deg, seam %.1f deg" % (
-            st["id"], k, peak, rng[0], rng[1], rng[2], " TOO FAST" if rng[3] else "", fid.mean(), fid.max(), seam))
+        print("%-15s -> rep %d, peak %.0f deg/s, BPM %d/%d/%d%s, fidelity %.1f/%.1f deg, seam %.1f deg, feet: slide "
+              "before %.3f H, IK err %.4f H, hips drop %.3f H" % (
+            st["id"], k, peak, rng[0], rng[1], rng[2], " TOO FAST" if rng[3] else "", fid.mean(), fid.max(), seam,
+            seg["feet"]["slide_before"], seg["feet"]["ik_err"], seg["feet"]["hips_drop"]))
         if args.write:
             rel = "motions/%s/%s.json" % (cfg["namespace"], st["id"])
             os.makedirs(os.path.join(dance, "motions", cfg["namespace"]), exist_ok=True)

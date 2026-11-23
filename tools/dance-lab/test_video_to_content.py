@@ -103,6 +103,49 @@ class RetargetTests(unittest.TestCase):
         turn = float(v.a.angle_deg(v.a.mat_of(q[0]).T @ v.a.mat_of(q[1])))
         self.assertAlmostEqual(turn, 90.0, delta=3.0)
 
+    def feet_xz(self, Wk, T):
+        """Ankle world positions (keys, 2 legs, 3) of key globals Wk (CANON order) and Hips translationH T."""
+        out = []
+        for L in v.leg_chains(self.neu, self.chain):
+            hp = self.neu.worldP[self.chain.bone[0]] + T * self.neu.H
+            pu = hp + np.einsum("kij,j->ki", Wk[:, 0], L["tu"])
+            pk = pu + np.einsum("kij,j->ki", Wk[:, L["cu"]], L["tl"])
+            out.append(pk + np.einsum("kij,j->ki", Wk[:, L["cl"]], L["tf"]))
+        return np.stack(out, 1)
+
+    def test_pin_feet_stops_sliding(self):
+        # neutral globals at every key, hips swaying sideways 0.05 H: with straight legs both feet slide with the hips
+        N = 17
+        Wk = np.broadcast_to(np.stack([self.neu.worldR[b] for b in self.chain.bone]), (N, len(v.a.CANON), 3, 3)).copy()
+        T = np.zeros((N, 3))
+        T[:, 0] = 0.05 * np.sin(np.linspace(0, 2 * np.pi, N))
+        before = self.feet_xz(Wk, T)
+        self.assertGreater(float(np.ptp(before[:, 0, 0])) / self.neu.H, 0.09)        # it slides
+        W2, T2, stats = v.pin_feet(Wk, T, self.neu, self.chain)
+        after = self.feet_xz(W2, T2)
+        np.testing.assert_allclose(T2[:, [0, 2]], T[:, [0, 2]])                      # hips only drop
+        self.assertTrue((T2[:, 1] <= T[:, 1] + 1e-12).all())
+        for leg in range(2):
+            self.assertLess(float(np.ptp(after[:, leg, 0])) / self.neu.H, 0.002)    # planted: still
+            self.assertLess(float(np.ptp(after[:, leg, 2])) / self.neu.H, 0.002)
+        np.testing.assert_allclose(W2[:, 0], Wk[:, 0])                               # hips untouched
+        self.assertLess(stats["ik_err"], 0.002)
+
+    def test_pin_feet_keeps_a_lifted_foot(self):
+        # the left foot lifted for the middle keys (knee raised by rotating the thigh forward): the lift is kept
+        N = 17
+        Wk = np.broadcast_to(np.stack([self.neu.worldR[b] for b in self.chain.bone]), (N, len(v.a.CANON), 3, 3)).copy()
+        cu = [c for c, _ in v.a.CANON].index("LeftUpperLeg")
+        for k in range(5, 12):
+            Wk[k, cu] = v.a.axis_angle_to_mat(np.array([-np.radians(70), 0, 0])) @ Wk[k, cu]
+        T = np.zeros((N, 3))
+        before = self.feet_xz(Wk, T)
+        W2, T2, _ = v.pin_feet(Wk, T, self.neu, self.chain)
+        after = self.feet_xz(W2, T2)
+        lift = lambda P: float((P[:, 0, 1].max() - P[:, 0, 1].min()) / self.neu.H)
+        self.assertAlmostEqual(lift(after), lift(before), delta=0.01)
+
+
     def test_peak_joint_speed_of_a_spin(self):
         F = 400
         # evenly spaced keys, Hips yaw +45 deg per 0.25 count over a 2-count loop (two full turns): the cubic is
@@ -191,8 +234,14 @@ class TempoTests(unittest.TestCase):
 
     def test_tags_written(self):
         tags = v.tempo_tags(697.0, True)
-        self.assertIn("bpm-range:110-128", tags)
-        self.assertIn("bpm-sweet:124", tags)
+        self.assertIn("bpm-110-128", tags)
+        self.assertIn("bpm-sweet-124", tags)
+
+    def test_tags_match_engine_rule(self):
+        import re
+        for peak, dt in ((697.0, True), (900.0, True), (300.0, False)):
+            for t in v.tempo_tags(peak, dt):
+                self.assertRegex(t, r"^[a-z0-9-]{1,32}$")   # content.cpp tag rule
 
 
 class PhraseTests(unittest.TestCase):
