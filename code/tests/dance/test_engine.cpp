@@ -401,7 +401,8 @@ TEST(TestEngine_S5_LockKeepsSilence)
     CHECK(!otherStyle);
 }
 
-// 12: Silence plays core.idle, WarmUp core.warmup, a drop in Normal core.peak, and free-run in Normal core.free-run.
+// 12: Silence plays core.idle, WarmUp core.warmup, a drop in Normal core.peak. SURI (user, 2026-11-23): there is no
+// core.free-run any more - free-run in Normal keeps dancing the style it was in (no core phrase, no style change).
 TEST(TestEngine_StatesPlayTaggedPhrases)
 {
     DanceEngine e;
@@ -410,7 +411,8 @@ TEST(TestEngine_StatesPlayTaggedPhrases)
     Music mu;
     Pose out;
     const float dt = 1.0f / 60.0f;
-    bool idle = false, warm = false, peak = false, free = false, freeOutsideFreeRun = false;
+    bool idle = false, warm = false, peak = false, free = false, freeCore = false, freeOtherStyle = false;
+    std::string styleBefore;
     for (int f = 1; f <= 70 * 60; f++) {
         const double t = f / 60.0;
         const bool silent = t <= 2.0;
@@ -423,15 +425,21 @@ TEST(TestEngine_StatesPlayTaggedPhrases)
         if (s.state == DanceState::Silence && !std::strcmp(s.phraseId, "core.idle")) idle = true;
         if (s.state == DanceState::WarmUp && !std::strcmp(s.phraseId, "core.warmup")) warm = true;
         if (s.state == DanceState::Peak && !std::strcmp(s.phraseId, "core.peak")) peak = true;
-        if (s.state == DanceState::Normal && s.mode == TimingMode::FreeRun && !std::strcmp(s.phraseId, "core.free-run"))
+        if (t < 35.0 && s.state == DanceState::Normal) styleBefore = s.styleId;
+        if (s.state == DanceState::Normal && s.mode == TimingMode::FreeRun) {
             free = true;
-        if (t < 35.0 && !std::strcmp(s.phraseId, "core.free-run")) freeOutsideFreeRun = true;
+            if (!std::strncmp(s.phraseId, "core.", 5) || !s.phraseId[0]) freeCore = true;   // core phrase or safe motion
+            if (styleBefore != s.styleId) freeOtherStyle = true;
+        }
     }
+    printf("  free-run: style before %s\n", styleBefore.c_str());
     CHECK(idle);
     CHECK(warm);
     CHECK(peak);
     CHECK(free);
-    CHECK(!freeOutsideFreeRun);
+    CHECK(!styleBefore.empty());
+    CHECK(!freeCore);
+    CHECK(!freeOtherStyle);
 }
 
 // PL2 (10.2): seed 42 and the scripted 120 s match engine-120s.txt line for line; seed 43 gives another phrase sequence.
@@ -899,6 +907,34 @@ TEST(TestEngine_PhraseLock)
         seen = e.Status().state == DanceState::Normal && !std::strcmp(e.Status().phraseId, "rokoko.robot-full");
     }
     CHECK(seen);
+}
+
+// SURI (user, 2026-11-23): a locked dance keeps playing when the beat is lost (free-run), no core phrase.
+TEST(TestEngine_FreeRunKeepsLockedDance)
+{
+    DanceEngine e;
+    CHECK(Setup(&e, HumanRig(), "skeleton-30k-slim.glb"));
+    SessionConfig s = Session(8, "house.style");
+    s.phraseId = "rokoko.party-step-1-loop";
+    e.Start(s);
+    Music mu;
+    Pose out;
+    const float dt = 1.0f / 60.0f;
+    int freeFrames = 0, other = 0;
+    for (int f = 1; f <= 60 * 60; f++) {
+        const double t = f / 60.0;
+        MusicSnapshot ms = mu.Step(dt, 124.f, t > 20.0 ? 0.3f : 0.9f, 0.6f);
+        if (t > 20.0) ms.bpm = 0.f;   // the beat is lost
+        e.Update(ms, dt, &out);
+        const EngineStatus st = e.Status();
+        if (st.state != DanceState::Normal || st.mode != TimingMode::FreeRun) continue;
+        freeFrames++;
+        if (std::strcmp(st.phraseId, "rokoko.party-step-1-loop") != 0) other++;
+    }
+    printf("  free-run with a locked dance: %d frames, %d on another phrase\n", freeFrames, other);
+    CHECK(freeFrames > 10 * 60);
+    CHECK(other == 0);
+    CHECK(PoseFinite(out));
 }
 
 TEST(TestEngine_PendingStyle)
