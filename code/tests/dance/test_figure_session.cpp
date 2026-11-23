@@ -195,11 +195,12 @@ TEST(TestFigureSession_LoadShipped)
     CHECK(LogHas(r, "descriptor mixamo"));
     CHECK(LogHas(r, "skeleton-30k-slim.glb"));
     CHECK(LogHas(r, "usable motions"));
-    const char* ids[5] = { "house.style", "hiphop.style", "chillout.style", "trance.style", "deephouse.style" };
-    CHECK(s.DanceStyleCount() == 5);
-    for (int i = 0; i < 5 && i < s.DanceStyleCount(); i++) CHECK(s.DanceStyleId(i) == ids[i]);
+    const char* ids[6] = { "house.style", "hiphop.style", "chillout.style", "trance.style", "deephouse.style",
+                           "vhouse.style" };
+    CHECK(s.DanceStyleCount() == 6);
+    for (int i = 0; i < 6 && i < s.DanceStyleCount(); i++) CHECK(s.DanceStyleId(i) == ids[i]);
     CHECK(s.DanceStyleName(0) == "House");
-    CHECK(s.DanceStyleId(5).empty() && s.DanceStyleName(-1).empty());
+    CHECK(s.DanceStyleId(6).empty() && s.DanceStyleName(-1).empty());
     const FigurePlacement p = s.Placement();
     CHECK(std::isfinite(p.scale) && p.scale > 0.f);
     for (int k = 0; k < 3; k++) CHECK(std::isfinite(p.offset[k]));

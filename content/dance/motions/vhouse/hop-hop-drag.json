@@ -3,7 +3,7 @@
   "id": "vhouse.hop-hop-drag",
   "kind": "tracks",
   "category": "groove",
-  "tags": ["vhouse", "house", "video", "hop-hop-drag", "bpm-84-84", "bpm-sweet-84", "too-fast"],
+  "tags": ["vhouse", "house", "captured", "hop-hop-drag", "bpm-84-84", "bpm-sweet-84", "too-fast"],
   "durationCounts": 4,
   "loop": false,
   "requiredJoints": ["Hips", "Spine", "Chest", "LeftUpperArm", "LeftLowerArm", "RightUpperArm", "RightLowerArm", "LeftUpperLeg", "LeftLowerLeg", "RightUpperLeg", "RightLowerLeg"],

@@ -114,6 +114,7 @@ STANCE_COUNTS = 0.5  # a step fades its lower body into the shared stance within
 PLANT_LIFT = 0.02    # a foot (ankle) less than this above its lowest point in the step, in H, is planted
 KNEE_STRAIGHT = (3.0, 10.0)   # deg: knee bend where the knee side blends from the thigh's forward axis (nearly
                               # straight: the captured knee direction is undefined) to the captured knee
+FLOOR_MARGIN = 0.002 # in H: ankle targets stay this far above the neutral ankle height
 REACH = 0.98         # of the full leg length: where a leg cannot reach its target the hips drop (knee slightly bent)
 
 
@@ -222,6 +223,9 @@ def pin_feet(Wk, T, neu, chain, cs=None, stance_counts=0.0):
                 tgt[s0 + i] = P[s0 + i] + d
         nf = nfeet[len(targets)]
         tgt = tgt * (1.0 - ws)[:, None] + nf[None, :] * ws[:, None]      # the shared stance at the ends
+        # an ankle never below its own neutral height (the engine's V1 "sink"), with a margin for the cubic between
+        # keys and the composer's smoothing
+        tgt[:, 1] = np.maximum(tgt[:, 1], nf[1] + FLOOR_MARGIN * H)
         targets.append((tgt, pk, P, pu))
     drop = np.zeros(N)
     for L, (tgt, pk, P, pu0) in zip(legs, targets):
@@ -382,6 +386,12 @@ def tempo_tags(peak_deg_s, double_time):
     return ["bpm-%d-%d" % (mn, mx), "bpm-sweet-%d" % sw] + (["too-fast"] if fast else [])
 
 
+def step_tags(ns, step, peak_deg_s, double_time):
+    """Motion tags: namespace, genre, "captured" (real motion from video: outside the library's dance-in-place rules,
+    see TestLibrary_CapturedSane), the step name and the tempo tags."""
+    return [ns, "house", "captured", step] + tempo_tags(peak_deg_s, double_time)
+
+
 # ---------------------------------------------------------------- phrases
 NS = "vhouse"
 
@@ -524,7 +534,7 @@ def main():
         Gk, _ = chain.compose(a.quat_of(a.from_euler(seg["E"])))
         fid = a.angle_deg(np.einsum("nkji,nkjl->nkil", Gk, seg["Wk_raw"]))      # key fidelity vs the raw retarget
         mid = "%s.%s" % (cfg["namespace"], st["id"])
-        tags = [cfg["namespace"], "house", "video", st["id"]] + tempo_tags(peak, st["double_time"])
+        tags = step_tags(cfg["namespace"], st["id"], peak, st["double_time"])
         old = a.SEG
         a.SEG = st["counts"]
         try:

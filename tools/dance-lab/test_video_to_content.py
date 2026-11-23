@@ -146,6 +146,33 @@ class RetargetTests(unittest.TestCase):
         self.assertAlmostEqual(lift(after), lift(before), delta=0.01)
 
 
+    def test_pin_feet_leaves_a_still_leg_alone(self):
+        # both knees bent 10 deg (thigh forward, shin back), nothing moves: no sliding to fix, so the IK must return
+        # the captured leg bones unchanged (a hard knee-direction switch would rebuild them)
+        N = 9
+        Wk = np.broadcast_to(np.stack([self.neu.worldR[b] for b in self.chain.bone]), (N, len(v.a.CANON), 3, 3)).copy()
+        names = [c for c, _ in v.a.CANON]
+        for up, lo in (("LeftUpperLeg", "LeftLowerLeg"), ("RightUpperLeg", "RightLowerLeg")):
+            cu, cl = names.index(up), names.index(lo)
+            Wk[:, cu] = v.a.axis_angle_to_mat(np.array([-np.radians(5), 0, 0])) @ Wk[:, cu]
+            Wk[:, cl] = v.a.axis_angle_to_mat(np.array([np.radians(5), 0, 0])) @ Wk[:, cl]
+        W2, _, _ = v.pin_feet(Wk, np.zeros((N, 3)), self.neu, self.chain)
+        err = v.a.angle_deg(np.einsum("nkji,nkjl->nkil", W2, Wk))
+        self.assertLess(float(err.max()), 0.1)
+
+    def test_pin_feet_keeps_feet_above_the_floor(self):
+        # hips 0.03 H low with straight legs: both ankles would sink 0.03 H below the floor; the knees bend instead
+        N = 9
+        Wk = np.broadcast_to(np.stack([self.neu.worldR[b] for b in self.chain.bone]), (N, len(v.a.CANON), 3, 3)).copy()
+        T = np.zeros((N, 3)); T[:, 1] = -0.03
+        before = self.feet_xz(Wk, T)
+        names = [c for c, _ in v.a.CANON]
+        floor = min(self.neu.worldP[self.chain.bone[names.index(f)]][1] for f in ("LeftFoot", "RightFoot"))
+        self.assertLess(float(before[:, :, 1].min() - floor) / self.neu.H, -0.02)     # sinks
+        W2, T2, _ = v.pin_feet(Wk, T, self.neu, self.chain)
+        after = self.feet_xz(W2, T2)
+        self.assertGreater(float(after[:, :, 1].min() - floor) / self.neu.H, -0.001)  # on the floor, not in it
+
     def test_shared_stance_at_both_ends(self):
         # a step that ends turned 35 deg, with the hips shifted and the left knee raised in the middle
         N = 17
@@ -270,6 +297,13 @@ class TempoTests(unittest.TestCase):
         tags = v.tempo_tags(697.0, True)
         self.assertIn("bpm-110-128", tags)
         self.assertIn("bpm-sweet-124", tags)
+
+    def test_step_tags_mark_captured(self):
+        tags = v.step_tags("vhouse", "hurdle", 591.0, False)
+        self.assertEqual(tags[:4], ["vhouse", "house", "captured", "hurdle"])
+        self.assertIn("bpm-100-140", tags)
+        for t in tags:
+            self.assertRegex(t, r"^[a-z0-9-]{1,32}$")
 
     def test_tags_match_engine_rule(self):
         import re

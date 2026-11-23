@@ -3,7 +3,7 @@
   "id": "vhouse.bicycle-kick",
   "kind": "tracks",
   "category": "groove",
-  "tags": ["vhouse", "house", "video", "bicycle-kick", "bpm-110-140", "bpm-sweet-124"],
+  "tags": ["vhouse", "house", "captured", "bicycle-kick", "bpm-110-140", "bpm-sweet-124"],
   "durationCounts": 2,
   "loop": false,
   "requiredJoints": ["Hips", "Spine", "Chest", "LeftUpperArm", "LeftLowerArm", "RightUpperArm", "RightLowerArm", "LeftUpperLeg", "LeftLowerLeg", "RightUpperLeg", "RightLowerLeg"],

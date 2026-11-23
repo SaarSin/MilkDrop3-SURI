@@ -3,7 +3,7 @@
   "id": "vhouse.pow",
   "kind": "tracks",
   "category": "groove",
-  "tags": ["vhouse", "house", "video", "pow", "bpm-100-106", "bpm-sweet-106"],
+  "tags": ["vhouse", "house", "captured", "pow", "bpm-100-106", "bpm-sweet-106"],
   "durationCounts": 2,
   "loop": false,
   "requiredJoints": ["Hips", "Spine", "Chest", "LeftUpperArm", "LeftLowerArm", "RightUpperArm", "RightLowerArm", "LeftUpperLeg", "LeftLowerLeg", "RightUpperLeg", "RightLowerLeg"],

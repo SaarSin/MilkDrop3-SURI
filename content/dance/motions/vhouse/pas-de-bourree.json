@@ -3,7 +3,7 @@
   "id": "vhouse.pas-de-bourree",
   "kind": "tracks",
   "category": "groove",
-  "tags": ["vhouse", "house", "video", "pas-de-bourree", "bpm-110-118", "bpm-sweet-118"],
+  "tags": ["vhouse", "house", "captured", "pas-de-bourree", "bpm-110-118", "bpm-sweet-118"],
   "durationCounts": 2,
   "loop": false,
   "requiredJoints": ["Hips", "Spine", "Chest", "LeftUpperArm", "LeftLowerArm", "RightUpperArm", "RightLowerArm", "LeftUpperLeg", "LeftLowerLeg", "RightUpperLeg", "RightLowerLeg"],

@@ -119,6 +119,16 @@ bool HasTag(const Motion& m, const char* tag)
     return false;
 }
 
+// a phrase with a captured-step layer (tag "captured"): outside the dance-in-place phrase rules (TestLibrary_CapturedSane)
+bool HasCapturedLayer(const Registry& reg, const Phrase& ph)
+{
+    for (const Layer& l : ph.layers) {
+        const int mi = reg.FindMotion(l.motion);
+        if (mi >= 0 && HasTag(reg.motions[mi], "captured")) return true;
+    }
+    return false;
+}
+
 // fills the layers of one frame (beat = music beats elapsed, t = seconds elapsed) and returns how many
 typedef std::function<int(double beat, double t, ActiveLayer* out)> LayerSource;
 
@@ -364,7 +374,7 @@ TEST(TestLibrary_SpecV1)
     const float acts[2] = { 1.f, 0.f };   // intensity max (1.0) and min (0.6 for every shipped track motion)
     for (int mi = 0; mi < (int)reg.motions.size(); mi++) {
         const Motion& m = reg.motions[mi];
-        if (m.kind != "tracks") continue;
+        if (m.kind != "tracks" || HasTag(m, "captured")) continue;   // captured: TestLibrary_CapturedSane
         checked++;
         const float liftLimit = HasTag(m, "step") ? 0.08f : 0.01f;   // a step lifts a foot; everything else stays down
         for (float act : acts) {
@@ -386,6 +396,36 @@ TEST(TestLibrary_SpecV1)
 // measured at its in-band tempos (PoolTempos: each style, each count rate, the band's min and max); a phrase in no
 // dance pool at 120 BPM, rate 1. The lift limit is 0.08 h only for a phrase with a step motion, else 0.01 h (the
 // SpecV1 ruling). A phrase with a clip layer plays the clip's own footwork and is outside V1, as in SpecV1.
+// Captured steps (tag "captured": real dance motion captured from video, tools/dance-lab/video_to_content.py) are
+// outside the library's dance-in-place rules (V1 distance, lift and slide; Calm 360 deg/s): a hurdle lifts the knee
+// 0.18 h, happy feet pivots on the ball, a spin turns faster than 360 deg/s. What they must keep: finite poses and
+// feet that never go through the floor.
+TEST(TestLibrary_CapturedSane)
+{
+    Registry reg;
+    RigModel rig;
+    CHECK(LoadLibrary(&reg));
+    CHECK(LoadShippedRig(&rig));
+    if (rig.joints.empty()) return;
+    DescriptorChoice ch = ChooseDescriptor(rig, "skeleton-30k-slim.glb", nullptr, reg);
+    BoundCharacter bc;
+    BindCharacter(rig, ch.desc, reg, &bc);
+    int checked = 0;
+    for (int mi = 0; mi < (int)reg.motions.size(); mi++) {
+        const Motion& m = reg.motions[mi];
+        if (m.kind != "tracks" || !HasTag(m, "captured")) continue;
+        checked++;
+        ActiveLayer L;
+        L.motion = mi; L.accent = false; L.weight = 1.f; L.regionMask = MaskOf(m); L.clip = nullptr;
+        L.span = 8.f; L.stretch = false; L.count = 0;
+        const FootStats st = MeasureFeet(rig, bc, reg, &L, 1, 8, m.durationCounts, 1.f);
+        const bool finite = std::isfinite(st.maxDist) && std::isfinite(st.maxLift) && std::isfinite(st.maxSink);
+        printf("  Captured %-22s sink %.4f h  lift %.4f h  dist %.4f h\n", m.id.c_str(), st.maxSink, st.maxLift, st.maxDist);
+        if (!finite || st.maxSink > 0.01f) { printf("  Captured FAIL %s\n", m.id.c_str()); CHECK(false); }
+    }
+    CHECK(checked >= 10);
+}
+
 TEST(TestLibrary_PhrasesV1)
 {
     Registry reg;
@@ -400,6 +440,7 @@ TEST(TestLibrary_PhrasesV1)
     std::vector<std::string> stepChecked;
     for (int pi = 0; pi < (int)reg.phrases.size(); pi++) {
         const Phrase& ph = reg.phrases[pi];
+        if (HasCapturedLayer(reg, ph)) { printf("  V1 phrase %-28s skipped (captured)\n", ph.id.c_str()); continue; }
         bool step = false, clip = false;
         double settle = 0;
         for (const Layer& l : ph.layers) {
@@ -463,7 +504,7 @@ TEST(TestLibrary_Calm)
     const double bpm = 130, fps = 240, dt = 1.0 / fps;
     int checked = 0;
     for (const Motion& m : reg.motions) {
-        if (m.kind != "tracks") continue;
+        if (m.kind != "tracks" || HasTag(m, "captured")) continue;   // captured: TestLibrary_CapturedSane
         checked++;
         const int frames = (int)std::lround(8 * 60.0 / bpm * fps);
         MotionDeltas prev, cur;
@@ -537,6 +578,7 @@ TEST(TestLibrary_PhrasesCalm)
     bool hipHopHalf = false;
     for (int pi = 0; pi < (int)reg.phrases.size(); pi++) {
         const Phrase& ph = reg.phrases[pi];
+        if (HasCapturedLayer(reg, ph)) continue;   // captured: TestLibrary_CapturedSane
         const std::vector<PhraseTempo> tempos = PoolTempos(reg, ph.id, true);
         if (!tempos.empty()) checked++;
         for (const PhraseTempo& tp : tempos) {

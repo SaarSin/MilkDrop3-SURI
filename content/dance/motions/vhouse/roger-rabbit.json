@@ -3,7 +3,7 @@
   "id": "vhouse.roger-rabbit",
   "kind": "tracks",
   "category": "groove",
-  "tags": ["vhouse", "house", "video", "roger-rabbit", "bpm-100-129", "bpm-sweet-124"],
+  "tags": ["vhouse", "house", "captured", "roger-rabbit", "bpm-100-129", "bpm-sweet-124"],
   "durationCounts": 4,
   "loop": false,
   "requiredJoints": ["Hips", "Spine", "Chest", "LeftUpperArm", "LeftLowerArm", "RightUpperArm", "RightLowerArm", "LeftUpperLeg", "LeftLowerLeg", "RightUpperLeg", "RightLowerLeg"],

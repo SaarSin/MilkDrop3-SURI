@@ -3,7 +3,7 @@
   "id": "vhouse.loose-legs",
   "kind": "tracks",
   "category": "groove",
-  "tags": ["vhouse", "house", "video", "loose-legs", "bpm-110-140", "bpm-sweet-124"],
+  "tags": ["vhouse", "house", "captured", "loose-legs", "bpm-110-140", "bpm-sweet-124"],
   "durationCounts": 4,
   "loop": false,
   "requiredJoints": ["Hips", "Spine", "Chest", "LeftUpperArm", "LeftLowerArm", "RightUpperArm", "RightLowerArm", "LeftUpperLeg", "LeftLowerLeg", "RightUpperLeg", "RightLowerLeg"],
