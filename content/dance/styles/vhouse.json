@@ -1,0 +1,74 @@
+{
+  "schemaVersion": "3.1.0",
+  "id": "vhouse.style",
+  "name": "Video House",
+  "bpmRange": {
+    "min": 115,
+    "max": 130
+  },
+  "countRates": [
+    1
+  ],
+  "energy": {
+    "target": 0.7,
+    "width": 1
+  },
+  "phrasePool": [
+    {
+      "phrase": "vhouse.practice-happy-feet",
+      "weight": 1
+    },
+    {
+      "phrase": "vhouse.practice-hurdle",
+      "weight": 1
+    },
+    {
+      "phrase": "vhouse.practice-heel-stomp",
+      "weight": 1
+    },
+    {
+      "phrase": "vhouse.practice-pas-de-bourree",
+      "weight": 1
+    },
+    {
+      "phrase": "vhouse.practice-pow",
+      "weight": 1
+    },
+    {
+      "phrase": "vhouse.practice-bicycle-kick",
+      "weight": 1
+    },
+    {
+      "phrase": "vhouse.practice-loose-legs",
+      "weight": 1
+    },
+    {
+      "phrase": "vhouse.practice-grapevine",
+      "weight": 1
+    },
+    {
+      "phrase": "vhouse.practice-roger-rabbit",
+      "weight": 1
+    },
+    {
+      "phrase": "vhouse.practice-hop-hop-drag",
+      "weight": 1
+    },
+    {
+      "phrase": "vhouse.showcase-a",
+      "weight": 1
+    },
+    {
+      "phrase": "vhouse.showcase-b",
+      "weight": 1
+    },
+    {
+      "phrase": "vhouse.showcase-c",
+      "weight": 1
+    },
+    {
+      "phrase": "vhouse.showcase-d",
+      "weight": 1
+    }
+  ]
+}

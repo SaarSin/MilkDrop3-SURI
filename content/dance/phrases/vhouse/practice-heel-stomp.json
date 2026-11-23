@@ -1,0 +1,45 @@
+{
+  "schemaVersion": "3.1.0",
+  "id": "vhouse.practice-heel-stomp",
+  "lengthCounts": 8,
+  "tags": [
+    "vhouse",
+    "practice"
+  ],
+  "intensity": 0.8,
+  "energy": {
+    "target": 0.7,
+    "width": 1
+  },
+  "repeat": {
+    "min": 1,
+    "max": 1
+  },
+  "crossfadeCounts": 1,
+  "layers": [
+    {
+      "motion": "vhouse.heel-stomp",
+      "role": "primary",
+      "start": 0,
+      "end": 2
+    },
+    {
+      "motion": "vhouse.heel-stomp",
+      "role": "primary",
+      "start": 2,
+      "end": 4
+    },
+    {
+      "motion": "vhouse.heel-stomp",
+      "role": "primary",
+      "start": 4,
+      "end": 6
+    },
+    {
+      "motion": "vhouse.heel-stomp",
+      "role": "primary",
+      "start": 6,
+      "end": 8
+    }
+  ]
+}

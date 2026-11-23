@@ -195,13 +195,14 @@ TEST(TestFigureSession_LoadShipped)
     CHECK(LogHas(r, "descriptor mixamo"));
     CHECK(LogHas(r, "skeleton-30k-slim.glb"));
     CHECK(LogHas(r, "usable motions"));
-    const char* ids[5] = { "house.style", "hiphop.style", "chillout.style", "trance.style", "deephouse.style" };
-    CHECK(s.DanceStyleCount() == 5);
-    for (int i = 0; i < 5 && i < s.DanceStyleCount(); i++) CHECK(s.DanceStyleId(i) == ids[i]);
+    const char* ids[6] = { "house.style", "hiphop.style", "chillout.style", "trance.style", "deephouse.style",
+                           "vhouse.style" };
+    CHECK(s.DanceStyleCount() == 6);
+    for (int i = 0; i < 6 && i < s.DanceStyleCount(); i++) CHECK(s.DanceStyleId(i) == ids[i]);
     CHECK(s.DanceStyleName(0) == "House");
-    CHECK(s.DanceStyleId(5).empty() && s.DanceStyleName(-1).empty());
+    CHECK(s.DanceStyleId(6).empty() && s.DanceStyleName(-1).empty());
     // SURI (spike): the dances of a style (its pool order) and their menu names
-    CHECK(s.DanceCount(0) == 13 && s.DanceCount(1) == 17 && s.DanceCount(-1) == 0 && s.DanceCount(5) == 0);
+    CHECK(s.DanceCount(0) == 13 && s.DanceCount(1) == 17 && s.DanceCount(-1) == 0 && s.DanceCount(6) == 0);
     CHECK(s.DanceId(0, 0) == "house.basic-eight" && s.DanceName(0, 0) == "Basic eight");   // derived from the id
     CHECK(s.DanceId(0, 5) == "rokoko.party-full" && s.DanceName(0, 5) == "NPC Dancing Party (full dance)");
     CHECK(s.DanceId(0, 13).empty() && s.DanceName(0, 13).empty());
