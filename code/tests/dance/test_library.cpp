@@ -311,7 +311,7 @@ TEST(TestLibrary_Loads)
     const char* styles[] = { "core.style", "house.style", "hiphop.style", "chillout.style", "trance.style",
                              "deephouse.style" };
     for (const char* id : styles) { if (reg.FindStyle(id) < 0) { printf("  missing style %s\n", id); CHECK(false); } }
-    const char* phrases[] = { "core.idle", "core.warmup", "core.peak", "core.free-run", "trance.pulse-eight",
+    const char* phrases[] = { "core.idle", "core.warmup", "core.peak", "trance.pulse-eight",
                               "trance.reach-and-pulse", "trance.hands-up", "house.shuffle-eight",
                               "house.step-and-jack", "hiphop.rock-and-pop", "hiphop.roll-and-step",
                               "deephouse.groove-eight", "deephouse.roll-and-two-step", "deephouse.smooth-sway",

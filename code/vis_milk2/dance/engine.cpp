@@ -189,12 +189,13 @@ PlanSource DanceEngine::PlanFor(DanceState st, bool returning, RunPlan* plan)
 
     if (stylePending_) { lockedStyle_ = pendingStyle_; stylePending_ = false; }
 
-    // free-run in Normal: only core free-run phrases (8.2); the dance style and its timers stay as they are
-    if (clock_.Mode() == TimingMode::FreeRun)
-        return PlanRun(reg_, bc_, coreStyle_, "free-run", bpmS, energy_, activity_, history_, &rng_, plan);
+    // SURI (user, 2026-11-23; replaces 8.2's core free-run phrases): free-run in Normal keeps dancing - a locked dance
+    // plays on, otherwise the current style's pool on the free-running clock; the style and its timers stay as they are
+    const bool freeRun = clock_.Mode() == TimingMode::FreeRun;
 
     int next;
     if (lockedStyle_ >= 0) next = lockedStyle_;                       // a locked style skips 10.3
+    else if (freeRun && style_ >= 0 && StyleHasUsablePhrase(style_)) next = style_;   // no style choice without a beat
     else if (returning || style_ < 0)                                 // 12: keep it if still valid, else no hysteresis
         next = (style_ >= 0 && StyleHasUsablePhrase(style_))
              ? style_ : ChooseStyle(reg_, -1, 0, 0, bpmS, energy_, confidence_, t);

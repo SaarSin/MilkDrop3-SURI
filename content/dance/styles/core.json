@@ -7,7 +7,6 @@
   "phrasePool": [
     {"phrase": "core.idle", "weight": 1},
     {"phrase": "core.warmup", "weight": 1},
-    {"phrase": "core.peak", "weight": 1},
-    {"phrase": "core.free-run", "weight": 1}
+    {"phrase": "core.peak", "weight": 1}
   ]
 }
