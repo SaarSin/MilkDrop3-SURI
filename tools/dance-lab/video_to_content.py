@@ -112,7 +112,8 @@ def cut_motion(rig, chain, neu, win, f0, counts, per_f, mid, tags, loop=True, st
 LEGS = [("LeftUpperLeg", "LeftLowerLeg", "LeftFoot"), ("RightUpperLeg", "RightLowerLeg", "RightFoot")]
 STANCE_COUNTS = 0.5  # a step fades its lower body into the shared stance within this many counts of each end
 PLANT_LIFT = 0.02    # a foot (ankle) less than this above its lowest point in the step, in H, is planted
-KNEE_BENT = 20.0     # deg: a leg bent more than this keeps its captured knee direction
+KNEE_STRAIGHT = (3.0, 10.0)   # deg: knee bend where the knee side blends from the thigh's forward axis (nearly
+                              # straight: the captured knee direction is undefined) to the captured knee
 REACH = 0.98         # of the full leg length: where a leg cannot reach its target the hips drop (knee slightly bent)
 
 
@@ -203,7 +204,9 @@ def pin_feet(Wk, T, neu, chain, cs=None, stance_counts=0.0):
         for s0, ln in pins:
             points.append(P[s0:s0 + ln].mean(0))
             slide_before = max(slide_before, float(np.ptp(P[s0:s0 + ln, [0, 2]], axis=0).max() / H))
-        for (s0, ln), pin in zip(pins, close_pins(points)):
+        # a step that returns to a shared stance also returns each foot home (close_pins); otherwise the planted
+        # points stay where they were captured (a step may end crossed, as loose legs does)
+        for (s0, ln), pin in zip(pins, close_pins(points) if stance_counts > 0 else points):
             tgt[s0:s0 + ln] = pin
         for s0, ln in _runs(~planted):           # lifted runs: own path + a fading correction between the pins
             prev = [(ps, pl) for ps, pl in pins if ps + pl == s0]
@@ -219,33 +222,38 @@ def pin_feet(Wk, T, neu, chain, cs=None, stance_counts=0.0):
                 tgt[s0 + i] = P[s0 + i] + d
         nf = nfeet[len(targets)]
         tgt = tgt * (1.0 - ws)[:, None] + nf[None, :] * ws[:, None]      # the shared stance at the ends
-        targets.append((tgt, pk))
+        targets.append((tgt, pk, P, pu))
     drop = np.zeros(N)
-    for L, (tgt, _) in zip(legs, targets):
+    for L, (tgt, pk, P, pu0) in zip(legs, targets):
         pu = hp + np.einsum("kij,j->ki", Wk[:, 0], L["tu"])
         for k in range(N):
             dv = tgt[k] - pu[k]
-            reach = REACH * (L["a"] + L["b"])
+            # never more bend than the capture had: the margin only applies to a leg the target stretches further
+            reach = max(REACH * (L["a"] + L["b"]), min(float(np.linalg.norm(P[k] - pu0[k])), L["a"] + L["b"] - 1e-6))
             h2 = dv[0] ** 2 + dv[2] ** 2
             if np.linalg.norm(dv) > reach and h2 < reach ** 2:
                 drop[k] = max(drop[k], pu[k][1] - (tgt[k][1] + np.sqrt(reach ** 2 - h2)))
     T[:, 1] -= drop / H
     hp = neu.worldP[chain.bone[0]] + T * H
-    for L, (tgt, pk) in zip(legs, targets):
+    for L, (tgt, pk, P, pu0) in zip(legs, targets):
         pu = hp + np.einsum("kij,j->ki", Wk[:, 0], L["tu"])
         for k in range(N):
             Gu, Gl = Wk[k, L["cu"]], Wk[k, L["cl"]]
+            if np.linalg.norm(pu[k] - pu0[k]) < 1e-9 and np.linalg.norm(tgt[k] - P[k]) < 1e-9:
+                continue                      # nothing to fix: the captured leg stays exactly as it was
             dv = tgt[k] - pu[k]
             d = float(np.clip(np.linalg.norm(dv), abs(L["a"] - L["b"]) + 1e-6, L["a"] + L["b"] - 1e-6))
             u = dv / np.linalg.norm(dv)
             x = (L["a"] ** 2 - L["b"] ** 2 + d * d) / (2 * d)
             r = np.sqrt(max(L["a"] ** 2 - x * x, 0.0))
-            # the knee's side: the captured knee when the leg is bent (> KNEE_BENT); the thigh's forward axis when it
-            # is nearly straight, where the captured knee direction is undefined and flips
+            # the knee's side: the captured knee, blended to the thigh's forward axis only when the leg is nearly
+            # straight (KNEE_STRAIGHT), where the captured knee direction is undefined and flips
             cap = pk[k] - pu[k]
             ank = pk[k] + Gl @ L["tf"]
             bend = np.degrees(np.arccos(np.clip(np.dot(cap / np.linalg.norm(cap), (ank - pk[k]) / L["b"]), -1, 1)))
-            v = cap if bend > KNEE_BENT else Gu @ L["fwd"]
+            wk = a.smoothstep(np.clip((bend - KNEE_STRAIGHT[0]) / (KNEE_STRAIGHT[1] - KNEE_STRAIGHT[0]), 0.0, 1.0))
+            fw = Gu @ L["fwd"]
+            v = wk * cap / np.linalg.norm(cap) + (1.0 - wk) * fw / np.linalg.norm(fw)
             perp = v - np.dot(v, u) * u
             if np.linalg.norm(perp) < 1e-6:
                 perp = Gu @ L["fwd"] - np.dot(Gu @ L["fwd"], u) * u
@@ -544,12 +552,13 @@ def main():
         done = [(r["id"].split(".", 1)[1], r["counts"]) for r in rows]
         pids = ["%s.practice-%s" % (cfg["namespace"], s) for s, _ in done]
         if len(done) == len(cfg["steps"]):
-            for name, text in zip("ab", showcase_phrases_json(done)):
-                rel = "phrases/%s/showcase-%s.json" % (cfg["namespace"], name)
+            for text in showcase_phrases_json(done):          # every showcase, named by its own id
+                pid = json.loads(text)["id"]
+                rel = "phrases/%s/%s.json" % (cfg["namespace"], pid.split(".", 1)[1])
                 with open(os.path.join(dance, rel), "w", encoding="utf-8", newline="\n") as f:
                     f.write(text)
                 add["phrases"].append(rel)
-                pids.append("%s.showcase-%s" % (cfg["namespace"], name))
+                pids.append(pid)
         rel = "styles/%s.json" % cfg["namespace"]
         with open(os.path.join(dance, rel), "w", encoding="utf-8", newline="\n") as f:
             f.write(a.style_json(cfg["namespace"] + ".style", "Video House", (115, 130), pids))
