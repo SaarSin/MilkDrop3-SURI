@@ -13,12 +13,12 @@
     {"phrase": "house.shuffle-eight", "weight": 2},
     {"phrase": "house.step-and-jack", "weight": 2},
     {"phrase": "rokoko.party-full", "weight": 2},
-    {"phrase": "rokoko.party-step-1-loop", "weight": 2},
-    {"phrase": "rokoko.party-step-2-loop", "weight": 2},
-    {"phrase": "rokoko.party-steps", "weight": 2},
+    {"phrase": "rokoko.party-step-1-loop", "weight": 2, "menuOnly": true},
+    {"phrase": "rokoko.party-step-2-loop", "weight": 2, "menuOnly": true},
+    {"phrase": "rokoko.party-steps", "weight": 2, "menuOnly": true},
     {"phrase": "rokoko.dancing-medium-full", "weight": 2},
-    {"phrase": "rokoko.dancing-medium-step-1-loop", "weight": 2},
-    {"phrase": "rokoko.dancing-medium-step-2-loop", "weight": 2},
-    {"phrase": "rokoko.dancing-medium-steps", "weight": 2}
+    {"phrase": "rokoko.dancing-medium-step-1-loop", "weight": 2, "menuOnly": true},
+    {"phrase": "rokoko.dancing-medium-step-2-loop", "weight": 2, "menuOnly": true},
+    {"phrase": "rokoko.dancing-medium-steps", "weight": 2, "menuOnly": true}
   ]
 }

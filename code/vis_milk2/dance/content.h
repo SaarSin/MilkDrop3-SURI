@@ -70,7 +70,10 @@ void CheckIndexComplete(const std::filesystem::path& root, const ContentIndex& i
 
 // ---- styles and characters (spec 4.3, 4.7) -------------------------------------------------------
 
-struct PoolEntry { std::string phrase; float weight; };
+struct PoolEntry {
+    std::string phrase; float weight;
+    bool menuOnly = false;   // SURI (spike): listed in the dance menu, never drawn automatically
+};
 struct Style {
     std::string id, name, fallbackStyle, role;
     float bpmMin = 0, bpmMax = 0;

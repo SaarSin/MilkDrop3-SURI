@@ -129,6 +129,7 @@ std::vector<FieldSpec> BuildStyleFields()
         { "/phrasePool/*", "object", false },
         { "/phrasePool/*/phrase", "string", true },
         { "/phrasePool/*/weight", "number", true },
+        { "/phrasePool/*/menuOnly", "bool", false },
         { "/fallbackStyle", "string", false },
         { "/role", "string", false },
     };
@@ -854,6 +855,7 @@ bool ParseStyle(const json& j, const std::string& file, Style* out, Diagnostics*
             double w = 0;
             bool okW = IsNum(a[i], "weight", &w);
             if (okW && (w < 0.01 || w > 100)) { d->Add("OUT_OF_RANGE", file, base + "/weight", "weight must be 0.01..100"); okW = false; }
+            if (a[i].contains("menuOnly") && a[i]["menuOnly"].is_boolean()) pe.menuOnly = a[i]["menuOnly"].get<bool>();
             if (okP && okW) { pe.weight = (float)w; out->phrasePool.push_back(pe); }
         }
     }
