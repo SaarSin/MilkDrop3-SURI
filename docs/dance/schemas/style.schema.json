@@ -51,7 +51,8 @@
         "type": "object",
         "properties": {
           "phrase": { "$ref": "#/$defs/id" },
-          "weight": { "type": "number", "minimum": 0.01, "maximum": 100 }
+          "weight": { "type": "number", "minimum": 0.01, "maximum": 100 },
+          "menuOnly": { "type": "boolean", "description": "Listed in the dance menu (plays when locked), never drawn automatically." }
         },
         "required": ["phrase", "weight"],
         "additionalProperties": false

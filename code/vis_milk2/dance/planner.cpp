@@ -97,6 +97,7 @@ bool PickPhrase(const Registry& reg, const BoundCharacter& bc, int style, const 
     double sum = 0;
     bool ban = true;
     auto score = [&](size_t i, int* phraseIdx) -> float {
+        if (s.phrasePool[i].menuOnly) return 0.0f;   // menu-only: plays only when locked
         const int pi = reg.FindPhrase(s.phrasePool[i].phrase);
         if (pi < 0 || pi >= (int)bc.phraseUsable.size() || !bc.phraseUsable[pi]) return 0.0f;
         const Phrase& p = reg.phrases[pi];

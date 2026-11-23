@@ -323,6 +323,41 @@ TEST(TestPlanner_TagFilter)
     CHECK(!PickPhrase(reg, bc, 0, "warmup", 120, 0.5f, 0.5f, h, &rng, &plan));
 }
 
+// SURI (user, 2026-11-23): a "menuOnly" pool entry is listed in the dance menu (and plays when locked) but is never
+// drawn automatically; a pool of menu-only entries only gives nothing
+TEST(TestPlanner_MenuOnlyNeverPicked)
+{
+    Registry reg; BoundCharacter bc;
+    reg.phrases = { MakePhrase("a", 0.5f, 0.5f, 1.0f, 1, 1), MakePhrase("b", 0.5f, 0.5f, 1.0f, 1, 1) };
+    reg.styles.push_back(MakeStyle("s", "", { { "a", 1 }, { "b", 100 } }));
+    reg.styles[0].phrasePool[1].menuOnly = true;
+    bc.phraseUsable = { true, true };
+    SeededRandom rng(5);
+    RunHistory h;
+    RunPlan plan;
+    for (int i = 0; i < 50; i++) {
+        CHECK(PickPhrase(reg, bc, 0, nullptr, 120, 0.5f, 0.5f, h, &rng, &plan));
+        CHECK(plan.phrase == 0);
+    }
+    reg.styles[0].phrasePool[0].menuOnly = true;
+    CHECK(!PickPhrase(reg, bc, 0, nullptr, 120, 0.5f, 0.5f, h, &rng, &plan));
+
+    // shipped content: the recorded single steps (step 1, step 2, steps 1+2) are menu-only, the full dances are not
+    Registry lib;
+    CHECK(LoadLibrary(&lib));
+    int menuOnly = 0, full = 0;
+    for (const Style& s : lib.styles)
+        for (const PoolEntry& e : s.phrasePool) {
+            const bool step = e.phrase.find("-step-") != std::string::npos || e.phrase.find("-steps") != std::string::npos;
+            if (e.phrase.rfind("rokoko.", 0) == 0) {
+                if (step) { CHECK(e.menuOnly); menuOnly += e.menuOnly; }
+                else { CHECK(!e.menuOnly); full++; }
+            }
+        }
+    printf("  rokoko pool entries: %d menu-only steps, %d full dances\n", menuOnly, full);
+    CHECK(menuOnly > 0 && full > 0);
+}
+
 TEST(TestPlanner_DogFallsBackToSafeMotion)
 {
     Registry reg;

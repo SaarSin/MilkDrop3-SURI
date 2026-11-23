@@ -175,7 +175,7 @@ bool DanceEngine::StyleHasUsablePhrase(int style) const
     if (style < 0 || style >= (int)reg_.styles.size()) return false;
     for (const PoolEntry& e : reg_.styles[style].phrasePool) {
         const int pi = reg_.FindPhrase(e.phrase);
-        if (pi >= 0 && pi < (int)bc_.phraseUsable.size() && bc_.phraseUsable[pi] && e.weight > 0.f) return true;
+        if (pi >= 0 && pi < (int)bc_.phraseUsable.size() && bc_.phraseUsable[pi] && e.weight > 0.f && !e.menuOnly) return true;
     }
     return false;
 }

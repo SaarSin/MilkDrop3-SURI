@@ -11,8 +11,8 @@
     {"phrase": "deephouse.roll-and-two-step", "weight": 3},
     {"phrase": "deephouse.smooth-sway", "weight": 2},
     {"phrase": "rokoko.dancing-medium-full", "weight": 2},
-    {"phrase": "rokoko.dancing-medium-step-1-loop", "weight": 2},
-    {"phrase": "rokoko.dancing-medium-step-2-loop", "weight": 2},
-    {"phrase": "rokoko.dancing-medium-steps", "weight": 2}
+    {"phrase": "rokoko.dancing-medium-step-1-loop", "weight": 2, "menuOnly": true},
+    {"phrase": "rokoko.dancing-medium-step-2-loop", "weight": 2, "menuOnly": true},
+    {"phrase": "rokoko.dancing-medium-steps", "weight": 2, "menuOnly": true}
   ]
 }
