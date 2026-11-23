@@ -76,7 +76,7 @@ def retarget_window(npz_path, rig):
     return prepare_window(poses, trans, fps, rig)
 
 
-def cut_motion(rig, chain, neu, win, f0, counts, per_f, mid, tags, loop=True):
+def cut_motion(rig, chain, neu, win, f0, counts, per_f, mid, tags, loop=True, stance_counts=0.0):
     """One track motion of `counts` counts starting at frame f0 -> (motion JSON text, segment dict).
     loop=True: build_segment's closed loop (end-vs-start mismatch spread over the motion).
     loop=False: the step as danced, played once per layer: keys solved from the raw targets (no yaw ramp, no
@@ -97,7 +97,7 @@ def cut_motion(rig, chain, neu, win, f0, counts, per_f, mid, tags, loop=True):
                 T[:, ax] = (tr - tr.mean()) / neu.H
             T[:, 1] = (win["hips"][ff, 1] - neu.worldP[chain.bone[0]][1]) / neu.H
             T = np.clip(T, -a.MAX_H, a.MAX_H)
-            Wfix, T, feet = pin_feet(seg["Wk_raw"], T, neu, chain)
+            Wfix, T, feet = pin_feet(seg["Wk_raw"], T, neu, chain, cs=seg["cs"], stance_counts=stance_counts)
             _, E, _ = chain.solve(Wfix)
             seg = dict(seg, E=E, T=np.round(np.clip(T, -a.MAX_H, a.MAX_H), 4), loop=False, feet=feet)
         text = a.motion_json(mid, tags, seg["E"], seg["T"], seg["cs"])
@@ -110,6 +110,7 @@ def cut_motion(rig, chain, neu, win, f0, counts, per_f, mid, tags, loop=True):
 
 # ---------------------------------------------------------------- feet (no sliding on planted feet)
 LEGS = [("LeftUpperLeg", "LeftLowerLeg", "LeftFoot"), ("RightUpperLeg", "RightLowerLeg", "RightFoot")]
+STANCE_COUNTS = 0.5  # a step fades its lower body into the shared stance within this many counts of each end
 PLANT_LIFT = 0.02    # a foot (ankle) less than this above its lowest point in the step, in H, is planted
 KNEE_BENT = 20.0     # deg: a leg bent more than this keeps its captured knee direction
 REACH = 0.98         # of the full leg length: where a leg cannot reach its target the hips drop (knee slightly bent)
@@ -147,19 +148,46 @@ def _runs(mask):
     return runs
 
 
-def pin_feet(Wk, T, neu, chain):
+def close_pins(pins):
+    """A foot's planted points in order -> the same points with its net travel (last - first) spread over the lifts
+    between them, so the foot ends where it started: a step played again (the next layer) does not slide the feet
+    back. The i-th point moves by -(last - first) * i / (n - 1)."""
+    if len(pins) < 2:
+        return [p.copy() for p in pins]
+    d = pins[-1] - pins[0]
+    n = len(pins) - 1
+    return [p - d * i / n for i, p in enumerate(pins)]
+
+
+def pin_feet(Wk, T, neu, chain, cs=None, stance_counts=0.0):
     """A planted foot holds still (spec V1's sliding rule), everything else is kept: on the key globals Wk (N,J,3,3,
     CANON order) and Hips translationH T (N,3) of a non-looping step. Per leg the ankle's planted runs (lift <
     PLANT_LIFT above the step's lowest ankle height) are pinned to their mean point; between two pins the lifted
     foot keeps its own path plus a correction fading from one pin's offset to the next. Two-bone IK (thigh, shin)
     reaches the targets: the knee along the thigh's forward axis, the shin with no twist of its own (a hinge).
     The hips drop (Hips translationH y) only where a leg cannot reach (REACH of its length); their rotation and the
-    upper body are not changed. Returns (Wk, T, stats)."""
+    upper body are not changed. Returns (Wk, T, stats).
+    With cs (key counts) and stance_counts > 0 the lower body fades into a shared stance within stance_counts of both
+    ends - pelvis neutral (facing front), hips centred, feet on their neutral spots - so any two steps meet in the
+    same stance and a layer switch between them does not slide the feet. The upper body is not changed."""
     H = neu.H
     Wk = Wk.copy()
     T = np.array(T, dtype=np.float64)
     N = len(Wk)
-    hp = neu.worldP[chain.bone[0]] + T * H
+    hb = chain.bone[0]
+    ws = np.zeros(N)
+    if cs is not None and stance_counts > 0:
+        cs = np.asarray(cs, dtype=np.float64)
+        edge = np.minimum(cs - cs[0], cs[-1] - cs)
+        ws = 1.0 - a.smoothstep(np.clip(edge / stance_counts, 0.0, 1.0))
+        qn = a.quat_of(neu.worldR[hb])
+        for k in range(N):
+            if ws[k] > 0:
+                Wk[k, 0] = a.mat_of(a.slerp_q(a.quat_of(Wk[k, 0]), qn, ws[k]))
+        T *= (1.0 - ws)[:, None]
+    names = [c for c, _ in a.CANON]
+    nfeet = [neu.worldP[chain.bone[names.index(f)]] for _, _, f in LEGS]
+    hp = neu.worldP[hb] + T * H
     err = 0.0
     slide_before = 0.0
     legs = leg_chains(neu, chain)
@@ -170,12 +198,13 @@ def pin_feet(Wk, T, neu, chain):
         P = pk + np.einsum("kij,j->ki", Wk[:, L["cl"]], L["tf"])
         planted = (P[:, 1] - P[:, 1].min()) / H < PLANT_LIFT
         tgt = P.copy()
-        pins = []
-        for s0, ln in _runs(planted):
-            pin = P[s0:s0 + ln].mean(0)
+        pins = _runs(planted)
+        points = []
+        for s0, ln in pins:
+            points.append(P[s0:s0 + ln].mean(0))
             slide_before = max(slide_before, float(np.ptp(P[s0:s0 + ln, [0, 2]], axis=0).max() / H))
+        for (s0, ln), pin in zip(pins, close_pins(points)):
             tgt[s0:s0 + ln] = pin
-            pins.append((s0, ln))
         for s0, ln in _runs(~planted):           # lifted runs: own path + a fading correction between the pins
             prev = [(ps, pl) for ps, pl in pins if ps + pl == s0]
             nxt = [(ps, pl) for ps, pl in pins if ps == s0 + ln]
@@ -188,6 +217,8 @@ def pin_feet(Wk, T, neu, chain):
                 else:
                     d = d0 if d0 is not None else (d1 if d1 is not None else np.zeros(3))
                 tgt[s0 + i] = P[s0 + i] + d
+        nf = nfeet[len(targets)]
+        tgt = tgt * (1.0 - ws)[:, None] + nf[None, :] * ws[:, None]      # the shared stance at the ends
         targets.append((tgt, pk))
     drop = np.zeros(N)
     for L, (tgt, _) in zip(legs, targets):
@@ -469,7 +500,8 @@ def main():
             f0 = int(round(beats[b] * a.FPS))
             if f0 + st["counts"] * per_f + 2 >= len(win["G"]):
                 break
-            _, seg = cut_motion(rig, chain, neu, win, f0, st["counts"], per_f, "tmp", ["tmp"], loop=False)
+            _, seg = cut_motion(rig, chain, neu, win, f0, st["counts"], per_f, "tmp", ["tmp"], loop=False,
+                                stance_counts=STANCE_COUNTS if st.get("stance") else 0.0)
             cands.append((k, b, f0, seg))
         if not cands:
             print("%s: no complete repetition in section %s" % (st["id"], sec))

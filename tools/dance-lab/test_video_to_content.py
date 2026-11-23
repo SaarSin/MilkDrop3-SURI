@@ -146,6 +146,32 @@ class RetargetTests(unittest.TestCase):
         self.assertAlmostEqual(lift(after), lift(before), delta=0.01)
 
 
+    def test_shared_stance_at_both_ends(self):
+        # a step that ends turned 35 deg, with the hips shifted and the left knee raised in the middle
+        N = 17
+        cs = np.arange(N) * 0.25                                         # a 4-count step
+        Wk = np.broadcast_to(np.stack([self.neu.worldR[b] for b in self.chain.bone]), (N, len(v.a.CANON), 3, 3)).copy()
+        for k in range(N):
+            Wk[k] = v.a.rot_y(np.radians(35.0 * k / (N - 1))) @ Wk[k]   # the whole body turns
+        T = np.zeros((N, 3)); T[:, 0] = 0.04; T[:, 1] = 0.03
+        W2, T2, _ = v.pin_feet(Wk, T, self.neu, self.chain, cs=cs, stance_counts=0.5)
+        hb = self.chain.bone[0]
+        for k in (0, N - 1):
+            self.assertLess(float(v.a.angle_deg(W2[k, 0].T @ self.neu.worldR[hb])), 0.5)   # pelvis neutral, front
+            np.testing.assert_allclose(T2[k, [0, 2]], 0.0, atol=1e-9)                      # hips centred
+        # the same height at both ends (shared); the near-straight neutral legs exceed REACH, so a ~1 cm knee bend
+        self.assertAlmostEqual(float(T2[0, 1]), float(T2[-1, 1]), places=6)
+        self.assertGreater(float(T2[0, 1]), -0.01)
+        feet = self.feet_xz(W2, T2)
+        nf = [self.neu.worldP[self.chain.bone[[c for c, _ in v.a.CANON].index(f)]] for f in ("LeftFoot", "RightFoot")]
+        for k in (0, N - 1):
+            for leg in range(2):
+                self.assertLess(float(np.linalg.norm(feet[k, leg] - nf[leg])) / self.neu.H, 0.003)  # neutral spot
+        mid = N // 2                                                      # the middle keeps the capture
+        self.assertLess(float(v.a.angle_deg(W2[mid, 0].T @ Wk[mid, 0])), 0.5)
+        np.testing.assert_allclose(T2[mid, 0], 0.04)
+        np.testing.assert_allclose(W2[:, 3:6], Wk[:, 3:6])               # neck, head, shoulder untouched
+
     def test_peak_joint_speed_of_a_spin(self):
         F = 400
         # evenly spaced keys, Hips yaw +45 deg per 0.25 count over a 2-count loop (two full turns): the cubic is
@@ -213,6 +239,14 @@ class BeatTests(unittest.TestCase):
                 R0 @ v.a.rot_y(np.radians(70))]                         # rep 3 has a capture glitch
         self.assertIn(v.consensus_index(reps), (0, 1, 2))
         self.assertEqual(v.consensus_index(reps[:3]), 0)                # the middle one of three
+
+    def test_close_pins_returns_the_foot_home(self):
+        pins = [np.array([0.0, 0.0, 0.0]), np.array([0.3, 0.0, 0.0]), np.array([0.6, 0.0, 0.2])]   # walks away
+        out = v.close_pins(pins)
+        np.testing.assert_allclose(out[0], pins[0])                  # starts where it started
+        np.testing.assert_allclose(out[-1], pins[0])                 # ends there too: no slide on restart
+        np.testing.assert_allclose(out[1], pins[1] - 0.5 * (pins[2] - pins[0]))   # the travel spread over the lifts
+        self.assertEqual(len(v.close_pins(pins[:1])), 1)             # a foot planted once: unchanged
 
     def test_snap_count1(self):
         beats = [0.5, 0.984, 1.468, 1.952]
