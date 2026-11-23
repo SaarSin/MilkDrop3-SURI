@@ -131,6 +131,16 @@ class RetargetTests(unittest.TestCase):
         np.testing.assert_allclose(W2[:, 0], Wk[:, 0])                               # hips untouched
         self.assertLess(stats["ik_err"], 0.002)
 
+    def test_pin_feet_off_keeps_a_drag(self):
+        # a drag/slide step: the foot moves along the floor on purpose; pin=False leaves the path as captured
+        N = 17
+        Wk = np.broadcast_to(np.stack([self.neu.worldR[b] for b in self.chain.bone]), (N, len(v.a.CANON), 3, 3)).copy()
+        T = np.zeros((N, 3)); T[:, 0] = 0.05 * np.sin(np.linspace(0, 2 * np.pi, N))
+        before = self.feet_xz(Wk, T)
+        W2, T2, _ = v.pin_feet(Wk, T, self.neu, self.chain, pin=False)
+        after = self.feet_xz(W2, T2)
+        np.testing.assert_allclose(after[:, :, [0, 2]], before[:, :, [0, 2]], atol=1e-6 * self.neu.H)
+
     def test_pin_feet_keeps_a_lifted_foot(self):
         # the left foot lifted for the middle keys (knee raised by rotating the thigh forward): the lift is kept
         N = 17
@@ -173,6 +183,21 @@ class RetargetTests(unittest.TestCase):
         after = self.feet_xz(W2, T2)
         self.assertGreater(float(after[:, :, 1].min() - floor) / self.neu.H, -0.001)  # on the floor, not in it
 
+    def test_pin_feet_keeps_toes_above_the_floor(self):
+        # the left foot pitched 40 deg toes-down with the ankle at its neutral height: the toe tip goes into the floor;
+        # the ankle is raised until the lowest toe point is on the floor
+        N = 5
+        Wk = np.broadcast_to(np.stack([self.neu.worldR[b] for b in self.chain.bone]), (N, len(v.a.CANON), 3, 3)).copy()
+        cf = [c for c, _ in v.a.CANON].index("LeftFoot")
+        Wk[:, cf] = v.a.axis_angle_to_mat(np.array([np.radians(40), 0, 0])) @ Wk[:, cf]
+        T = np.zeros((N, 3))
+        floor = v.foot_floor(self.neu, self.rig)
+        before = v.foot_points(Wk, T, self.neu, self.chain, self.rig)
+        self.assertLess(float(before[:, 0, 1:, 1].min() - floor) / self.neu.H, -0.01)    # the toe sinks
+        W2, T2, _ = v.pin_feet(Wk, T, self.neu, self.chain, rig=self.rig)
+        after = v.foot_points(W2, T2, self.neu, self.chain, self.rig)
+        self.assertGreater(float(after[..., 1].min() - floor) / self.neu.H, -0.001)
+
     def test_shared_stance_at_both_ends(self):
         # a step that ends turned 35 deg, with the hips shifted and the left knee raised in the middle
         N = 17
@@ -198,6 +223,22 @@ class RetargetTests(unittest.TestCase):
         self.assertLess(float(v.a.angle_deg(W2[mid, 0].T @ Wk[mid, 0])), 0.5)
         np.testing.assert_allclose(T2[mid, 0], 0.04)
         np.testing.assert_allclose(W2[:, 3:6], Wk[:, 3:6])               # neck, head, shoulder untouched
+
+    def lowest_foot_point(self, seg):
+        """Lowest of both feet's ankle and toe points over the keys of a cut motion, minus the rest toe height (H)."""
+        Gk, _ = self.chain.compose(v.a.quat_of(v.a.from_euler(seg["E"])))
+        pts = v.foot_points(Gk, seg["T"], self.neu, self.chain, self.rig)
+        return float(pts[..., 1].min() - v.foot_floor(self.neu, self.rig)) / self.neu.H
+
+    def test_cut_motion_puts_each_step_on_the_floor(self):
+        # one section: feet on the floor for the first 200 frames, then the whole body 0.1 H higher (as GVHMR's root
+        # drifts): the section's 5th-percentile anchor keeps the first part down; a step cut from the second part must
+        # still stand on the floor
+        F = 400
+        tr = np.zeros((F, 3)); tr[200:, 1] = 0.1 * 1.75
+        win = v.prepare_window(np.zeros((F, 24, 3)), tr, 60.0, self.rig)
+        _, seg = v.cut_motion(self.rig, self.chain, self.neu, win, 260, 2, PER_F, "vhouse.f", ["t"], loop=False)
+        self.assertAlmostEqual(self.lowest_foot_point(seg), 0.0, delta=0.006)
 
     def test_peak_joint_speed_of_a_spin(self):
         F = 400
@@ -275,6 +316,16 @@ class BeatTests(unittest.TestCase):
         np.testing.assert_allclose(out[1], pins[1] - 0.5 * (pins[2] - pins[0]))   # the travel spread over the lifts
         self.assertEqual(len(v.close_pins(pins[:1])), 1)             # a foot planted once: unchanged
 
+    def test_ground_contact_grounds_low_keys_and_keeps_a_hop(self):
+        low = np.array([0.03, 0.05, 0.07, 0.04, 0.15, 0.16, 0.05, 0.0])     # lowest foot point per key (H)
+        corr = v.ground_contact(low, band=0.08)
+        out = low + corr
+        for k in (0, 1, 2, 3, 6, 7):
+            self.assertAlmostEqual(float(out[k]), 0.0, delta=0.012)        # in contact: on the floor (smoothed)
+        self.assertGreater(float(out[4]), 0.08)                            # a hop keeps its height
+        self.assertGreater(float(out[5]), 0.08)
+        self.assertTrue((out > -0.012).all())                              # never pushed into the floor
+
     def test_snap_count1(self):
         beats = [0.5, 0.984, 1.468, 1.952]
         self.assertEqual(v.snap_count1(1.37, beats), 1.468)
@@ -315,6 +366,13 @@ class TempoTests(unittest.TestCase):
 class PhraseTests(unittest.TestCase):
     STEPS = [("happy-feet", 4), ("hurdle", 2), ("pas-de-bourree", 2), ("heel-stomp", 2), ("pow", 2),
              ("bicycle-kick", 2), ("loose-legs", 4), ("grapevine", 2), ("roger-rabbit", 4), ("hop-hop-drag", 4)]
+
+    def test_write_needs_every_step(self):
+        # the style, its pool and the catalogue are rebuilt from one run: a partial run (--only, or a section without
+        # count 1) would silently drop the other steps
+        with self.assertRaises(ValueError):
+            v.check_write_scope(["happy-feet"], ["happy-feet", "hurdle"])
+        v.check_write_scope(["happy-feet", "hurdle"], ["hurdle", "happy-feet"])   # all of them: fine
 
     def check_phrase(self, p):
         """Engine limits (phrase.schema.json): 1-4 layers, lengthCounts in 4/8/16/32, primaries back to back."""

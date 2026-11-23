@@ -76,7 +76,7 @@ def retarget_window(npz_path, rig):
     return prepare_window(poses, trans, fps, rig)
 
 
-def cut_motion(rig, chain, neu, win, f0, counts, per_f, mid, tags, loop=True, stance_counts=0.0):
+def cut_motion(rig, chain, neu, win, f0, counts, per_f, mid, tags, loop=True, stance_counts=0.0, pin=True):
     """One track motion of `counts` counts starting at frame f0 -> (motion JSON text, segment dict).
     loop=True: build_segment's closed loop (end-vs-start mismatch spread over the motion).
     loop=False: the step as danced, played once per layer: keys solved from the raw targets (no yaw ramp, no
@@ -96,8 +96,15 @@ def cut_motion(rig, chain, neu, win, f0, counts, per_f, mid, tags, loop=True, st
                 tr = hk[:, ax] - (hk[-1, ax] - hk[0, ax]) * seg["cs"] / counts
                 T[:, ax] = (tr - tr.mean()) / neu.H
             T[:, 1] = (win["hips"][ff, 1] - neu.worldP[chain.bone[0]][1]) / neu.H
+            # the floor per key: the section's anchor (prepare_window) drifts with GVHMR's root height, also within
+            # a step; every key whose lowest foot point (ankle, toes, heel) is near the floor is put on it, hops keep
+            # their height (ground_contact)
+            pts = foot_points(seg["Wk_raw"], T, neu, chain, rig)
+            low = (pts[..., 1].min(axis=(1, 2)) - foot_floor(neu, rig)) / neu.H
+            T[:, 1] += ground_contact(low - low.min()) - low.min() + CONTACT_LIFT   # margin: the cubic dips between keys
             T = np.clip(T, -a.MAX_H, a.MAX_H)
-            Wfix, T, feet = pin_feet(seg["Wk_raw"], T, neu, chain, cs=seg["cs"], stance_counts=stance_counts)
+            Wfix, T, feet = pin_feet(seg["Wk_raw"], T, neu, chain, cs=seg["cs"], stance_counts=stance_counts, rig=rig,
+                                     pin=pin)
             _, E, _ = chain.solve(Wfix)
             seg = dict(seg, E=E, T=np.round(np.clip(T, -a.MAX_H, a.MAX_H), 4), loop=False, feet=feet)
         text = a.motion_json(mid, tags, seg["E"], seg["T"], seg["cs"])
@@ -111,7 +118,7 @@ def cut_motion(rig, chain, neu, win, f0, counts, per_f, mid, tags, loop=True, st
 # ---------------------------------------------------------------- feet (no sliding on planted feet)
 LEGS = [("LeftUpperLeg", "LeftLowerLeg", "LeftFoot"), ("RightUpperLeg", "RightLowerLeg", "RightFoot")]
 STANCE_COUNTS = 0.5  # a step fades its lower body into the shared stance within this many counts of each end
-PLANT_LIFT = 0.02    # a foot (ankle) less than this above its lowest point in the step, in H, is planted
+PLANT_LIFT = 0.02    # a foot (ankle) less than this above its neutral (floor) height, in H, is planted
 KNEE_STRAIGHT = (3.0, 10.0)   # deg: knee bend where the knee side blends from the thigh's forward axis (nearly
                               # straight: the captured knee direction is undefined) to the captured knee
 FLOOR_MARGIN = 0.002 # in H: ankle targets stay this far above the neutral ankle height
@@ -133,6 +140,69 @@ def leg_chains(neu, chain):
                         a=float(np.linalg.norm(tl)), b=float(np.linalg.norm(tf)),
                         knee_n=neu.worldR[bu].T @ neu.worldR[bl], fwd=neu.worldR[bu].T @ a.FWD))
     return out
+
+
+TOES = {"LeftFoot": ("LeftToeBase", "LeftToe_End"), "RightFoot": ("RightToeBase", "RightToe_End")}
+
+
+def foot_floor(neu, rig):
+    """The floor: the lowest foot point (ankle or toe) of the engine's neutral pose N - what the engine and its
+    TestLibrary_CapturedSane measure feet against."""
+    ix = rig.g["index"]
+    names = [a.PFX + f for f in TOES] + [a.PFX + t for pair in TOES.values() for t in pair]
+    return min(neu.worldP[ix[n]][1] for n in names)
+
+
+def foot_offsets(neu, rig, chain, ft):
+    """Contact points of a foot in its own frame (from the neutral pose): toe base, toe end and the heel - a point
+    directly below the ankle at the neutral floor (the rig has no heel bone; standing on the heel, toes up, the ankle
+    is ~5 cm above the floor while the heel touches it)."""
+    ix = rig.g["index"]
+    names = [c for c, _ in a.CANON]
+    bf = chain.bone[names.index(ft)]
+    ankle = neu.worldP[bf]
+    toes = [neu.worldP[ix[a.PFX + t]] for t in TOES[ft]]
+    floor = min(min(t[1] for t in toes), ankle[1])
+    heel = np.array([ankle[0], floor, ankle[2]])
+    return [neu.worldR[bf].T @ (q - ankle) for q in toes + [heel]]
+
+
+def foot_points(Gk, T, neu, chain, rig):
+    """World positions (N, 2 legs, 4 points: ankle, toe base, toe end, heel, 3) of key globals Gk (CANON order) and
+    Hips translationH T. The toes and heel ride rigidly on the foot (foot_offsets)."""
+    ix = rig.g["index"]
+    names = [c for c, _ in a.CANON]
+    hp = neu.worldP[chain.bone[0]] + np.asarray(T) * neu.H
+    out = []
+    for L, (_, _, ft) in zip(leg_chains(neu, chain), LEGS):
+        bf = chain.bone[names.index(ft)]
+        cf = names.index(ft)
+        pu = hp + np.einsum("kij,j->ki", Gk[:, 0], L["tu"])
+        pk = pu + np.einsum("kij,j->ki", Gk[:, L["cu"]], L["tl"])
+        ank = pk + np.einsum("kij,j->ki", Gk[:, L["cl"]], L["tf"])
+        pts = [ank]
+        for off in foot_offsets(neu, rig, chain, ft):
+            pts.append(ank + np.einsum("kij,j->ki", Gk[:, cf], off))
+        out.append(np.stack(pts, 1))
+    return np.stack(out, 1)
+
+
+CONTACT_BAND = 0.05  # in H: a key whose lowest foot point is under this is in contact with the floor
+CONTACT_LIFT = 0.004 # in H (7 mm): contact keys sit this far above the floor; fast steps dip below it between keys
+
+
+def ground_contact(low, band=CONTACT_BAND):
+    """Per-key vertical correction (H) from the lowest foot point per key (H above the floor): a key in contact
+    (low < band) is put on the floor; a key above the band (a hop, both feet up) keeps its height above the contact
+    baseline (its correction is interpolated between the neighbouring contact keys). GVHMR's root height drifts
+    within a step (happy feet hovered 3-7 cm with one key on the floor); this grounds the step without flattening
+    jumps. With no contact key at all the step is only shifted so its lowest key touches the floor."""
+    low = np.asarray(low, dtype=np.float64)
+    k = np.arange(len(low))
+    contact = low < band
+    if not contact.any():
+        return np.full(len(low), -low.min())
+    return np.interp(k, k[contact], -low[contact])
 
 
 def _runs(mask):
@@ -161,7 +231,7 @@ def close_pins(pins):
     return [p - d * i / n for i, p in enumerate(pins)]
 
 
-def pin_feet(Wk, T, neu, chain, cs=None, stance_counts=0.0):
+def pin_feet(Wk, T, neu, chain, cs=None, stance_counts=0.0, rig=None, pin=True):
     """A planted foot holds still (spec V1's sliding rule), everything else is kept: on the key globals Wk (N,J,3,3,
     CANON order) and Hips translationH T (N,3) of a non-looping step. Per leg the ankle's planted runs (lift <
     PLANT_LIFT above the step's lowest ankle height) are pinned to their mean point; between two pins the lifted
@@ -172,6 +242,7 @@ def pin_feet(Wk, T, neu, chain, cs=None, stance_counts=0.0):
     With cs (key counts) and stance_counts > 0 the lower body fades into a shared stance within stance_counts of both
     ends - pelvis neutral (facing front), hips centred, feet on their neutral spots - so any two steps meet in the
     same stance and a layer switch between them does not slide the feet. The upper body is not changed."""
+    do_pin = bool(pin)                        # (the planted-run loop below reuses the name "pin")
     H = neu.H
     Wk = Wk.copy()
     T = np.array(T, dtype=np.float64)
@@ -198,7 +269,9 @@ def pin_feet(Wk, T, neu, chain, cs=None, stance_counts=0.0):
         pu = hp + np.einsum("kij,j->ki", Wk[:, 0], L["tu"])
         pk = pu + np.einsum("kij,j->ki", Wk[:, L["cu"]], L["tl"])
         P = pk + np.einsum("kij,j->ki", Wk[:, L["cl"]], L["tf"])
-        planted = (P[:, 1] - P[:, 1].min()) / H < PLANT_LIFT
+        planted = (P[:, 1] - nfeet[len(targets)][1]) / H < PLANT_LIFT     # from the floor, not the step minimum
+        if not do_pin:                        # a drag/slide step: the floor-level foot path is the move itself
+            planted[:] = False
         tgt = P.copy()
         pins = _runs(planted)
         points = []
@@ -223,9 +296,16 @@ def pin_feet(Wk, T, neu, chain, cs=None, stance_counts=0.0):
                 tgt[s0 + i] = P[s0 + i] + d
         nf = nfeet[len(targets)]
         tgt = tgt * (1.0 - ws)[:, None] + nf[None, :] * ws[:, None]      # the shared stance at the ends
-        # an ankle never below its own neutral height (the engine's V1 "sink"), with a margin for the cubic between
-        # keys and the composer's smoothing
-        tgt[:, 1] = np.maximum(tgt[:, 1], nf[1] + FLOOR_MARGIN * H)
+        # no ankle or toe below the floor (a margin for the cubic between keys and the composer's smoothing)
+        floor = foot_floor(neu, rig) if rig is not None else min(p[1] for p in nfeet)
+        tgt[:, 1] = np.maximum(tgt[:, 1], floor + FLOOR_MARGIN * H)
+        if rig is not None:                   # the toes too: the foot keeps its orientation, so the ankle rises
+            ix = rig.g["index"]
+            ft = LEGS[len(targets)][2]
+            bf, cf = chain.bone[names.index(ft)], names.index(ft)
+            offs = foot_offsets(neu, rig, chain, ft)
+            low = np.min(np.stack([np.einsum("kij,j->ki", Wk[:, cf], o)[:, 1] for o in offs]), axis=0)
+            tgt[:, 1] = np.maximum(tgt[:, 1], floor + FLOOR_MARGIN * H - low)
         targets.append((tgt, pk, P, pu))
     drop = np.zeros(N)
     for L, (tgt, pk, P, pu0) in zip(legs, targets):
@@ -453,6 +533,14 @@ def load_gvhmr(path):
     return poses, trans, fps
 
 
+def check_write_scope(done_ids, all_ids):
+    """--write rebuilds the style, its phrase pool and the catalogue from this run only: refuse a partial run (--only,
+    or a step whose section has no confirmed count 1), which would silently drop the other steps."""
+    missing = sorted(set(all_ids) - set(done_ids))
+    if missing:
+        raise ValueError("--write needs every step of steps.json; not processed: %s" % ", ".join(missing))
+
+
 # ---------------------------------------------------------------- main
 def _fidelity(chain, seg, counts):
     old = a.SEG
@@ -497,6 +585,9 @@ def main():
     bpm, cyc = float(cfg["bpm"]), int(cfg["cycle_beats"])
     per_f = a.FPS * 60.0 / bpm
     steps = [s for s in cfg["steps"] if not args.only or s["id"] in args.only]
+    if args.write:                            # refuse before anything is written
+        check_write_scope([s["id"] for s in steps if cfg["sections"][s["section"]]["count1_beat"] is not None],
+                          [s["id"] for s in cfg["steps"]])
     dance = os.path.join(args.repo, "content", "dance")
     cache, rows, add = {}, [], {"styles": [], "phrases": [], "motions": []}
     for st in steps:
@@ -519,7 +610,7 @@ def main():
             if f0 + st["counts"] * per_f + 2 >= len(win["G"]):
                 break
             _, seg = cut_motion(rig, chain, neu, win, f0, st["counts"], per_f, "tmp", ["tmp"], loop=False,
-                                stance_counts=STANCE_COUNTS if st.get("stance") else 0.0)
+                                stance_counts=STANCE_COUNTS if st.get("stance") else 0.0, pin=st.get("pin", True))
             cands.append((k, b, f0, seg))
         if not cands:
             print("%s: no complete repetition in section %s" % (st["id"], sec))
@@ -558,6 +649,8 @@ def main():
             with open(os.path.join(dance, rel), "w", encoding="utf-8", newline="\n") as f:
                 f.write(practice_phrase_json(st["id"], st["counts"]))
             add["phrases"].append(rel)
+    if args.write:
+        check_write_scope([r["id"].split(".", 1)[1] for r in rows], [st["id"] for st in cfg["steps"]])
     if args.write and rows:
         done = [(r["id"].split(".", 1)[1], r["counts"]) for r in rows]
         pids = ["%s.practice-%s" % (cfg["namespace"], s) for s, _ in done]

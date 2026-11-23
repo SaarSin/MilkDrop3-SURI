@@ -34,6 +34,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <filesystem>
 #include <functional>
 #include <string>
@@ -410,18 +411,72 @@ TEST(TestLibrary_CapturedSane)
     DescriptorChoice ch = ChooseDescriptor(rig, "skeleton-30k-slim.glb", nullptr, reg);
     BoundCharacter bc;
     BindCharacter(rig, ch.desc, reg, &bc);
+    // the feet: ankles and toes (toes are not canonical joints: found by name)
+    std::vector<int> pts;
+    for (const char* nm : { "LeftFoot", "RightFoot", "LeftToeBase", "RightToeBase", "LeftToe_End", "RightToe_End" })
+        for (int j = 0; j < (int)rig.joints.size(); j++) {
+            const std::string& n = rig.joints[j].name;
+            if (n.size() >= strlen(nm) && n.compare(n.size() - strlen(nm), std::string::npos, nm) == 0) { pts.push_back(j); break; }
+        }
+    CHECK(pts.size() == 6);
+    if (pts.size() != 6) return;
+    const int n = (int)rig.joints.size();
+    const float H = rig.height;
+    std::vector<Mat4> gN(n, Mat4Identity()), g(n, Mat4Identity());
+    ComputeGlobals(rig, bc.order, bc.neutral, &gN);
+    float floorY = 1e30f;                                 // the neutral pose's lowest foot point
+    for (int j : pts) floorY = std::fmin(floorY, gN[j].m[13]);
+    // heels: the rig has no heel bone; a point directly below each ankle at its foot's lowest neutral point, riding on
+    // the foot (standing on the heel with the toes up, the ankle is ~5 cm above the floor while the heel touches it)
+    Vec3 heelLocal[2];
+    for (int s2 = 0; s2 < 2; s2++) {
+        const Mat4& A = gN[pts[s2]];
+        const float footFloor = std::fmin(A.m[13], std::fmin(gN[pts[2 + s2]].m[13], gN[pts[4 + s2]].m[13]));
+        const float d[3] = { 0.f, footFloor - A.m[13], 0.f };
+        float inv[9];
+        CHECK(Mat3Inverse(A, inv));
+        heelLocal[s2] = Vec3{ inv[0] * d[0] + inv[1] * d[1] + inv[2] * d[2], inv[3] * d[0] + inv[4] * d[1] + inv[5] * d[2],
+                              inv[6] * d[0] + inv[7] * d[1] + inv[8] * d[2] };
+    }
     int checked = 0;
     for (int mi = 0; mi < (int)reg.motions.size(); mi++) {
         const Motion& m = reg.motions[mi];
         if (m.kind != "tracks" || !HasTag(m, "captured")) continue;
         checked++;
+        // every frame of the step (count 0 .. durationCounts at 120 BPM, 60 fps), not the held end pose
+        PoseComposer pc;
+        pc.Bind(rig, bc, reg.tuning);
+        pc.ResetFilter();
         ActiveLayer L;
         L.motion = mi; L.accent = false; L.weight = 1.f; L.regionMask = MaskOf(m); L.clip = nullptr;
-        L.span = 8.f; L.stretch = false; L.count = 0;
-        const FootStats st = MeasureFeet(rig, bc, reg, &L, 1, 8, m.durationCounts, 1.f);
-        const bool finite = std::isfinite(st.maxDist) && std::isfinite(st.maxLift) && std::isfinite(st.maxSink);
-        printf("  Captured %-22s sink %.4f h  lift %.4f h  dist %.4f h\n", m.id.c_str(), st.maxSink, st.maxLift, st.maxDist);
-        if (!finite || st.maxSink > 0.01f) { printf("  Captured FAIL %s\n", m.id.c_str()); CHECK(false); }
+        L.span = m.durationCounts; L.stretch = false; L.count = 0;
+        const double fps = 60, dt = 1.0 / fps, bpm = 120;
+        const int frames = (int)std::lround(m.durationCounts * 60.0 / bpm * fps);
+        float sink = 0, lowest = 1e30f;
+        bool finite = true;
+        Pose out;
+        for (int f = 0; f <= frames; f++) {
+            L.count = bpm / 60.0 * f * dt;
+            pc.Compose(reg, &L, 1, 1.f, 1.f, (float)dt, &out);
+            ComputeGlobals(rig, bc.order, out, &g);
+            float low = 1e30f;
+            for (int j : pts) {
+                const float y = g[j].m[13];
+                if (!std::isfinite(y)) finite = false;
+                low = std::fmin(low, y);
+            }
+            for (int s2 = 0; s2 < 2; s2++) {
+                const float y = Mat4TransformPoint(g[pts[s2]], heelLocal[s2]).y;
+                if (!std::isfinite(y)) finite = false;
+                low = std::fmin(low, y);
+            }
+            sink = std::fmax(sink, (floorY - low) / H);
+            lowest = std::fmin(lowest, low);
+        }
+        const float ground = (lowest - floorY) / H;       // the step's lowest point vs the floor: 0 = it touches it
+        printf("  Captured %-22s sink %.4f h  lowest point %+.4f h\n", m.id.c_str(), sink, ground);
+        if (!finite || sink > 0.01f) { printf("  Captured SINK FAIL %s\n", m.id.c_str()); CHECK(false); }
+        if (ground > 0.01f) { printf("  Captured FLOAT FAIL %s (never touches the floor)\n", m.id.c_str()); CHECK(false); }
     }
     CHECK(checked >= 10);
 }
