@@ -629,6 +629,7 @@ void CPlugin::MyPreInitialize()
 	m_bFigureWasOn = false;
 	m_bFigureFailed = false;
 	m_nFigureStyleLock = -1;
+	m_nFigureDanceLock = -1;
 	m_nFigureActivity = 1;
 	m_figSession = NULL;
 	m_figLastQpc = 0;
@@ -3599,6 +3600,19 @@ bool CPlugin::FigureCommand(Cmd c)
         m_bFigureFailed = false;
         msg = FigureGlobalMessage(m_bFigure, m_pState ? m_pState->m_nFigure : -1);   // notes a differing preset override
     }
+    else if (FigureDanceOf(c, nullptr, nullptr))
+    {
+        // SURI (spike): lock one dance - its style and the dance; a session setting, like the style lock
+        int ds = -1, di = -1;
+        FigureDanceOf(c, &ds, &di);
+        if (!m_figSession || ds >= nStyles || di >= m_figSession->DanceCount(ds))
+            return true;
+        m_nFigureStyleLock = ds;
+        m_nFigureDanceLock = di;
+        m_figSession->SetStyle(m_figSession->DanceStyleId(ds));
+        m_figSession->SetDance(m_figSession->DanceId(ds, di));
+        msg = DanceLockMessage(FigureWide(m_figSession->DanceStyleName(ds)), FigureWide(m_figSession->DanceName(ds, di)));
+    }
     else if (c == Cmd::FigureStyleLockCycle || slot >= -1)
     {
         // a session setting, not saved (ruling 10); the menu shows at most 8 slots, Ctrl+6 cycles through all
@@ -3607,6 +3621,11 @@ bool CPlugin::FigureCommand(Cmd c)
             return true;
         m_nFigureStyleLock = lock;
         m_figSession->SetStyle(lock >= 0 ? m_figSession->DanceStyleId(lock) : std::string());
+        if (m_nFigureDanceLock >= 0)   // SURI (spike): a style choice releases a locked dance (at the next beat)
+        {
+            m_nFigureDanceLock = -1;
+            m_figSession->SetDance(std::string());
+        }
         msg = StyleLockMessage(lock, lock >= 0 ? FigureWide(m_figSession->DanceStyleName(lock)) : std::wstring());
     }
     else if (activity >= 0)
@@ -3644,6 +3663,8 @@ std::wstring CPlugin::FigureCardText() const
     case dance::DanceState::Peak:    card.state = 3; break;
     default:                         card.state = 0; break;
     }
+    card.trackerBpm = info.trackerBpm;   // SURI (spike, diagnostics)
+    card.trackerConf = info.trackerConf;
     if (card.state != 1)   // Silence shows no tempo
     {
         card.bpm = info.bpm;
@@ -3695,6 +3716,12 @@ void CPlugin::FigureUpdate(int redraw)
             }
         }
         const std::wstring root = m_szMilkdrop2Path;   // ends in a backslash
+        {   // SURI (spike, diagnostics): figure-trace.csv next to milk2.ini, written when the clock enters free-run
+            std::wstring ini = GetConfigIniFile();
+            const size_t slash = ini.find_last_of(L"\\/");
+            if (slash != std::wstring::npos)
+                m_figSession->SetTraceFile(ini.substr(0, slash + 1) + L"figure-trace.csv");
+        }
         const int loadsBefore = m_figSession->LoadCount();
         dance::FigureLoadResult r;
         try
@@ -3731,10 +3758,13 @@ void CPlugin::FigureUpdate(int redraw)
         const int nStyles = m_figSession->DanceStyleCount();
         if (m_nFigureStyleLock >= nStyles)
             m_nFigureStyleLock = -1;
+        if (m_nFigureStyleLock < 0 || m_nFigureDanceLock >= m_figSession->DanceCount(m_nFigureStyleLock))
+            m_nFigureDanceLock = -1;
         const std::string lockId = (m_nFigureStyleLock >= 0) ? m_figSession->DanceStyleId(m_nFigureStyleLock) : std::string();
+        const std::string danceId = (m_nFigureDanceLock >= 0) ? m_figSession->DanceId(m_nFigureStyleLock, m_nFigureDanceLock) : std::string();
         const dance::ActivityLevels& lv = m_figSession->TuningProfile().activityLevels;
         const double level = (m_nFigureActivity == 0) ? lv.low : (m_nFigureActivity == 2) ? lv.high : lv.medium;
-        m_figSession->Start(lockId, seed, (float)level);
+        m_figSession->Start(lockId, seed, (float)level, danceId);
         LOG(L"Figure: on, seed %llu", (unsigned long long)seed);
         m_figLastQpc = 0;   // the first update uses dt = 0 (ruling 4)
         m_bFigureSkinned = false;
@@ -6313,6 +6343,8 @@ LRESULT CPlugin::MyWindowProc(HWND hWnd, unsigned uMsg, WPARAM wParam, LPARAM lP
 // caller can continue with the old key handling (e.g. Space in the Load menu).
 bool CPlugin::DispatchCommand(Cmd c, HWND hWnd)
 {
+	if (FigureDanceOf(c, nullptr, nullptr))   // SURI (spike): one dance of a style (View > Figure > Style > <style>)
+		return FigureCommand(c);
 	switch (c)
 	{
 	case Cmd::PresetNext:
@@ -6758,9 +6790,15 @@ AppSnapshot CPlugin::GetAppSnapshot(bool bFigureModel) const
 	{
 		s.figureStyleCount = m_figSession->DanceStyleCount();
 		for (int i = 0; i < s.figureStyleCount && i < (int)_countof(s.figureStyleName); i++)
+		{
 			s.figureStyleName[i] = FigureWide(m_figSession->DanceStyleName(i));
+			s.figureDanceCount[i] = m_figSession->DanceCount(i);   // SURI (spike): the dance submenus
+			for (int k = 0; k < s.figureDanceCount[i] && k < kFigureDanceSlots; k++)
+				s.figureDanceName[i][k] = FigureWide(m_figSession->DanceName(i, k));
+		}
 	}
 	s.figureStyleLock    = m_nFigureStyleLock;
+	s.figureDanceLock    = m_nFigureDanceLock;
 	s.figureActivity     = m_nFigureActivity;
 	// SURI: sprites (phase 9)
 	for (int i=0; i<NUM_TEX; i++)

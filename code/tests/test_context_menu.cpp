@@ -41,7 +41,9 @@ TEST(TestMenu_EveryCommandExactlyOnce) {
     CountItems(MenuLayout(), seen);
     for (int c = 1; c < (int)Cmd::Count; c++) {
         // SURI: Ctrl+5 and Ctrl+6 are key-only (the menu has the radio items instead)
-        if ((Cmd)c == Cmd::FigureToggle || (Cmd)c == Cmd::FigureStyleLockCycle) CHECK(seen[c] == 0);
+        // SURI (spike): the dance commands are drawn under their style item from the snapshot, not in the layout
+        if ((Cmd)c == Cmd::FigureToggle || (Cmd)c == Cmd::FigureStyleLockCycle || FigureDanceOf((Cmd)c, nullptr, nullptr))
+            CHECK(seen[c] == 0);
         else CHECK(seen[c] == 1);
     }
     CHECK(seen[0] == 0);

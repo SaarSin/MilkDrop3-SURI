@@ -148,12 +148,14 @@ int ChooseStyle(const Registry& reg, int current, double countsInStyle, double s
     int best = -1;
     float bestS = 0;
     for (size_t i = 0; i < reg.styles.size(); i++) {
-        if (reg.styles[i].role == "core") continue;
+        const std::string& role = reg.styles[i].role;
+        if (role == "core" || role == "manual") continue;   // never chosen automatically
         const float sc = StyleScore(reg.styles[i], bpmS, energy, confidence);
         if (best < 0 || sc > bestS) { best = (int)i; bestS = sc; }
     }
     if (best < 0) return -1;
-    if (current < 0 || current >= (int)reg.styles.size() || reg.styles[current].role == "core") return best;
+    if (current < 0 || current >= (int)reg.styles.size() || reg.styles[current].role == "core"
+        || reg.styles[current].role == "manual") return best;
     if (best == current) return current;
     const float curS = StyleScore(reg.styles[current], bpmS, energy, confidence);
     return ShouldSwitchStyle(bestS, curS, countsInStyle, secondsInStyle, t) ? best : current;

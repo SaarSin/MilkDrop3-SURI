@@ -16,7 +16,8 @@
   "properties": {
     "schemaVersion": { "type": "string", "pattern": "^3\\.[01]\\.[0-9]+$" },
     "id": { "$ref": "#/$defs/id" },
-    "lengthCounts": { "type": "integer", "enum": [4, 8, 16, 32] },
+    "name": { "type": "string", "minLength": 1, "maxLength": 40, "description": "Shown in the figure's dance menu; default: derived from the id." },
+    "lengthCounts": { "type": "integer", "minimum": 4, "maximum": 64, "description": "Spike (recorded dances): any whole number of counts up to the motion limit." },
     "tags": {
       "type": "array",
       "maxItems": 16,

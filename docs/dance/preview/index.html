@@ -87,9 +87,10 @@
     <label id="styleL">Style <select id="style"></select></label>
     <label id="phraseL">Phrase <select id="phrase"></select></label>
     <label id="engineL">Engine run <select id="engine"></select></label>
+    <label id="trackL" title="An engine run computed from a recording; plays the recording in sync">Music <select id="track"></select></label>
     <button id="play" class="primary" type="button">Pause</button>
     <label>Speed <input id="speed" type="range" min="0.5" max="1.5" step="0.05" value="1"><span id="speedv">1.00x</span></label>
-    <label>Beat <select id="beat"><option value="off">Off</option><option value="click">Click</option><option value="drums">Drums</option></select></label>
+    <label>Beat <select id="beat"><option value="off">Off</option><option value="click">Click</option><option value="drums">Drums</option><option value="music">Music</option></select></label>
     <button id="turn" type="button" title="Turn the figure around">Turn</button>
     <div class="readout">BPM <b id="bpm">-</b> &middot; count <b id="count">-</b></div>
   </div>
@@ -260,8 +261,25 @@ function selectClip(c) {
   clip.hipsBone = clip.hipsJoint ? boneOf(clip.hipsJoint) : null;
   $('bpm').textContent = c.bpm.toFixed(1);
   setupBeats();
+  setupMusic();
   pose(0);
   updateCaption(0);
+}
+
+// ---- Music: an engine run made from a recording ("audio": the file next to the page) plays it, and the music is the
+// clock: the figure's time is the audio's position, so pause, speed and the loop stay in sync. Other clips: no sound.
+const music = new Audio();
+music.loop = true;
+music.preload = 'auto';
+const musicOn = () => beatMode() === 'music' && clip && clip.audio;
+function setupMusic() {
+  music.pause();
+  if (clip && clip.audio) { if (!music.src.endsWith('/' + clip.audio)) music.src = clip.audio; music.currentTime = 0; }
+  syncMusic();
+}
+function syncMusic() {
+  if (musicOn() && playing) { music.playbackRate = speed; if (music.paused) music.play().catch(() => {}); }
+  else if (!music.paused) music.pause();
 }
 // Engine clips show the current timeline entry under the figure; format 1 / phrase clips show nothing.
 function updateCaption(frame) {
@@ -382,22 +400,50 @@ function emit(k) {
 const pretty = id => id.split('.').pop().replace(/-/g, ' ');
 const isEngine = c => c.kind === 'engine';
 const engineLabel = c => c.styleName || c.name || pretty(c.style || c.phrase || 'engine');
+// Engine runs made from a recording carry "audio" (the file the page plays); they are listed under Music, not Engine run.
+const isTrack = c => isEngine(c) && !!c.audio;
+const isSynthetic = c => isEngine(c) && !c.audio;
+const trackLabel = c => engineLabel(c).replace(/^Music:\s*/, '');
 function fillStyles() {
-  const phraseClips = data.clips.filter(c => !isEngine(c)), engines = data.clips.filter(isEngine);
+  const phraseClips = data.clips.filter(c => !isEngine(c)), engines = data.clips.filter(isSynthetic);
+  const tracks = data.clips.filter(isTrack);
   const styles = [...new Map(phraseClips.map(c => [c.style, c.styleName])).entries()];
   $('style').innerHTML = styles.map(([id, name]) => `<option value="${id}">${name}</option>`).join('');
-  $('engine').innerHTML = (phraseClips.length ? '<option value="">Off</option>' : '') + engines.map((c, i) => `<option value="${i}">${engineLabel(c)}</option>`).join('');
+  $('engine').innerHTML = (phraseClips.length || tracks.length ? '<option value="">Off</option>' : '') + engines.map((c, i) => `<option value="${i}">${engineLabel(c)}</option>`).join('');
+  $('track').innerHTML = '<option value="">Off</option>' + tracks.map((c, i) => `<option value="${i}">${trackLabel(c)}</option>`).join('');
   $('styleL').hidden = $('phraseL').hidden = !phraseClips.length;
   $('engineL').hidden = !engines.length;
+  $('trackL').hidden = !tracks.length;
   if (phraseClips.length) fillPhrases();
-  else { $('engine').value = '0'; pickEngine(); }
+  else if (engines.length) { $('engine').value = '0'; pickEngine(); }
+  else if (tracks.length) { $('track').value = '0'; pickTrack(); }
+}
+// Leaving a recording: no music selected, and Beat back to Off if it was Music (a synthetic clip has no recording).
+function leaveTrack() {
+  $('track').value = '';
+  if ($('beat').value === 'music') $('beat').value = 'off';
 }
 function pickEngine() {
+  leaveTrack();
   if (!$('engine').value) { pickClip(); return; }
-  selectClip(data.clips.filter(isEngine)[+$('engine').value]);
+  selectClip(data.clips.filter(isSynthetic)[+$('engine').value]);
+}
+// Music: picking a recording selects its engine run and switches the sound to the music; Off returns to the phrase or
+// engine run chosen above, with the beat sound off.
+function pickTrack() {
+  if (!$('track').value) {
+    if ($('beat').value === 'music') $('beat').value = 'off';
+    if ($('engine').value) pickEngine(); else pickClip();
+    syncMusic();
+    return;
+  }
+  if ($('engine').querySelector('option[value=""]')) $('engine').value = '';
+  $('beat').value = 'music';
+  selectClip(data.clips.filter(isTrack)[+$('track').value]);
 }
 function fillPhrases() {
   $('engine').value = '';
+  leaveTrack();
   const list = data.clips.filter(c => !isEngine(c) && c.style === $('style').value);
   $('phrase').innerHTML = list.map(c => `<option value="${c.phrase}">${pretty(c.phrase)}</option>`).join('');
   pickClip();
@@ -407,13 +453,16 @@ function pickClip() {
   if (c) selectClip(c);
 }
 $('style').onchange = fillPhrases;
-$('phrase').onchange = () => { $('engine').value = ''; pickClip(); };
+$('phrase').onchange = () => { $('engine').value = ''; leaveTrack(); pickClip(); };
 $('engine').onchange = pickEngine;
-function setPlaying(p) { playing = p; $('play').textContent = p ? 'Pause' : 'Play'; }
+$('track').onchange = pickTrack;
+function setPlaying(p) { playing = p; $('play').textContent = p ? 'Pause' : 'Play'; syncMusic(); }
 $('play').onclick = () => setPlaying(!playing);
-$('speed').oninput = e => { speed = +e.target.value; $('speedv').textContent = speed.toFixed(2) + 'x'; };
+$('speed').oninput = e => { speed = +e.target.value; $('speedv').textContent = speed.toFixed(2) + 'x'; syncMusic(); };
 $('beat').onchange = () => {            // the first non-Off choice is the user gesture that lets the browser start sound
-  if (beatMode() !== 'off') { try { audioCtx(); } catch (err) { /* ignore */ } }
+  if (beatMode() !== 'off' && beatMode() !== 'music') { try { audioCtx(); } catch (err) { /* ignore */ } }
+  if (musicOn()) music.currentTime = t;  // start the music where the figure is
+  syncMusic();
   lastEv = lastBeat = -1;
   if (clip) tickBeats(t);
 };
@@ -424,7 +473,8 @@ function loop(now) {
   const dt = Math.min((now - last) / 1000, 0.1); last = now;
   if (clip && playing) {
     const dur = clip.frames / clip.fps;
-    t = (t + dt * speed) % dur;
+    if (musicOn() && !music.paused) t = music.currentTime % dur;   // the music is the clock
+    else t = (t + dt * speed) % dur;
     pose(t);
     updateCaption(Math.floor(t * clip.fps) % clip.frames);
     tickBeats(t);

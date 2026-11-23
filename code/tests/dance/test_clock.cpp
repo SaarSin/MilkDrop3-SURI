@@ -128,9 +128,9 @@ TEST(TestClock_ModesSpecS4) {
     CHECK(c.Mode() == TimingMode::Locked);
     Feed(c, 0.6f, 0.5);
     CHECK(c.Mode() == TimingMode::Soft);
-    Feed(c, 0.3f, 3.9);
+    Feed(c, 0.3f, 3.9, 0.f);   // low confidence and no tempo (an agreeing tempo would hold: TestClock_TempoMemory)
     CHECK(c.Mode() == TimingMode::Held);
-    Feed(c, 0.3f, 0.2);
+    Feed(c, 0.3f, 0.2, 0.f);
     CHECK(c.Mode() == TimingMode::FreeRun);
     Feed(c, 0.3f, 10.0);
     CHECK(fabsf(c.SmoothedBpm() - 90.f) < 5.f);
@@ -164,9 +164,35 @@ TEST(TestClock_IntensityAndGain) {
     Feed(c, 0.3f, 1.0);
     CHECK(c.Mode() == TimingMode::Held);
     CHECK(c.IntensityFactor() == 0.8f && c.PllGain() == 0.f);
-    Feed(c, 0.3f, 4.0);
+    Feed(c, 0.3f, 4.0, 0.f);
     CHECK(c.Mode() == TimingMode::FreeRun);
     CHECK(c.IntensityFactor() == 0.5f && c.PllGain() == 0.f);
+}
+
+// SURI (spike): tempo memory. Held with a tracker tempo that matches the remembered one, or one of its musical ratios
+// (the tracker's confusions on dense music), does not count toward free-run; an unrelated tempo, no tempo or silence
+// does. Free-run then still comes after freeRunAfterSec of such time.
+TEST(TestClock_TempoMemory) {
+    MusicalClock c;
+    Feed(c, 0.9f, 3.0, 128.f);
+    CHECK(c.Mode() == TimingMode::Locked);
+    const float agreeing[] = { 128.f, 126.f, 85.3f, 170.7f, 64.f, 256.f, 96.f };   // 1, ~1, 2/3, 4/3, 1/2, 2, 3/4
+    for (float b : agreeing) Feed(c, 0.3f, 6.0, b);
+    CHECK(c.Mode() == TimingMode::Held);
+    CHECK(fabsf(c.SmoothedBpm() - 128.f) < 1.f);   // held keeps the remembered tempo
+    Feed(c, 0.3f, 3.9, 100.f);                     // unrelated
+    CHECK(c.Mode() == TimingMode::Held);
+    Feed(c, 0.3f, 0.2, 100.f);
+    CHECK(c.Mode() == TimingMode::FreeRun);
+
+    MusicalClock d;                                // the held timer counts only the disagreeing time
+    Feed(d, 0.9f, 3.0, 128.f);
+    Feed(d, 0.3f, 3.0, 100.f);
+    Feed(d, 0.3f, 20.0, 128.f);
+    Feed(d, 0.3f, 0.9, 0.f);
+    CHECK(d.Mode() == TimingMode::Held);           // 3.9 s without agreement so far
+    Feed(d, 0.3f, 0.2, 0.f);
+    CHECK(d.Mode() == TimingMode::FreeRun);
 }
 
 TEST(TestClock_LongFrameClamped) {

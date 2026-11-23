@@ -58,7 +58,7 @@
       }
     },
     "fallbackStyle": { "$ref": "#/$defs/id", "description": "The id of a dance style (never core). The chain must not cycle." },
-    "role": { "type": "string", "enum": ["dance", "core"], "default": "dance" }
+    "role": { "type": "string", "enum": ["dance", "core", "manual"], "default": "dance" }
   },
   "required": ["schemaVersion", "id", "name", "bpmRange", "phrasePool"],
   "additionalProperties": false

@@ -3,6 +3,7 @@
 // SURI: command table - see commands.h.
 
 #include "commands.h"
+#include <cstdio>
 
 static const KeyBinding g_keyBindings[] = {
     { KeyScope::Char, 'h', Cmd::PresetNext },
@@ -209,9 +210,16 @@ CmdState QueryState(Cmd c, const AppSnapshot& s)
     case Cmd::FigureStyle0: case Cmd::FigureStyle1: case Cmd::FigureStyle2: case Cmd::FigureStyle3:
     case Cmd::FigureStyle4: case Cmd::FigureStyle5: case Cmd::FigureStyle6: case Cmd::FigureStyle7:
         st.enabled = s.figureHasModel && s.figureOn && !s.textEditActive && !s.inputModeOpen;
-        if (c != Cmd::FigureStyleLockCycle) st.checked = s.figureStyleLock == FigureStyleSlotOf(c);
+        if (c != Cmd::FigureStyleLockCycle) st.checked = s.figureStyleLock == FigureStyleSlotOf(c) && s.figureDanceLock < 0;
         break;
     default: break;
+    }
+    {
+        int ds, di;
+        if (FigureDanceOf(c, &ds, &di)) {
+            st.enabled = s.figureHasModel && s.figureOn && !s.textEditActive && !s.inputModeOpen;
+            st.checked = s.figureStyleLock == ds && s.figureDanceLock == di;
+        }
     }
 
     if (SpriteBlendOf(c) >= 0) {
@@ -285,8 +293,30 @@ AutoChangeStep NextAutoChange(float currentSeconds)
 
 bool CmdVisible(Cmd c, const AppSnapshot& s)
 {
+    int ds, di;
+    if (FigureDanceOf(c, &ds, &di)) return ds < s.figureStyleCount && di < s.figureDanceCount[ds];
     int slot = FigureStyleSlotOf(c);
     return slot < 0 || slot < s.figureStyleCount;
+}
+
+bool FigureDanceOf(Cmd c, int* style, int* dance)
+{
+    if (c < Cmd::FigureDanceFirst || c > Cmd::FigureDanceLast) return false;
+    const int k = (int)((unsigned)c - (unsigned)Cmd::FigureDanceFirst);
+    if (style) *style = k / kFigureDanceSlots;
+    if (dance) *dance = k % kFigureDanceSlots;
+    return true;
+}
+
+Cmd FigureDanceCmd(int style, int dance)
+{
+    if (style < 0 || style >= 8 || dance < 0 || dance >= kFigureDanceSlots) return Cmd::None;
+    return (Cmd)((unsigned)Cmd::FigureDanceFirst + (unsigned)(style * kFigureDanceSlots + dance));
+}
+
+std::wstring DanceLockMessage(const std::wstring& styleName, const std::wstring& danceName)
+{
+    return L"Figure: " + styleName + L" - " + danceName + L" (locked)";
 }
 
 int FigureNextPresetSetting(int current)
@@ -359,5 +389,10 @@ std::wstring FigureCardLine(const FigureCard& c)
         s += dot + std::to_wstring(bpm) + L" BPM";
     if (c.freeRun) s += dot + L"free";
     if (c.locked)  s += L" (locked)";
+    if (c.trackerConf >= 0.0f) {   // SURI (spike, diagnostics): what the beat tracker hears
+        wchar_t buf[64];
+        swprintf_s(buf, L"  [beat %d BPM, conf %.2f]", (int)(c.trackerBpm + 0.5f), c.trackerConf);
+        s += buf;
+    }
     return s;
 }

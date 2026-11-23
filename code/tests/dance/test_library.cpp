@@ -119,6 +119,17 @@ bool HasTag(const Motion& m, const char* tag)
     return false;
 }
 
+// spike (Rokoko): recorded dances (tag "mocap") travel on the floor and move at the dancer's own speed - the user
+// chose them as recorded (2026-11-22), so the in-place (V1) and calm-speed rules do not apply to them
+bool IsMocapPhrase(const Registry& reg, const Phrase& ph)
+{
+    for (const Layer& l : ph.layers) {
+        const int mi = reg.FindMotion(l.motion);
+        if (mi >= 0 && HasTag(reg.motions[mi], "mocap")) return true;
+    }
+    return false;
+}
+
 // fills the layers of one frame (beat = music beats elapsed, t = seconds elapsed) and returns how many
 typedef std::function<int(double beat, double t, ActiveLayer* out)> LayerSource;
 
@@ -365,6 +376,7 @@ TEST(TestLibrary_SpecV1)
     for (int mi = 0; mi < (int)reg.motions.size(); mi++) {
         const Motion& m = reg.motions[mi];
         if (m.kind != "tracks") continue;
+        if (HasTag(m, "mocap")) continue;   // recorded dances: see IsMocapPhrase
         checked++;
         const float liftLimit = HasTag(m, "step") ? 0.08f : 0.01f;   // a step lifts a foot; everything else stays down
         for (float act : acts) {
@@ -400,6 +412,7 @@ TEST(TestLibrary_PhrasesV1)
     std::vector<std::string> stepChecked;
     for (int pi = 0; pi < (int)reg.phrases.size(); pi++) {
         const Phrase& ph = reg.phrases[pi];
+        if (IsMocapPhrase(reg, ph)) continue;
         bool step = false, clip = false;
         double settle = 0;
         for (const Layer& l : ph.layers) {
@@ -464,6 +477,7 @@ TEST(TestLibrary_Calm)
     int checked = 0;
     for (const Motion& m : reg.motions) {
         if (m.kind != "tracks") continue;
+        if (HasTag(m, "mocap")) continue;   // recorded dances: see IsMocapPhrase
         checked++;
         const int frames = (int)std::lround(8 * 60.0 / bpm * fps);
         MotionDeltas prev, cur;
@@ -537,6 +551,7 @@ TEST(TestLibrary_PhrasesCalm)
     bool hipHopHalf = false;
     for (int pi = 0; pi < (int)reg.phrases.size(); pi++) {
         const Phrase& ph = reg.phrases[pi];
+        if (IsMocapPhrase(reg, ph)) continue;
         const std::vector<PhraseTempo> tempos = PoolTempos(reg, ph.id, true);
         if (!tempos.empty()) checked++;
         for (const PhraseTempo& tp : tempos) {

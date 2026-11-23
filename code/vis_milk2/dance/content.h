@@ -108,7 +108,8 @@ struct Motion { std::string id, kind /* "tracks"|"clip" */, category; std::vecto
 // regions empty = not given (all regions the motion touches).
 struct Layer { std::string motion, role; float start, end, weight; std::vector<Region> regions; bool stretch; };
 struct Phrase { std::string id; int lengthCounts; std::vector<std::string> tags; float intensity, energyTarget,
-                energyWidth; int repeatMin, repeatMax; float crossfadeCounts; std::vector<Layer> layers; };
+                energyWidth; int repeatMin, repeatMax; float crossfadeCounts; std::vector<Layer> layers;
+                std::string name; };   // name: optional, for the figure's dance menu ("" = derived from the id)
 struct Registry {
     ContentIndex index; Tuning tuning;
     std::vector<Style> styles; std::vector<Phrase> phrases; std::vector<Motion> motions; std::vector<Character> characters;

@@ -57,6 +57,8 @@ struct FigureCardInfo {
     std::string phrase;      // the playing phrase without its style prefix (ruling 13); "" for the safe motion / neutral
     float bpm;               // the clock's smoothed BPM
     bool locked;             // the style is locked
+    float trackerBpm = 0;    // SURI (spike, diagnostics): the beat tracker's own estimate and confidence (0..1)
+    float trackerConf = 0;
 };
 
 class FigureSession {
@@ -74,7 +76,8 @@ public:
 
     // A new session: tracker Reset, engine Start, glow 0, colour smoothing reset. activity is 0..1 (the caller maps
     // Low / Medium / High through TuningProfile().activityLevels). Does nothing unless Loaded().
-    void Start(const std::string& styleId, uint64_t seed, float activity);
+    // phraseId: "" = any dance of the style, else that dance is locked (SetDance).
+    void Start(const std::string& styleId, uint64_t seed, float activity, const std::string& phraseId = std::string());
     void Stop();
     bool Started() const { return started_; }
 
@@ -100,13 +103,27 @@ public:
     const std::string& DanceStyleId(int i) const;     // "" out of range
     const std::string& DanceStyleName(int i) const;   // "" out of range
 
+    // The dances (phrases) of dance style i, in its pool order; their names (the phrase's name, else its id without
+    // the style prefix, dashes as spaces, first letter upper case). "" / 0 out of range.
+    int DanceCount(int style) const;
+    const std::string& DanceId(int style, int i) const;
+    std::string DanceName(int style, int i) const;
+
     void SetStyle(const std::string& id);   // "" = Auto
+    void SetDance(const std::string& phraseId);   // "" = any dance of the style; takes effect at the next beat
     void SetActivity(float a);              // 0..1
     const Tuning& TuningProfile() const { return engine_.Content().tuning; }
 
     // True once per Start when the engine's status is NO_ELIGIBLE_CONTENT ("Figure: no dance fits this model").
     bool TakeNoDanceToast();
     int LoadCount() const { return loadCount_; }   // tests: Loads that did the work (not served from the cache)
+
+    // SURI (spike, diagnostics): the last ~2 minutes of tracker input and output, one row per frame, in a buffer sized
+    // once (no per-frame allocation). Written as CSV to `path` every 30 s and when the clock enters free-run (at most
+    // once per 5 s), and by WriteTrace. An empty path (the default) writes nothing.
+    void SetTraceFile(const std::wstring& path) { traceFile_ = path; }
+    bool WriteTrace(const std::wstring& path) const;
+    int TraceWrites() const { return traceWrites_; }
 
 private:
     FigureLoadResult LoadImpl(const std::filesystem::path& modelsDir, const std::filesystem::path& contentDir);
@@ -132,6 +149,22 @@ private:
     float glow_ = 0.f;
     bool noDancePending_ = false, noDanceTaken_ = false;
     int loadCount_ = 0;
+
+    struct TraceRow {
+        double t;
+        float bass, mid, treb, dt;
+        float bpm, conf, phase, energy;   // the tracker's snapshot
+        float clockBpm;
+        unsigned char silent, mode, state, pad;
+    };
+    static const size_t kTraceRows = 2 * 60 * 250;   // 2 minutes at up to 250 fps
+    std::vector<TraceRow> trace_;
+    size_t traceNext_ = 0, traceCount_ = 0;
+    double traceT_ = 0, traceLastWrite_ = -1e9;
+    int traceLastMode_ = -1;
+    int traceWrites_ = 0;
+    std::wstring traceFile_;
+    MusicSnapshot lastSnap_ = {};
 };
 
 } // namespace dance

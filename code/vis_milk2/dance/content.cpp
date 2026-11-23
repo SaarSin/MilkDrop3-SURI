@@ -236,6 +236,7 @@ std::vector<FieldSpec> BuildPhraseFields()
         { "/schemaVersion", "string", true },
         { "/id", "string", true },
         { "/lengthCounts", "integer", true },
+        { "/name", "string", false },
         { "/tags", "array", false },
         { "/tags/*", "string", false },
         { "/intensity", "number", false },
@@ -859,7 +860,8 @@ bool ParseStyle(const json& j, const std::string& file, Style* out, Diagnostics*
     IdMember(j, "fallbackStyle", "/fallbackStyle", &out->fallbackStyle, file, d);
     if (j.contains("role") && j["role"].is_string()) {
         std::string r = j["role"].get<std::string>();
-        if (r != "dance" && r != "core") d->Add("OUT_OF_RANGE", file, "/role", "role must be \"dance\" or \"core\"");
+        if (r != "dance" && r != "core" && r != "manual")
+            d->Add("OUT_OF_RANGE", file, "/role", "role must be \"dance\", \"core\" or \"manual\"");
         else out->role = r;
     }
     return d->items.size() == before;

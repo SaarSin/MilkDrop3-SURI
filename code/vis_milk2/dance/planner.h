@@ -55,8 +55,8 @@ bool PickPhrase(const Registry& reg, const BoundCharacter& bc, int style, const 
 float StyleScore(const Style& s, float bpmS, float energy, float confidence);   // 10.3
 // sBest >= sCurrent * styleSwitchRatio + 0.05 and counts >= styleHoldCounts and seconds >= minRunSec.
 bool ShouldSwitchStyle(float sBest, float sCurrent, double countsInStyle, double secondsInStyle, const Tuning& t);
-// Best non-core style (ties: the earlier in content order). current < 0 (or not a dance style): the best one, with no
-// hysteresis. Otherwise the current style unless ShouldSwitchStyle. Returns -1 when the registry has no dance style.
+// Best style that is neither core nor manual (ties: the earlier in content order). current < 0 (or a core or manual
+// style): the best one, with no hysteresis. Otherwise the current style unless ShouldSwitchStyle. Returns -1 when the registry has no dance style.
 int ChooseStyle(const Registry& reg, int current, double countsInStyle, double secondsInStyle, float bpmS, float energy,
                 float confidence, const Tuning& t);
 

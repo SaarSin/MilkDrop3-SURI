@@ -642,8 +642,8 @@ TEST(TestContent_TrackRules)
     }
 
     j = GoodJ("motions/core/knee-bounce.json");
-    j["tracks"][4]["keyframes"][0]["value"][1] = 0.2;
-    j["tracks"][4]["keyframes"][2]["value"][1] = 0.2;
+    j["tracks"][4]["keyframes"][0]["value"][1] = 1.2;   // spike (Rokoko): Hips translationH limit +-1 h
+    j["tracks"][4]["keyframes"][2]["value"][1] = 1.2;
     CHECK(Has(MotionDiag(j), "OUT_OF_RANGE", "m.json", "/tracks/4/keyframes/0/value/1"));
 
     j = GoodJ("motions/core/head-nod.json");
@@ -689,7 +689,9 @@ TEST(TestContent_PhraseExample)
     nlohmann::json bad = PhraseOf("[]");
     Registry reg = LoadGood();
     CHECK(Has(PhraseDiag(bad, reg), "OUT_OF_RANGE", "p.json", "/layers"));
-    bad = PhraseOf("[{\"motion\":\"core.sway\",\"role\":\"primary\"}]", 7);
+    bad = PhraseOf("[{\"motion\":\"core.sway\",\"role\":\"primary\"}]", 65);   // spike (Rokoko): 4..64
+    CHECK(Has(PhraseDiag(bad, reg), "OUT_OF_RANGE", "p.json", "/lengthCounts"));
+    bad = PhraseOf("[{\"motion\":\"core.sway\",\"role\":\"primary\"}]", 3);
     CHECK(Has(PhraseDiag(bad, reg), "OUT_OF_RANGE", "p.json", "/lengthCounts"));
 }
 

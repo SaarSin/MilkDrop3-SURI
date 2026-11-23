@@ -6,6 +6,7 @@
 
 #include "dance/bind.h"
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 
 namespace dance {
@@ -218,13 +219,14 @@ FigureLoadResult FigureSession::LoadImpl(const fs::path& modelsDir, const fs::pa
     globals_.assign(rig_.joints.size(), Mat4Identity());
     pos_.assign(model_.vertices.size() * 3, 0.f);
     nrm_.assign(model_.vertices.size() * 3, 0.f);
+    trace_.assign(kTraceRows, TraceRow());   // SURI (spike, diagnostics): the trace ring
     placement_ = PlaceFigure(model_.boundsMin, model_.boundsMax);
     Skin();   // the rest pose, so the buffers hold a valid mesh before the first Update
     r.ok = true;
     return r;
 }
 
-void FigureSession::Start(const std::string& styleId, uint64_t seed, float activity)
+void FigureSession::Start(const std::string& styleId, uint64_t seed, float activity, const std::string& phraseId)
 {
     if (!loaded_) return;
     tracker_.Reset();
@@ -233,6 +235,7 @@ void FigureSession::Start(const std::string& styleId, uint64_t seed, float activ
     noDancePending_ = noDanceTaken_ = false;
     SessionConfig s;
     s.styleId = styleId;
+    s.phraseId = phraseId;
     s.seed = seed;
     s.activity = activity;
     engine_.Start(s);
@@ -259,6 +262,28 @@ void FigureSession::Update(const FigureFrameInput& in)
     tracker_.Add(in.bass, in.mid, in.treb, in.dtSec);
     const MusicSnapshot snap = tracker_.Snapshot((float)engine_.Content().tuning.latencyMs);
     engine_.Update(snap, in.dtSec, &pose_);
+    lastSnap_ = snap;
+
+    // SURI (spike, diagnostics): the trace ring, and a write when the clock enters free-run
+    if (trace_.size() == kTraceRows) {   // sized in LoadImpl with the other per-frame buffers
+        const EngineStatus es = engine_.Status();
+        traceT_ += std::isfinite(in.dtSec) && in.dtSec > 0 ? in.dtSec : 0.0;
+        TraceRow& r = trace_[traceNext_];
+        r.t = traceT_; r.bass = in.bass; r.mid = in.mid; r.treb = in.treb; r.dt = in.dtSec;
+        r.bpm = snap.bpm; r.conf = snap.confidence; r.phase = snap.beatPhase; r.energy = snap.energy;
+        r.clockBpm = es.bpm;
+        r.silent = snap.silent ? 1 : 0; r.mode = (unsigned char)es.mode; r.state = (unsigned char)es.state; r.pad = 0;
+        traceNext_ = (traceNext_ + 1) % kTraceRows;
+        if (traceCount_ < kTraceRows) traceCount_++;
+        const int mode = (int)es.mode;
+        // every 30 s (the file always holds the last ~2 minutes), and at once when the clock enters free-run
+        const bool enteredFreeRun = mode == (int)TimingMode::FreeRun && traceLastMode_ != mode;
+        if (!traceFile_.empty() && traceT_ - traceLastWrite_ >= (enteredFreeRun ? 5.0 : 30.0)) {
+            traceLastWrite_ = traceT_;
+            if (WriteTrace(traceFile_)) traceWrites_++;
+        }
+        traceLastMode_ = mode;
+    }
 
     const float dt = SafeDt(in.dtSec);
     colour_.Step(in.wave, in.bassRel, dt);
@@ -267,6 +292,22 @@ void FigureSession::Update(const FigureFrameInput& in)
         if (glow_ > 1.f) glow_ = 1.f;
     }
     CheckNoDance();
+}
+
+bool FigureSession::WriteTrace(const std::wstring& path) const
+{
+    FILE* f = nullptr;
+    if (_wfopen_s(&f, path.c_str(), L"w") != 0 || !f) return false;
+    std::fprintf(f, "t,bass,mid,treb,dt,tracker_bpm,tracker_conf,tracker_phase,energy,silent,clock_bpm,mode,state\n");
+    std::fprintf(f, "# mode: 0 locked, 1 soft, 2 held, 3 free-run; state: 0 Silence, 1 Peak, 2 Warm-up, 3 Normal\n");
+    const size_t start = (traceNext_ + kTraceRows - traceCount_) % kTraceRows;
+    for (size_t k = 0; k < traceCount_; k++) {
+        const TraceRow& r = trace_[(start + k) % kTraceRows];
+        std::fprintf(f, "%.4f,%.5f,%.5f,%.5f,%.5f,%.2f,%.3f,%.3f,%.3f,%d,%.2f,%d,%d\n", r.t, r.bass, r.mid, r.treb, r.dt,
+                     r.bpm, r.conf, r.phase, r.energy, (int)r.silent, r.clockBpm, (int)r.mode, (int)r.state);
+    }
+    std::fclose(f);
+    return true;
 }
 
 void FigureSession::Skin()
@@ -292,6 +333,8 @@ FigureCardInfo FigureSession::Card() const
     c.phrase = dot ? dot + 1 : ph;
     c.bpm = std::isfinite(st.bpm) ? st.bpm : 0.f;
     c.locked = st.styleLocked;
+    c.trackerBpm = std::isfinite(lastSnap_.bpm) ? lastSnap_.bpm : 0.f;
+    c.trackerConf = std::isfinite(lastSnap_.confidence) ? lastSnap_.confidence : 0.f;
     return c;
 }
 
@@ -307,7 +350,34 @@ const std::string& FigureSession::DanceStyleName(int i) const
     return engine_.Content().styles[danceStyles_[i]].name;
 }
 
+int FigureSession::DanceCount(int style) const
+{
+    if (style < 0 || style >= (int)danceStyles_.size()) return 0;
+    return (int)engine_.Content().styles[danceStyles_[style]].phrasePool.size();
+}
+
+const std::string& FigureSession::DanceId(int style, int i) const
+{
+    if (i < 0 || i >= DanceCount(style)) return Empty();
+    return engine_.Content().styles[danceStyles_[style]].phrasePool[i].phrase;
+}
+
+std::string FigureSession::DanceName(int style, int i) const
+{
+    const std::string& id = DanceId(style, i);
+    if (id.empty()) return std::string();
+    const int pi = engine_.Content().FindPhrase(id);
+    if (pi >= 0 && !engine_.Content().phrases[pi].name.empty()) return engine_.Content().phrases[pi].name;
+    const size_t dot = id.find('.');
+    std::string n = dot == std::string::npos ? id : id.substr(dot + 1);
+    for (char& ch : n) if (ch == '-') ch = ' ';
+    if (!n.empty() && n[0] >= 'a' && n[0] <= 'z') n[0] = (char)(n[0] - 'a' + 'A');
+    return n;
+}
+
 void FigureSession::SetStyle(const std::string& id) { engine_.SetStyle(id); }
+
+void FigureSession::SetDance(const std::string& phraseId) { engine_.SetPhrase(phraseId); }
 
 void FigureSession::SetActivity(float a) { engine_.SetActivity(a); }
 

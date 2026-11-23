@@ -29,4 +29,12 @@ if ($LASTEXITCODE -ne 0) { throw "dance-preview export failed ($LASTEXITCODE)" }
 Copy-Item (Join-Path $root 'docs\dance\preview\index.html') (Join-Path $out 'index.html') -Force
 Copy-Item (Join-Path $root 'content\models\skeleton\skeleton-30k-slim.glb') (Join-Path $out 'model.glb') -Force
 
+# SURI (spike): the music runs (tools\dance-lab\music\samples): the engine on each recording, appended to the run list, and
+# the mp3s the viewer plays with Beat = Music. Needs Python (numpy) and ffmpeg; without them the preview has no music runs.
+$py = Get-Command python -ErrorAction SilentlyContinue
+if ($py) {
+    & $py.Source (Join-Path $root 'tools\dance-lab\music\prepare.py') $root $out
+    if ($LASTEXITCODE -ne 0) { Write-Warning "music runs failed ($LASTEXITCODE); the preview has no music runs" }
+} else { Write-Warning 'python not found; the preview has no music runs' }
+
 Get-ChildItem $out | ForEach-Object { '{0,-14} {1,12:N0} bytes' -f $_.Name, $_.Length }

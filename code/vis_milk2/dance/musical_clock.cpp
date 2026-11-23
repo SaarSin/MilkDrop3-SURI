@@ -9,6 +9,18 @@ namespace dance {
 static const double kTempoTau = 2.0;     // seconds, for the bpm low-pass and the free-run approach
 static const double kIntensityTau = 1.0; // seconds, for IntensityFactorSmoothed
 
+// SURI (spike): tempo memory. In held, a tracker tempo that matches the remembered tempo or one of its musical
+// ratios (the tracker's usual confusions on dense music: 1/2, 2/3, 3/4, 4/3, 3/2, 2) is evidence that the music
+// has not changed, so it does not count toward free-run.
+static const double kAgreeTol = 0.04;
+static bool TempoAgrees(double bpm, double remembered) {
+    if (!(bpm > 0.0) || !(remembered > 0.0)) return false;
+    static const double kRatios[] = { 1.0, 0.5, 2.0, 2.0 / 3.0, 1.5, 0.75, 4.0 / 3.0 };
+    for (double r : kRatios)
+        if (std::fabs(bpm / (remembered * r) - 1.0) <= kAgreeTol) return true;
+    return false;
+}
+
 const char* TimingModeName(TimingMode m) {
     switch (m) {
         case TimingMode::Locked:  return "locked";
@@ -87,7 +99,8 @@ void MusicalClock::Update(const MusicSnapshot& m, float dtSec) {
         else if (conf >= m_tune.softConf) { m_mode = TimingMode::Soft; m_heldSec = 0.0; }
         else {
             m_mode = TimingMode::Held;
-            m_heldSec += dt;
+            // SURI (spike): tempo memory - only time without an agreeing tempo counts toward free-run
+            if (m.silent || !TempoAgrees(bpm, m_bpmS)) m_heldSec += dt;   // silence never agrees
             if (m_heldSec >= m_tune.freeRunAfterSec) { m_mode = TimingMode::FreeRun; m_recoverSec = 0.0; }
         }
     }

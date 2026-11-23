@@ -17,6 +17,15 @@ Method (the AIST spike's converter, aistpp_to_content.py, with its code copied h
   over the whole segment, the residual of the net yaw (vs the nearest multiple of 360) removed by a linear ramp, each
   segment yawed to start facing front, glitch repair (> 45 deg per 30 fps frame), keys < 120 deg apart (a 0.125-count
   key where needed), Euler clamped to +-180, Hips translationH clamped to +-0.1 H.
+- Dancing in place (the library's V1 and Calm rules, fix_feet): hips sway kept to +-0.03 H and never above neutral;
+  each foot's retargeted pattern is shifted so it starts on its neutral spot and scaled into 0.06 H; a planted foot
+  holds still and moves only while lifted (a "step" motion, lift <= 0.06 H; without steps both feet stay down); the
+  hips drop where a leg cannot reach (97 % of its length); two-bone IK for thigh and shin with the knee along the
+  thigh's forward axis and no shin twist. Around the loop point (2 counts) the hips fade to a shared pose (centred,
+  -0.06 H, pelvis neutral) and step motions keep both feet down, so phrase switches between motions do not slide.
+  Each segment gets the least Gaussian smoothing (of the joint globals, before the IK) that keeps every joint under
+  330 deg/s at 135 BPM; a segment that cannot is skipped.
+- The style has role "manual": never chosen automatically (the engine's ChooseStyle skips it), picked by locking it.
 
 Usage (python -I):
   rokoko_to_content.py --src <rokoko/src/Dancing> --repo <worktree> [--preview <dir>] [--write]
@@ -381,6 +390,13 @@ class Retarget:
             L[:, k] = np.swapaxes(W[:, p], -1, -2) @ W[:, k] if p >= 0 else self.static_parent[k].T @ W[:, k]
         return L
 
+    def from_locals(self, L):
+        """World rotations from locals (the inverse of locals())."""
+        W = np.empty_like(L)
+        for k, p in enumerate(self.parent):
+            W[:, k] = W[:, p] @ L[:, k] if p >= 0 else self.static_parent[k] @ L[:, k]
+        return W
+
     def fk(self, W, hips):
         """World positions of the given node indices (our GLB) for bone worlds W and hips world positions."""
         g = self.rig.g
@@ -569,6 +585,7 @@ REQUIRED = ["Hips", "Spine", "Chest", "LeftUpperArm", "LeftLowerArm", "RightUppe
             "LeftUpperLeg", "LeftLowerLeg", "RightUpperLeg", "RightLowerLeg"]
 OPTIONAL = [c for c, _ in CANON if c not in REQUIRED]
 MAX_DEG, MAX_H = 180.0, 0.1
+RAW_MAX_H = 1.0      # the spike's Hips translationH limit (recorded dances travel)
 
 
 class Chain:
@@ -718,7 +735,248 @@ def pick(cands, n, max_close=35.0, max_resid=30.0, energy_pct=40):
     return []
 
 
-def build_segment(W, hips, ret, canon, chain, neu, f0, per_f):
+# ---------------------------------------------------------------- feet (spec V1: dancing in place)
+HIPS_XZ = 0.03       # hips horizontal sway kept, in H (the rest of the travel is removed)
+FOOT_R = 0.06        # foot horizontal offset from neutral, in H (V1 limit 0.08)
+STEP_LIFT = 0.06     # a step lifts a foot at most this, in H (V1 step limit 0.08)
+STEP_MIN = 0.02      # a raw lift above this somewhere makes the motion a step motion
+LOW = 0.02           # a foot below this lift is planted: it does not move horizontally
+BOUNDARY_Y = -0.06   # Hips translationH y at every motion's loop point, in H
+BOUNDARY_COUNTS = 2  # the fade to the shared loop-point pose
+PLANT_COUNTS = 0.5   # step motions keep both feet down this close to the loop point
+
+
+def slerp_q(a, b, t):
+    d = float(np.clip(np.dot(a, b), -1, 1))
+    if d > 0.9995:
+        q = a + (b - a) * t
+        return q / np.linalg.norm(q)
+    th = np.arccos(d)
+    return (np.sin((1 - t) * th) * a + np.sin(t * th) * b) / np.sin(th)
+REACH = 0.97         # of the full leg length: the knee stays bent (a straight knee turns fast for small changes)
+CALM_BPM = 135.0     # the calm check's tempo (the style's top tempo; the engine's test uses 130 for motions)
+CALM_MAX = 330.0     # deg/s, under the test's 360 for the cubic and rounding differences
+SMOOTH_SIGMAS = [0, 0.5, 1, 1.5, 2, 3, 4, 6, 8]   # Gaussian sigma in 0.125-count keys, tried in order
+
+
+def smooth_globals(Wc, sigma):
+    """Cyclic Gaussian smoothing of every joint's global rotation over the keys (N, last == first)."""
+    if sigma <= 0:
+        return Wc
+    N = len(Wc)
+    U = N - 1
+    q = quat_of(Wc[:U])                                   # (U, J, 4)
+    r = int(np.ceil(3 * sigma))
+    out = np.empty_like(q)
+    for i in range(U):
+        acc = np.zeros(q.shape[1:])
+        for o in range(-r, r + 1):
+            w = np.exp(-0.5 * (o / sigma) ** 2)
+            qq = q[(i + o) % U]
+            qq = np.where(((qq * q[i]).sum(-1) < 0)[..., None], -qq, qq)
+            acc += w * qq
+        out[i] = acc / np.linalg.norm(acc, axis=-1, keepdims=True)
+    W = np.empty_like(Wc)
+    W[:U] = mat_of(out)
+    W[U] = W[0]
+    return W
+
+
+def calm_speed(E, cs, bpm=CALM_BPM, fps=240.0):
+    """The engine's track evaluation (cubic on the delta quats) over one loop at `bpm`: max joint speed, deg/s."""
+    kq = quat_of(from_euler(E))
+    dc = bpm / 60.0 / fps
+    c = np.arange(0, SEG + dc / 2, dc)
+    best, where = 0.0, "-"
+    for j in range(E.shape[1]):
+        Q = catmull_general(cs, kq[:, j], c)
+        d = np.clip(np.abs((Q[1:] * Q[:-1]).sum(-1)), 0, 1)
+        sp = float(np.degrees(2 * np.arccos(d)).max() * fps)
+        if sp > best:
+            best, where = sp, CANON[j][0]
+    return best, where
+LEGS = [("LeftUpperLeg", "LeftLowerLeg", "LeftFoot"), ("RightUpperLeg", "RightLowerLeg", "RightFoot")]
+
+
+def _cyclic_runs(mask):
+    """Maximal runs of True in a cyclic boolean array: [(start, length)] (start < n; may wrap)."""
+    n = len(mask)
+    if mask.all():
+        return [(0, n)]
+    if not mask.any():
+        return []
+    s0 = int(np.argmin(mask))   # a False: runs never wrap past it
+    runs, k = [], 0
+    while k < n:
+        i = (s0 + k) % n
+        if mask[i]:
+            ln = 0
+            while k + ln < n and mask[(s0 + k + ln) % n]:
+                ln += 1
+            runs.append((i, ln))
+            k += ln
+        else:
+            k += 1
+    return runs
+
+
+def fix_feet(Wc, T, neu, chain):
+    """Feet that stay in place (spec V1), on the key globals Wc (N,J,3,3, last == first) and Hips translationH T (N,3):
+    hips sway limited to +-HIPS_XZ and never above neutral; each foot's target = its retargeted offset from neutral,
+    horizontally scaled into FOOT_R; a planted foot (lift < LOW) holds still and moves only while lifted (step motions,
+    lift <= STEP_LIFT) - without steps both feet stay on the floor; the hips drop where a leg cannot reach; two-bone IK
+    for thigh and shin keeps the knee's plane and the foot's world orientation. Returns Wc, T, step, stats."""
+    H = neu.H
+    names = [c for c, _ in CANON]
+    hb = chain.bone[0]
+    Wc, T = Wc.copy(), T.copy()
+    N = len(Wc)
+    U = N - 1   # unique keys (the last repeats the first)
+    T[:, 0] = np.clip(T[:, 0], -HIPS_XZ, HIPS_XZ)
+    T[:, 2] = np.clip(T[:, 2], -HIPS_XZ, HIPS_XZ)
+    T[:, 1] = np.minimum(T[:, 1], 0.0)
+    legs = []
+    for up, lo, ft in LEGS:
+        cu, cl, cf_ = names.index(up), names.index(lo), names.index(ft)
+        bu, bl, bf = chain.bone[cu], chain.bone[cl], chain.bone[cf_]
+        tu = neu.worldR[hb].T @ (neu.worldP[bu] - neu.worldP[hb])
+        tl = neu.worldR[bu].T @ (neu.worldP[bl] - neu.worldP[bu])
+        tf = neu.worldR[bl].T @ (neu.worldP[bf] - neu.worldP[bl])
+        legs.append(dict(cu=cu, cl=cl, tu=tu, tl=tl, tf=tf, a=np.linalg.norm(tl), b=np.linalg.norm(tf),
+                         nf=neu.worldP[bf].copy(), knee_n=neu.worldR[bu].T @ neu.worldR[bl],
+                         fwd=neu.worldR[bu].T @ FWD))
+
+    def hips_pos(Tk):
+        return neu.worldP[hb] + Tk * H
+
+    c = np.arange(N) * KEY_FINE
+    edge = np.minimum(c, SEG - c)
+    wb = 1.0 - smoothstep(np.clip(edge / BOUNDARY_COUNTS, 0, 1))   # 1 at the loop point, 0 from 2 counts away
+    near_edge = edge[:U] <= PLANT_COUNTS
+    # raw feet and their targets
+    raw_lift = 0.0
+    for L in legs:
+        P = np.empty((N, 3))
+        for k in range(N):
+            pu = hips_pos(T[k]) + Wc[k, 0] @ L["tu"]
+            pk = pu + Wc[k, L["cu"]] @ L["tl"]
+            P[k] = pk + Wc[k, L["cl"]] @ L["tf"]
+        L["raw"] = P
+        raw_lift = max(raw_lift, float(((P[:U, 1] - L["nf"][1]) / H).max()))
+    step = raw_lift > STEP_MIN
+    for L in legs:
+        o = L["raw"][:U] - L["nf"]
+        oxz = o[:, [0, 2]] / H
+        m = np.linalg.norm(oxz, axis=1).max()
+        if m > FOOT_R:
+            oxz *= FOOT_R / m
+        lift = np.clip(o[:, 1] / H, 0.0, STEP_LIFT) if step else np.zeros(U)
+        # both feet planted for the count around the loop point (a switch between motions must not slide a foot)
+        lift[near_edge] = 0.0
+        low = lift < LOW
+        # a lift of fewer than 3 keys cannot move the foot without sliding near the floor: keep it planted
+        for s, ln in _cyclic_runs(~low):
+            if ln < 3:
+                for d in range(ln):
+                    low[(s + d) % U] = True
+        xz = np.empty_like(oxz)
+        lows = _cyclic_runs(low)
+        if not lows:                      # never planted: hold the mean (the foot only goes up and down)
+            xz[:] = oxz.mean(0)
+        elif len(lows) == 1 and lows[0][1] == U:
+            xz[:] = oxz.mean(0)           # always planted
+        else:
+            pins = []
+            for s, ln in lows:
+                ids = [(s + d) % U for d in range(ln)]
+                pin = oxz[ids].mean(0)
+                xz[ids] = pin
+                pins.append((s, ln, pin))
+            for r, (s, ln, pin) in enumerate(pins):          # the lifted run after each planted run
+                s2, _, pin2 = pins[(r + 1) % len(pins)]
+                a0 = s + ln                                  # first lifted key (unwrapped)
+                b0 = s2 if s2 > s else s2 + U               # next planted key (unwrapped)
+                span = b0 - a0                               # lifted keys a0 .. b0-1
+                for d in range(span):
+                    # first and last lifted keys hold the pins: the foot moves only well above the floor
+                    w = 0.0 if span <= 2 else smoothstep(np.clip((d) / (span - 1), 0, 1))
+                    xz[(a0 + d) % U] = pin * (1 - w) + pin2 * w
+                    lift[(a0 + d) % U] = max(lift[(a0 + d) % U], LOW if d in (0, span - 1) else 1.5 * LOW)
+        # the loop point (count 0) puts the foot on its neutral spot, so that any two motions meet in the same leg
+        # pose (phrase switches blend them): a constant shift of the whole pattern, which does not slide
+        xz = xz - xz[0]
+        m = np.linalg.norm(xz, axis=1).max()
+        if m > FOOT_R:
+            xz *= FOOT_R / m
+        tgt = np.empty((N, 3))
+        tgt[:U, 0] = L["nf"][0] + xz[:, 0] * H
+        tgt[:U, 2] = L["nf"][2] + xz[:, 1] * H
+        tgt[:U, 1] = L["nf"][1] + lift * H
+        tgt[U] = tgt[0]
+        L["tgt"] = tgt
+    # around the loop point the hips fade to a shared pose: centred, at BOUNDARY_Y (the same knee bend in every motion),
+    # the pelvis turned to its neutral orientation (only the Hips global changes: the spine's globals, and so the
+    # upper body, stay as they are)
+    qn = quat_of(neu.worldR[hb])
+    for k in range(N):
+        qk = quat_of(Wc[k, 0])
+        if np.dot(qk, qn) < 0:
+            qk = -qk
+        Wc[k, 0] = mat_of(slerp_q(qk, qn, wb[k]))
+    T[:, 0] *= 1 - wb
+    T[:, 2] *= 1 - wb
+    T[:, 1] = T[:, 1] * (1 - wb) + BOUNDARY_Y * wb
+    # hips drop where a leg cannot reach
+    for k in range(N):
+        drop = 0.0
+        for L in legs:
+            pu = hips_pos(T[k]) + Wc[k, 0] @ L["tu"]
+            d = L["tgt"][k] - pu
+            reach = REACH * (L["a"] + L["b"])
+            h2 = d[0] ** 2 + d[2] ** 2
+            if np.linalg.norm(d) > reach and h2 < reach ** 2:
+                need = L["tgt"][k][1] + np.sqrt(reach ** 2 - h2)   # highest hip-joint height that still reaches
+                drop = max(drop, pu[1] - need)
+        T[k, 1] -= drop / H
+    # two-bone IK
+    for L in legs:
+        a, b = L["a"], L["b"]
+        for k in range(N):
+            pu = hips_pos(T[k]) + Wc[k, 0] @ L["tu"]
+            Gu, Gl = Wc[k, L["cu"]], Wc[k, L["cl"]]
+            knee0 = pu + Gu @ L["tl"]
+            t = L["tgt"][k]
+            dv = t - pu
+            d = float(np.clip(np.linalg.norm(dv), abs(a - b) + 1e-6, (a + b) - 1e-6))
+            u = dv / np.linalg.norm(dv)
+            x = (a * a - b * b + d * d) / (2 * d)
+            r = np.sqrt(max(a * a - x * x, 0.0))
+            # the knee points along the thigh's forward axis (the neutral forward carried by the thigh's rotation):
+            # stable when the mocap leg is straight, where the mocap knee's direction is undefined and flips
+            v = Gu @ L["fwd"]
+            perp = v - np.dot(v, u) * u
+            if np.linalg.norm(perp) < 1e-6:
+                perp = knee0 - pu
+                perp = perp - np.dot(perp, u) * u
+            perp /= np.linalg.norm(perp)
+            knee = pu + x * u + r * perp
+            R1 = rot_between(Gu @ L["tl"], knee - pu)
+            Gu2 = R1 @ Gu
+            # the shin: the thigh's frame with the neutral knee, then a swing only - no twist of its own (a knee is a
+            # hinge; the mocap's shin twist made the knee delta spin)
+            Gl1 = Gu2 @ L["knee_n"]
+            R2 = rot_between(Gl1 @ L["tf"], pu + u * d - knee)
+            Wc[k, L["cu"]] = Gu2
+            Wc[k, L["cl"]] = R2 @ Gl1
+    Wc[-1] = Wc[0]
+    T[-1] = T[0]
+    err = max(float(np.linalg.norm(L["tgt"][k] - (hips_pos(T[k]) + Wc[k, 0] @ L["tu"] + Wc[k, L["cu"]] @ L["tl"]
+                                                      + Wc[k, L["cl"]] @ L["tf"])) / H)
+              for L in legs for k in range(N))
+    return Wc, T, step, dict(raw_lift=raw_lift, ik_err=err, hips_drop=float(-T[:, 1].min()))
+
+
+def build_segment(W, hips, ret, canon, chain, neu, f0, per_f, raw=False):
     """Keys every 0.25 count (+ 0.125 where needed), Euler (clamped) + raw, Hips translationH keys, and the dense
     reference. Loop closure over the whole segment: (a) the residual of the net pelvis yaw is removed by a linear yaw
     ramp of the whole body; (b) each joint's remaining end-vs-start mismatch is spread over the 8 counts:
@@ -743,17 +1001,6 @@ def build_segment(W, hips, ret, canon, chain, neu, f0, per_f):
     Wc = rot_power(np.broadcast_to(err, Wc.shape), np.broadcast_to(s[:, None], Wc.shape[:2])) @ Wc
     Wc[-1] = Wc[0]
     closure = angle_deg(err)
-    Eraw, E, _ = chain.solve(Wc)
-    E[-1] = E[0]
-    q = quat_of(from_euler(E))
-    step = lambda i, j: float(np.degrees(2 * np.arccos(np.clip(np.abs((q[i] * q[j]).sum(-1)), 0, 1))).max())
-    keep, fine = [0], 0
-    for i in range(0, nf - 1, 2):
-        if step(i, i + 2) >= MAX_KEY_STEP:
-            keep.append(i + 1)
-            fine += 1
-        keep.append(i + 2)
-    max_step = max(step(a, b) for a, b in zip(keep, keep[1:]))
     hb = neu.worldP[chain.bone[0]]
     hk = (Ry @ (hips[ff] - hips[ff[0]]).T).T
     T = np.zeros((nf, 3))
@@ -763,12 +1010,36 @@ def build_segment(W, hips, ret, canon, chain, neu, f0, per_f):
     y = (hips[ff, 1] - hb[1]) / neu.H
     T[:, 1] = y + s * (y[0] - y[-1])
     Traw = T.copy()
-    T = np.round(np.clip(T, -MAX_H, MAX_H), 4)
+    lim = RAW_MAX_H if raw else MAX_H   # raw: the recorded travel (the spike's +-1 h), no feet fixes, no smoothing
+    T = np.clip(T, -lim, lim)
     T[-1] = T[0]
-    k = np.array(keep)
+    W0, T0 = Wc, T
+    # the least smoothing that keeps every joint under the calm speed (spec: test_library Calm, 360 deg/s)
+    for sigma in ([0] if raw else SMOOTH_SIGMAS):
+        if raw:
+            Wc, T, step_motion, feet = W0, T0.copy(), False, dict(raw_lift=0.0, ik_err=0.0, hips_drop=0.0)
+        else:
+            Wc, T, step_motion, feet = fix_feet(smooth_globals(W0, sigma), T0, neu, chain)
+        T = np.round(np.clip(T, -lim, lim), 4)
+        T[-1] = T[0]
+        Eraw, E, _ = chain.solve(Wc)
+        E[-1] = E[0]
+        q = quat_of(from_euler(E))
+        step = lambda i, j: float(np.degrees(2 * np.arccos(np.clip(np.abs((q[i] * q[j]).sum(-1)), 0, 1))).max())
+        keep, fine = [0], 0
+        for i in range(0, nf - 1, 2):
+            if step(i, i + 2) >= MAX_KEY_STEP:
+                keep.append(i + 1)
+                fine += 1
+            keep.append(i + 2)
+        max_step = max(step(a, b) for a, b in zip(keep, keep[1:]))
+        k = np.array(keep)
+        speed, sjoint = calm_speed(E[k], cf[k])
+        if speed <= CALM_MAX:
+            break
     return dict(cs=cf[k], E=E[k], Eraw=Eraw[k], Wk_raw=Wk[k], Wd=Wd, T=T[k], Traw=Traw[k], closure=closure,
                 yaw=(float(yd.min()), float(yd.max())), net=net, resid=float(resid), fine=fine, max_step=max_step,
-                fd=fd, per_f=per_f)
+                fd=fd, per_f=per_f, step=step_motion, feet=feet, sigma=sigma, speed=speed, sjoint=sjoint)
 
 
 def fidelity(chain, seg, tunings):
@@ -791,6 +1062,50 @@ def fidelity(chain, seg, tunings):
     return res
 
 
+# ---------------------------------------------------------------- seamless raw loop (preview)
+LOOP_BLEND_BEATS = 4
+
+
+def loop_clip(W, hips, phase, bpm, ret, max_beats=None):
+    """The whole clip as a seamless loop on the beat grid: it starts on the first beat; over its last LOOP_BLEND_BEATS
+    beats the dancer blends (rotations by slerp, hips position linearly, smoothstep weight) into the clip's start, so he
+    returns to where he began and the loop restarts from the same pose and spot. Length = whole beats.
+    Returns W (L,B,3,3), hips (L,3)."""
+    per = FPS * 60.0 / bpm
+    f0 = int(round(phase * FPS))
+    beats_total = int((len(W) - f0 - 1) / per)
+    nb = LOOP_BLEND_BEATS
+    m = beats_total - nb                       # beats in the loop
+    if max_beats is not None:
+        m = min(m, max_beats)
+    if m < nb + 2:
+        return W[f0:], hips[f0:]
+    L = int(round(m * per))
+    B = int(round(nb * per))
+    # blend the LOCAL rotations (each joint against its parent: smaller differences than the globals) with one path
+    # per joint: both sequences kept continuous in time, the hemisphere of the start chosen once at the first blend
+    # frame - a per-frame shortest path flips where the two poses are ~180 deg apart
+    ql = quat_of(ret.locals(W))
+    qa = ql[f0 + L:f0 + L + B].copy()
+    qb = ql[f0:f0 + B].copy()
+    for seq in (qa, qb):
+        for i in range(1, B):
+            seq[i] = np.where(((seq[i] * seq[i - 1]).sum(-1) < 0)[..., None], -seq[i], seq[i])
+    flip = (qa[0] * qb[0]).sum(-1) < 0
+    qb[:, flip] *= -1
+    Lo = ret.locals(W[f0:f0 + L])
+    Ho = hips[f0:f0 + L].copy()
+    for i in range(B):
+        w = smoothstep(i / (B - 1))
+        qq = qa[i] * (1 - w) + qb[i] * w          # nlerp along a continuous pair: no per-frame path choice
+        Lo[i] = mat_of(qq / np.linalg.norm(qq, axis=-1, keepdims=True))
+        Ho[i] = hips[f0 + L + i] * (1 - w) + hips[f0 + i] * w
+    Wo = ret.from_locals(Lo)
+    # frames 0..B-1 now run from the clip's end pose into its start: rotate the array so the loop plays the dance
+    # first and this return last (frame L-1 -> frame 0 stays continuous)
+    return np.concatenate([Wo[B:], Wo[:B]]), np.concatenate([Ho[B:], Ho[:B]])
+
+
 # ---------------------------------------------------------------- JSON writing (copied from aistpp_to_content.py)
 def fnum(v, nd):
     r = round(float(v), nd)
@@ -801,9 +1116,9 @@ def fnum(v, nd):
     return ("%.*f" % (nd, r)).rstrip("0").rstrip(".")
 
 
-def motion_json(mid, tags, E, T, cs):
+def motion_json(mid, tags, E, T, cs, dur=SEG):
     L = ['{', '  "schemaVersion": "3.1.0",', '  "id": "%s",' % mid, '  "kind": "tracks",', '  "category": "groove",',
-         '  "tags": [%s],' % ", ".join('"%s"' % t for t in tags), '  "durationCounts": %d,' % SEG, '  "loop": true,',
+         '  "tags": [%s],' % ", ".join('"%s"' % t for t in tags), '  "durationCounts": %s,' % fnum(dur, 3), '  "loop": true,',
          '  "requiredJoints": [%s],' % ", ".join('"%s"' % j for j in REQUIRED),
          '  "optionalJoints": [%s],' % ", ".join('"%s"' % j for j in OPTIONAL),
          '  "intensity": {"min": 1, "max": 1},', '  "tracks": [']
@@ -833,7 +1148,9 @@ def phrase_json(pid, a, b, tags):
 
 
 def style_json(sid, name, bpm_range, rates, phrases):
-    return json.dumps({"schemaVersion": "3.1.0", "id": sid, "name": name,
+    # role "manual": never chosen automatically (it would win over the hand-made styles at their tempos); picked by
+    # locking it in the figure's style menu
+    return json.dumps({"schemaVersion": "3.1.0", "id": sid, "name": name, "role": "manual",
                        "bpmRange": {"min": bpm_range[0], "max": bpm_range[1]}, "countRates": rates,
                        "energy": {"target": 0.6, "width": 1},
                        "phrasePool": [{"phrase": p, "weight": 1} for p in phrases]}, indent=2) + "\n"
@@ -843,6 +1160,7 @@ def write_index(path, add):
     with open(path, encoding="utf-8") as f:
         idx = json.load(f)
     for key, items in add.items():
+        idx[key] = [it for it in idx[key] if not it.startswith("%s/%s/" % (key, NS)) and it != "%s/%s.json" % (key, NS)]
         for it in items:
             if it not in idx[key]:
                 idx[key].append(it)
@@ -882,12 +1200,157 @@ NS = "rokoko"
 SECOND_SEGMENTS = 4      # the clips with the best second window get two motions (6 + 4 = 10)
 
 
+FULL_MAX_BEATS = 64      # the engine's motion limit (durationCounts <= 64)
+FULL_KEY = 0.125         # counts between keys (a count = a beat), wider where a track would pass FULL_MAX_KEYS
+FULL_MAX_KEYS = 256
+
+
+# the user's mapping (2026-11-23): each recording into the music styles that fit its tempo and character
+STYLE_MAP = {
+    "house.style": ["party", "dancing-medium"],
+    "deephouse.style": ["dancing-medium"],
+    "hiphop.style": ["robot", "with-drink", "twist"],
+    "chillout.style": ["gentle-sway", "with-drink"],
+}
+STEPS_PER_DANCE = 2
+
+
+def update_style_pool(path, entries):
+    """Rewrites the phrasePool of a hand-written style file: drops this converter's earlier entries (the rokoko
+    namespace) and appends `entries` [(phrase id, weight)], keeping every other line as it is."""
+    with open(path, encoding="utf-8") as f:
+        lines = f.read().split("\n")
+    a = next(i for i, l in enumerate(lines) if '"phrasePool"' in l)
+    b = next(i for i in range(a + 1, len(lines)) if lines[i].strip().startswith("]"))
+    mark = '"%s.' % NS
+    pool = [l.rstrip().rstrip(",") for l in lines[a + 1:b] if l.strip() and mark not in l]
+    pool += ['    {"phrase": "%s", "weight": %s}' % (p, fnum(w, 2)) for p, w in entries]
+    lines[a + 1:b] = [l + ("," if i < len(pool) - 1 else "") for i, l in enumerate(pool)]
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write("\n".join(lines))
+
+
+def write_index_styles(path, styles):
+    """Sets the index's style list (the one-line "styles" entry), keeping the rest of the file as it is."""
+    with open(path, encoding="utf-8") as f:
+        lines = f.read().split("\n")
+    for i, l in enumerate(lines):
+        if l.strip().startswith('"styles"'):
+            lines[i] = '  "styles": [%s],' % ", ".join('"%s"' % s for s in styles)
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write("\n".join(lines))
+
+
+def write_full(a, clips, ret, chain, neu):
+    """Per recording: the whole dance as one looping track motion (the seamless loop of the raw preview, count =
+    beat) and its 1-2 most loopable 8-count steps (raw: no feet fixes, no smoothing), all tagged mocap. Phrases: the
+    full dance, each step looped, and the two steps in turn. They join the pools of the music styles in STYLE_MAP
+    (the user's mapping); there is no separate Rokoko style."""
+    dance = os.path.join(a.repo, "content", "dance")
+    for sub in ("motions", "phrases"):
+        shutil.rmtree(os.path.join(dance, sub, NS), ignore_errors=True)
+        os.makedirs(os.path.join(dance, sub, NS), exist_ok=True)
+    old_style = os.path.join(dance, "styles", NS + ".json")
+    if os.path.exists(old_style):
+        os.remove(old_style)
+    add = {"styles": [], "phrases": [], "motions": []}
+    hb = neu.worldP[chain.bone[0]]
+    phrases_of = {}
+
+    def write_motion(rel, text):
+        with open(os.path.join(dance, rel), "w", encoding="utf-8", newline="\n") as f:
+            f.write(text)
+        add["motions"].append(rel)
+        if len(text.encode()) > 1024 * 1024:
+            raise SystemExit("motion file larger than 1 MB: " + rel)
+
+    def write_phrase(pid, name, length, layers):
+        ph = {"schemaVersion": "3.1.0", "id": pid, "name": name, "lengthCounts": length, "tags": ["rokoko", "mocap"],
+              "intensity": 0.8, "energy": {"target": 0.6, "width": 1}, "repeat": {"min": 1, "max": 2},
+              "crossfadeCounts": 2, "layers": layers}
+        rel = "phrases/%s/%s.json" % (NS, pid.split(".", 1)[1])
+        with open(os.path.join(dance, rel), "w", encoding="utf-8", newline="\n") as f:
+            f.write(json.dumps(ph, indent=2) + "\n")
+        add["phrases"].append(rel)
+
+    print("\nRecorded dances (count = beat; full dance keys every %g count, at most %d per track):" % (
+        FULL_KEY, FULL_MAX_KEYS))
+    for c in clips:
+        slug, label, bpm = c["slug"], c["label"], c["tm"]["bpm"]
+        ids = []
+        # the whole dance
+        Wl, Hl = loop_clip(c["W"], c["hips"], c["phase"], bpm, ret, max_beats=FULL_MAX_BEATS)
+        per = FPS * 60.0 / bpm
+        m = int(round(len(Wl) / per))
+        if m / FULL_KEY + 1 > FULL_MAX_KEYS:
+            cs = np.round(np.arange(FULL_MAX_KEYS) * (m / (FULL_MAX_KEYS - 1)), 4)
+        else:
+            cs = np.arange(0, m + 1e-9, FULL_KEY)
+        cs[-1] = m
+        ff = np.clip(np.round(cs * per).astype(int), 0, len(Wl) - 1)
+        ff[-1] = 0
+        _, E, _ = chain.solve(Wl[ff][:, c["canon"]])
+        E[-1] = E[0]
+        T = np.zeros((len(cs), 3))
+        T[:, 0] = (Hl[ff, 0] - Hl[0, 0]) / neu.H
+        T[:, 2] = (Hl[ff, 2] - Hl[0, 2]) / neu.H
+        T[:, 1] = (Hl[ff, 1] - hb[1]) / neu.H
+        T = np.round(np.clip(T, -RAW_MAX_H, RAW_MAX_H), 4)
+        T[-1] = T[0]
+        mid = "%s.%s" % (NS, slug)
+        write_motion("motions/%s/%s.json" % (NS, slug),
+                     motion_json(mid, ["rokoko", "mocap", slug, "full-body"], E, T, cs, dur=m))
+        pid = "%s.%s-full" % (NS, slug)
+        write_phrase(pid, "%s (full dance)" % label, m, [{"motion": mid, "role": "primary", "start": 0, "end": m}])
+        ids.append(pid)
+        print("  %-26s %5.1f BPM  full dance %2d beats (%.1f s)" % (label, bpm, m, len(Wl) / FPS))
+        # its steps: the most loopable 8-count windows of the recording
+        beats_f = np.round(np.arange(c["phase"] * FPS, len(c["W"]) - 1, per)).astype(int)
+        cands = candidates(c["W"], ret, c["canon"], c["body"], beats_f, per)
+        chosen = pick(cands, STEPS_PER_DANCE) or pick(cands, 1)
+        steps = []
+        for n, (cd, relax) in enumerate(sorted(chosen, key=lambda x: x[0][1])):
+            seg = build_segment(c["W"], c["hips"], ret, c["canon"], chain, neu, beats_f[cd[1]], per, raw=True)
+            sid = "%s.%s-step-%d" % (NS, slug, n + 1)
+            write_motion("motions/%s/%s-step-%d.json" % (NS, slug, n + 1),
+                         motion_json(sid, ["rokoko", "mocap", slug, "full-body"], seg["E"], seg["T"], seg["cs"]))
+            pid = "%s.%s-step-%d-loop" % (NS, slug, n + 1)
+            write_phrase(pid, "%s step %d" % (label, n + 1), SEG,
+                         [{"motion": sid, "role": "primary", "start": 0, "end": SEG}])
+            ids.append(pid)
+            steps.append(sid)
+            print("    step %d: beat %d (%.2f s), loop mismatch mean %.1f deg" % (
+                n + 1, cd[1], beats_f[cd[1]] / FPS, seg["closure"].mean()))
+        if len(steps) == 2:
+            pid = "%s.%s-steps" % (NS, slug)
+            write_phrase(pid, "%s steps 1+2" % label, 2 * SEG,
+                         [{"motion": steps[0], "role": "primary", "start": 0, "end": SEG},
+                          {"motion": steps[1], "role": "primary", "start": SEG, "end": 2 * SEG}])
+            ids.append(pid)
+        phrases_of[slug] = ids
+    for sid, slugs in STYLE_MAP.items():
+        path = os.path.join(dance, "styles", sid.split(".")[0] + ".json")
+        entries = [(p, 2) for sl in slugs for p in phrases_of.get(sl, [])]
+        update_style_pool(path, entries)
+        print("  %-16s + %d dances: %s" % (sid, len(entries), ", ".join(p for p, _ in entries)))
+    index = os.path.join(dance, "index.json")
+    write_index(index, add)
+    with open(index, encoding="utf-8") as f:
+        styles = [x for x in json.load(f)["styles"] if x != "styles/%s.json" % NS]
+    write_index_styles(index, styles)
+    print("wrote %d motions and %d phrases; updated %d style pools and index.json" % (
+        len(add["motions"]), len(add["phrases"]), len(STYLE_MAP)))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--src", required=True)
     ap.add_argument("--repo", required=True)
     ap.add_argument("--preview", help="write the raw-replay preview into this folder")
     ap.add_argument("--write", action="store_true", help="write the content files and the index")
+    ap.add_argument("--full", action="store_true",
+                    help="with --write: each whole dance as one looping motion (the raw retarget, no feet or speed "
+                         "fixes; tag mocap), one phrase per dance, instead of the 8-count segments")
     a = ap.parse_args()
     glb = os.path.join(a.repo, "content", "models", "skeleton", "skeleton-30k-slim.glb")
     rig = OurRig(glb)
@@ -957,10 +1420,14 @@ def main():
         files = []
         R0, T0 = ret.hips_parent
         for n, c in enumerate(clips):
-            L = ret.locals(c["W"])
-            hl = (R0.T @ (c["hips"] - T0).T).T
-            dur = len(c["W"]) / FPS
-            beats = [round(float(t), 3) for t in np.arange(c["phase"], dur, 60.0 / c["tm"]["bpm"])]
+            Wl, Hl = loop_clip(c["W"], c["hips"], c["phase"], c["tm"]["bpm"], ret)
+            L = ret.locals(Wl)
+            hl = (R0.T @ (Hl - T0).T).T
+            dur = len(Wl) / FPS
+            # the loop starts B frames after the first beat: the beat grid starts at -B (mod one beat)
+            per_s = 60.0 / c["tm"]["bpm"]
+            off = (-int(round(LOOP_BLEND_BEATS * FPS * per_s)) / FPS) % per_s
+            beats = [round(float(t), 3) for t in np.arange(off, dur, per_s)]
             text = clip_json(ret, L, hl, c["tm"]["bpm"], beats, "Rokoko raw: %s %.0f" % (c["label"], c["tm"]["bpm"]), c["slug"])
             if len(text) >= 16000000:
                 raise SystemExit("clip too large")
@@ -973,6 +1440,10 @@ def main():
         print("\nraw preview:", a.preview)
         for fn in sorted(os.listdir(a.preview)):
             print("%10d  %s" % (os.path.getsize(os.path.join(a.preview, fn)), fn))
+
+    if a.write and a.full:
+        write_full(a, clips, ret, chain, neu)
+        return
 
     # ---------------- segments
     print("\nSegments (8 counts from a beat; selection: end-vs-start mismatch <= 35 deg mean, yaw residual <= 30 deg, "
@@ -990,6 +1461,12 @@ def main():
     second = {c["slug"] for c in ranked[:SECOND_SEGMENTS]}
     dance = os.path.join(a.repo, "content", "dance")
     add = {"styles": [], "phrases": [], "motions": []}
+    if a.write:   # this converter's earlier output only (the rokoko namespace); the index is rewritten below
+        for sub in ("motions", "phrases"):
+            shutil.rmtree(os.path.join(dance, sub, NS), ignore_errors=True)
+        old_style = os.path.join(dance, "styles", NS + ".json")
+        if os.path.exists(old_style):
+            os.remove(old_style)
     allE, allEraw, allT, allTraw, fid, motions = [], [], [], [], [], []
     for c in plan:
         chosen = c["two"] if c["slug"] in second else c["one"]
@@ -1001,6 +1478,10 @@ def main():
             b = cd[1]
             seg = build_segment(c["W"], c["hips"], ret, c["canon"], chain, neu, c["beats_f"][b], c["per_f"])
             mid = "%s.%s-%d" % (NS, c["slug"], n + 1)
+            if seg["speed"] > CALM_MAX:
+                print("  %s: SKIPPED - %.0f deg/s (%s) at %.0f BPM even with the strongest smoothing" % (
+                    mid, seg["speed"], seg["sjoint"], CALM_BPM))
+                continue
             ids.append(mid)
             print("  %s: beat %d (t = %.2f..%.2f s at %.1f BPM), mean joint speed %.0f deg/s, pelvis yaw %.0f..%.0f deg "
                   "(net %+.0f, full turns %d, residual removed %+.0f), mismatch spread over 8 counts: mean %.1f max %.1f deg, "
@@ -1009,6 +1490,11 @@ def main():
                       cd[0] * FPS, seg["yaw"][0], seg["yaw"][1], seg["net"], int(np.round(seg["net"] / 360)), seg["resid"],
                       seg["closure"].mean(), seg["closure"].max(), len(seg["cs"]), seg["fine"], seg["max_step"], relax,
                       c["ncand"]))
+            print("    feet: %s (raw lift %.3f h), hips drop %.3f h, IK residual %.4f h; smoothing sigma %g keys, "
+                  "max joint speed at %.0f BPM %.0f deg/s (%s)%s" % (
+                      "step motion" if seg["step"] else "both feet planted", seg["feet"]["raw_lift"],
+                      seg["feet"]["hips_drop"], seg["feet"]["ik_err"], seg["sigma"], CALM_BPM, seg["speed"],
+                      seg["sjoint"], "" if seg["speed"] <= CALM_MAX else "  ** OVER THE CALM LIMIT **"))
             allE.append(seg["E"][:-1]); allEraw.append(seg["Eraw"][:-1])
             allT.append(seg["T"][:-1]); allTraw.append(seg["Traw"][:-1])
             fid.append(fidelity(chain, seg, tunings))
@@ -1017,7 +1503,7 @@ def main():
                 rel = "motions/%s/%s-%d.json" % (NS, c["slug"], n + 1)
                 os.makedirs(os.path.join(dance, "motions", NS), exist_ok=True)
                 with open(os.path.join(dance, rel), "w", encoding="utf-8", newline="\n") as f:
-                    f.write(motion_json(mid, ["rokoko", c["slug"], "full-body"], seg["E"], seg["T"], seg["cs"]))
+                    f.write(motion_json(mid, ["rokoko", c["slug"], "full-body"] + (["step"] if seg["step"] else []), seg["E"], seg["T"], seg["cs"]))
                 add["motions"].append(rel)
         c["ids"] = ids
 

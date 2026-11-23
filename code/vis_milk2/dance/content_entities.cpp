@@ -200,7 +200,8 @@ void ReadTrack(const json& t, size_t ti, const Motion& m, bool durationOk, Track
                             if (!(*v)[a].is_number() || !std::isfinite((*v)[a].get<double>())) { okV = false; continue; }
                             comp[a] = (*v)[a].get<double>();
                             if (propOk) {
-                                double lim = out->property == "rotationDeg" ? 180.0 : 0.1;   // any facing (user 2026-11-10)
+                                // any facing (user 2026-11-10); spike (Rokoko): recorded dances travel on the floor, Hips up to +-1 h
+                                double lim = out->property == "rotationDeg" ? 180.0 : 1.0;
                                 if (std::fabs(comp[a]) > lim) {
                                     d->Add("OUT_OF_RANGE", file, p + "/value/" + std::to_string(a),
                                            Fmt("%g is outside +-%g", comp[a], lim));
@@ -398,10 +399,18 @@ bool ParsePhrase(const json& j, const std::string& file, Phrase* out, Diagnostic
     if (!j.is_object()) return d->items.size() == before;
     if (j.contains("schemaVersion") && j["schemaVersion"].is_string()) CheckSchemaVersion(j, file, d);
     IdAt(j, "id", "/id", &out->id, file, d);
+    if (j.contains("name") && j["name"].is_string()) {   // shown in the figure's dance menu
+        const std::string n = j["name"].get<std::string>();
+        size_t len = 0;
+        for (unsigned char ch : n) if ((ch & 0xC0) != 0x80) len++;
+        if (len < 1 || len > 40) d->Add("OUT_OF_RANGE", file, "/name", "name must be 1..40 characters");
+        else out->name = n;
+    }
 
     if (j.contains("lengthCounts") && j["lengthCounts"].is_number_integer()) {
         long long v = j["lengthCounts"].get<long long>();
-        if (v != 4 && v != 8 && v != 16 && v != 32) d->Add("OUT_OF_RANGE", file, "/lengthCounts", "lengthCounts must be 4, 8, 16 or 32");
+        // spike (Rokoko): a whole recorded dance is one phrase, any whole number of counts up to the motion limit
+        if (v < 4 || v > 64) d->Add("OUT_OF_RANGE", file, "/lengthCounts", "lengthCounts must be 4..64");
         else out->lengthCounts = (int)v;
     }
     ReadTags(j, &out->tags, file, d);

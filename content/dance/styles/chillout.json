@@ -9,6 +9,14 @@
     {"phrase": "chillout.slow-wave-eight", "weight": 4},
     {"phrase": "chillout.hand-sway", "weight": 2},
     {"phrase": "chillout.sway-and-float", "weight": 3},
-    {"phrase": "chillout.shoulder-float", "weight": 2}
+    {"phrase": "chillout.shoulder-float", "weight": 2},
+    {"phrase": "rokoko.gentle-sway-full", "weight": 2},
+    {"phrase": "rokoko.gentle-sway-step-1-loop", "weight": 2},
+    {"phrase": "rokoko.gentle-sway-step-2-loop", "weight": 2},
+    {"phrase": "rokoko.gentle-sway-steps", "weight": 2},
+    {"phrase": "rokoko.with-drink-full", "weight": 2},
+    {"phrase": "rokoko.with-drink-step-1-loop", "weight": 2},
+    {"phrase": "rokoko.with-drink-step-2-loop", "weight": 2},
+    {"phrase": "rokoko.with-drink-steps", "weight": 2}
   ]
 }

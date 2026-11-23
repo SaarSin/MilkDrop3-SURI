@@ -45,6 +45,8 @@
 #include "dance/music.h"
 #include "dance/musical_clock.h"
 #include "dance/runs.h"
+#include "dance/beat_tracker.h"
+#include "fft.h"
 #include "figure/figure_model.h"
 
 #include <algorithm>
@@ -303,6 +305,94 @@ struct Exporter {
         return true;
     }
 
+    // SURI (spike): the engine on real audio, as MilkDrop feeds it. pcm: mono samples in -1..1 at `rate` Hz (the
+    // capture's left channel). Every 1/60 s frame takes the last 576 samples, quantises them to 8 bits like the
+    // loopback buffer (audiobuf.cpp FltToInt), runs MilkDrop's FFT (plugin.cpp: Init(576, 512, -1)) and sums the
+    // lower half of the spectrum into bass / mid / treb (DoCustomSoundAnalysis); then BeatTracker -> DanceEngine, as
+    // FigureSession::Update. Records every 2nd frame (30 fps), the timeline, the clock's beats and a log line per second.
+    bool ExportEngineAudio(const std::string& label, const std::string& audioFile, const std::vector<float>& pcm, int rate,
+                           const SessionConfig& cfg, std::string* json, std::string* log)
+    {
+        DanceEngine eng;
+        Diagnostics d;
+        if (!eng.LoadContent((Repo() / "content" / "dance").wstring(), &d)) { error = "engine content: " + d.ToText(); return false; }
+        CompatibilityReport rep = eng.RegisterCharacter(rig, nullptr, "skeleton-30k-slim.glb");
+        if (rep.status != "OK") { error = "engine: model does not bind"; return false; }
+        eng.Start(cfg);
+        if (std::string(eng.Status().status) != "OK") { error = std::string("engine status ") + eng.Status().status; return false; }
+        BeatTracker tr;
+        FFT fft;
+        fft.Init(576, 512, -1);
+        float wave[576], spec[512];
+        const double dt = 1.0 / 60.0;
+        const double dur = (double)pcm.size() / rate;
+        const long steps = (long)(dur / dt);
+        Pose out;
+        std::vector<std::vector<JointPose> > rec;
+        std::vector<double> beatTimes;
+        std::string timeline = ",\"timeline\":[";
+        int entries = 0;
+        std::string lastState, lastPhrase;
+        bool lastFading = false;
+        double lastBeat = eng.BeatPosition();
+        double nextLog = 0.0;
+        char buf[512];
+        log->append("t_s,tracker_bpm,tracker_conf,energy,silent,clock_mode,clock_bpm,state,style,phrase,fading\n");
+        for (long k = 1; k <= steps; k++) {
+            const double t = k * dt;
+            const long end = (long)(t * rate);
+            for (int i = 0; i < 576; i++) {
+                const long idx = end - 576 + i;
+                const float s = (idx >= 0 && idx < (long)pcm.size()) ? pcm[idx] : 0.f;
+                const int q = s >= 1.f ? 127 : s < -1.f ? -128 : (int)(signed char)(s * 128);
+                wave[i] = (float)q;
+            }
+            memset(spec, 0, sizeof spec);
+            fft.time_to_frequency_domain(wave, spec);
+            float imm[3];
+            for (int b = 0; b < 3; b++) {
+                imm[b] = 0.f;
+                for (int j = 512 * b / 6; j < 512 * (b + 1) / 6; j++) imm[b] += spec[j];
+            }
+            tr.Add(imm[0], imm[1], imm[2], (float)dt);
+            const MusicSnapshot snap = tr.Snapshot((float)reg.tuning.latencyMs);
+            eng.Update(snap, (float)dt, &out);
+            const EngineStatus st = eng.Status();
+            const double beat = eng.BeatPosition();
+            if (std::floor(beat) > std::floor(lastBeat) && beat > lastBeat)   // the beat crossed inside this frame
+                beatTimes.push_back(t - dt * (beat - std::floor(beat)) / (beat - lastBeat));
+            lastBeat = beat;
+            if (t >= nextLog) {
+                snprintf(buf, sizeof buf, "%.1f,%.1f,%.2f,%.2f,%d,%s,%.1f,%s,%s,%s,%d\n", t, snap.bpm, snap.confidence, snap.energy,
+                         snap.silent ? 1 : 0, TimingModeName(st.mode), st.bpm, DanceStateName(st.state),
+                         st.styleName ? st.styleName : "", st.phraseId ? st.phraseId : "", st.fading ? 1 : 0);
+                log->append(buf);
+                nextLog += 1.0;
+            }
+            if (k % 2) continue;
+            const std::string state = DanceStateName(st.state), phrase = st.phraseId ? st.phraseId : "";
+            if (entries == 0 || state != lastState || phrase != lastPhrase || st.fading != lastFading) {
+                if (entries++) timeline.push_back(',');
+                timeline.append("{\"frame\":" + std::to_string(rec.size()) + ",\"state\":"); AppendStr(&timeline, state);
+                timeline.append(",\"phrase\":"); AppendStr(&timeline, phrase);
+                timeline.append(st.fading ? ",\"fading\":true}" : ",\"fading\":false}");
+                lastState = state; lastPhrase = phrase; lastFading = st.fading;
+            }
+            rec.push_back(out.local);
+        }
+        timeline.append("],\"beats\":[");
+        for (size_t i = 0; i < beatTimes.size(); i++) { if (i) timeline.push_back(','); AppendNum(&timeline, (float)beatTimes[i], 3); }
+        timeline.append("],\"audio\":");
+        AppendStr(&timeline, audioFile);
+        const int frames = (int)rec.size();
+        const float fps = (float)(frames / dur);
+        std::string head = "{\"kind\":\"engine\",\"style\":"; AppendStr(&head, cfg.styleId.empty() ? std::string("auto") : cfg.styleId);
+        head.append(",\"styleName\":"); AppendStr(&head, label);
+        const float bpmOut = beatTimes.size() > 1 ? (float)(60.0 * (beatTimes.size() - 1) / (beatTimes.back() - beatTimes.front())) : 120.f;
+        WriteClip(head, rec, bpmOut, (int)beatTimes.size(), frames, fps, json, timeline, 3, 0.5f);
+        return true;
+    }
+
     // Appends the engine clips (comma separated, a leading comma when *json already holds clips) : one 64-count clip per dance
     // style (locked, mid BPM, energy 0.6, seed 1, after a 25 s pre-roll) and the 110 s Auto clip. Labels are listed in *seqs.
     bool ExportEngineClips(std::vector<std::string>* runs, std::vector<std::string>* seqs)
@@ -352,20 +442,28 @@ static int ExportPreviewFiles(const std::string& phrasePath, const std::string& 
     Exporter ex;
     if (!ex.Init()) { fprintf(stderr, "dance-preview: %s\n", ex.error.c_str()); return 2; }
     const char* tail = ",\"model\":\"skeleton-30k-slim.glb\",\"activity\":0.65,\"clips\":[";
+    // SURI (spike): recorded dances (tag "mocap", up to 64 counts, MBs each) go to their own files, once each (a phrase
+    // in two style pools is exported for the first), listed with the engine runs - the viewer merges every listed clip.
+    std::vector<std::string> recorded;
     if (!phrasePath.empty()) {
         std::string json = std::string("{\"format\":") + (enginePath.empty() ? "1" : "2") + tail;
         int clips = 0;
+        std::vector<std::string> recordedIds;
         for (const Style& st : ex.reg.styles)
             for (const PoolEntry& pe : st.phrasePool) {
                 if (!onlyPhrase.empty() && pe.phrase != onlyPhrase) continue;
                 int pi = ex.reg.FindPhrase(pe.phrase);
                 if (pi < 0 || !ex.bc.phraseUsable[pi]) continue;
                 if (ex.reg.phrases[pi].lengthCounts <= 0) { fprintf(stderr, "dance-preview: skipping %s (lengthCounts <= 0)\n", pe.phrase.c_str()); continue; }
+                const std::vector<std::string>& tags = ex.reg.phrases[pi].tags;
+                const bool mocap = !enginePath.empty() && std::find(tags.begin(), tags.end(), "mocap") != tags.end();
+                if (mocap && std::find(recordedIds.begin(), recordedIds.end(), pe.phrase) != recordedIds.end()) continue;
                 std::string clip;
                 if (!ex.ExportPhrase(st, ex.reg.phrases[pi], &clip)) {
                     fprintf(stderr, "dance-preview: %s is not in the registry\n", pe.phrase.c_str());
                     return 7;
                 }
+                if (mocap) { recordedIds.push_back(pe.phrase); recorded.push_back(clip); continue; }
                 if (clips++) json.push_back(',');
                 json.append(clip);
             }
@@ -390,8 +488,14 @@ static int ExportPreviewFiles(const std::string& phrasePath, const std::string& 
             if (i) list.push_back(',');
             list.append("\"" + name + "\"");
         }
+        for (size_t i = 0; i < recorded.size(); i++) {
+            const std::string name = "preview-phrase-" + std::to_string(i) + ".json";
+            int rc = WritePreviewJson((dir / name).string(), std::string("{\"format\":2") + tail + recorded[i] + "]}\n", 1);
+            if (rc) return rc;
+            list.append((runs.empty() && i == 0 ? "\"" : ",\"") + name + "\"");
+        }
         list.append("]}\n");
-        int rc = WritePreviewJson(enginePath, list, (int)runs.size());
+        int rc = WritePreviewJson(enginePath, list, (int)(runs.size() + recorded.size()));
         if (rc) return rc;
     }
     return 0;
@@ -411,6 +515,36 @@ int ExportDancePreview(const std::string& outPath, const std::string& onlyPhrase
 int ExportDancePreviewEngine(const std::string& outPath)
 {
     return ExportPreviewFiles(std::string(), outPath, std::string());
+}
+
+// SURI (spike): `--dance-music <in.f32> <out-engine.json> <log.csv> <label> <audio file> [style id]`: the engine on a
+// real recording (raw 32-bit float mono samples at 44100 Hz, written by research-data/music-tools/prepare.py), as
+// MilkDrop would feed it; writes one engine clip (with "audio", the file the viewer plays in sync) and a per-second log.
+int ExportDanceMusic(int argc, char** argv)
+{
+    if (argc < 7) { fprintf(stderr, "usage: --dance-music <in.f32> <out-engine.json> <log.csv> <label> <audio file> [style]\n"); return 2; }
+    FILE* f = fopen(argv[2], "rb");
+    if (!f) { fprintf(stderr, "dance-music: cannot read %s\n", argv[2]); return 2; }
+    std::vector<float> pcm;
+    float chunk[4096];
+    size_t n;
+    while ((n = fread(chunk, sizeof(float), 4096, f)) > 0) pcm.insert(pcm.end(), chunk, chunk + n);
+    fclose(f);
+    Exporter ex;
+    if (!ex.Init()) { fprintf(stderr, "dance-music: %s\n", ex.error.c_str()); return 3; }
+    SessionConfig cfg; cfg.seed = 1; cfg.activity = 0.65f;
+    if (argc >= 8) cfg.styleId = argv[7];
+    std::string clip, log;
+    if (!ex.ExportEngineAudio(argv[5], argv[6], pcm, 44100, cfg, &clip, &log)) { fprintf(stderr, "dance-music: %s\n", ex.error.c_str()); return 4; }
+    const char* tail = ",\"model\":\"skeleton-30k-slim.glb\",\"activity\":0.65,\"clips\":[";
+    int rc = WritePreviewJson(argv[3], std::string("{\"format\":2") + tail + clip + "]}\n", 1);
+    if (rc) return rc;
+    FILE* lf = fopen(argv[4], "wb");
+    if (!lf) return 5;
+    fwrite(log.data(), 1, log.size(), lf);
+    fclose(lf);
+    printf("dance-music: %.1f s of audio -> %s, log %s\n", pcm.size() / 44100.0, argv[3], argv[4]);
+    return 0;
 }
 
 TEST(TestPreview_ExportSmall)

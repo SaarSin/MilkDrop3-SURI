@@ -48,7 +48,7 @@ const char* StateTag(DanceState s)
 
 DanceEngine::DanceEngine()
     : content_(false), rig_(nullptr), registered_(false), rigUnsupported_(false), coreStyle_(-1), in_(0), rng_(0),
-      started_(false), nowSec_(0), activity_(0.65f), lockedStyle_(-1), pendingStyle_(-1), stylePending_(false),
+      started_(false), nowSec_(0), activity_(0.65f), lockedStyle_(-1), lockedPhrase_(-1), phraseSwitch_(false), pendingStyle_(-1), stylePending_(false),
       style_(-1), countsInStyle_(0), secondsInStyle_(0), energy_(0), confidence_(0), source_(PlanSource::Neutral),
       runsStarted_(0), runsContinued_(0), byStateChange_(true)
 {
@@ -68,6 +68,8 @@ bool DanceEngine::LoadContent(const std::wstring& root, Diagnostics* diag)
     rigUnsupported_ = false;
     rig_ = nullptr;
     style_ = lockedStyle_ = pendingStyle_ = -1;   // indices into the old registry
+    lockedPhrase_ = -1;
+    phraseSwitch_ = false;
     stylePending_ = false;
     coreStyle_ = CoreStyle();
     clock_ = MusicalClock(reg_.tuning.timing);
@@ -92,6 +94,8 @@ CompatibilityReport DanceEngine::RegisterCharacter(const RigModel& rig, const Ch
     registered_ = rep.status == "OK";
     rigUnsupported_ = !registered_;
     style_ = lockedStyle_ = pendingStyle_ = -1;   // a new session chooses again (Start)
+    lockedPhrase_ = -1;
+    phraseSwitch_ = false;
     stylePending_ = false;
 
     // every per-frame buffer, sized once
@@ -129,6 +133,8 @@ void DanceEngine::Start(const SessionConfig& s)
     pendingStyle_ = -1;
     stylePending_ = false;
     style_ = lockedStyle_;
+    lockedPhrase_ = s.phraseId.empty() ? -1 : reg_.FindPhrase(s.phraseId);
+    phraseSwitch_ = false;
     countsInStyle_ = secondsInStyle_ = 0;
     energy_ = 0;
     confidence_ = 0;
@@ -151,6 +157,12 @@ void DanceEngine::SetStyle(const std::string& styleId)
     const int st = reg_.FindStyle(styleId);
     pendingStyle_ = (st >= 0 && reg_.styles[st].role != "core") ? st : -1;
     stylePending_ = true;
+}
+
+void DanceEngine::SetPhrase(const std::string& phraseId)
+{
+    lockedPhrase_ = phraseId.empty() ? -1 : reg_.FindPhrase(phraseId);
+    phraseSwitch_ = true;
 }
 
 void DanceEngine::SetActivity(float a)
@@ -188,6 +200,16 @@ PlanSource DanceEngine::PlanFor(DanceState st, bool returning, RunPlan* plan)
              ? style_ : ChooseStyle(reg_, -1, 0, 0, bpmS, energy_, confidence_, t);
     else next = ChooseStyle(reg_, style_, countsInStyle_, secondsInStyle_, bpmS, energy_, confidence_, t);
     if (next != style_) { style_ = next; countsInStyle_ = secondsInStyle_ = 0; }
+    // a locked dance: the phrase itself, at the style's count rate (an unusable one falls back to the style's pool)
+    if (lockedPhrase_ >= 0 && lockedPhrase_ < (int)reg_.phrases.size() && lockedPhrase_ < (int)bc_.phraseUsable.size()
+        && bc_.phraseUsable[lockedPhrase_]) {
+        const BpmFit fit = (style_ >= 0) ? PhraseBpmFit(reg_.styles[style_], bpmS) : BpmFit{ 1.0f, 1.0f };
+        plan->phrase = lockedPhrase_;
+        plan->countRate = fit.countRate;
+        plan->plays = RunPlays(reg_.phrases[lockedPhrase_], activity_);
+        plan->safeMotion = -1;
+        return PlanSource::Pool;
+    }
     return PlanRun(reg_, bc_, style_, nullptr, bpmS, energy_, activity_, history_, &rng_, plan);
 }
 
@@ -258,6 +280,21 @@ void DanceEngine::Update(const MusicSnapshot& m, float dtSec, Pose* out)
         if (fade_.Active()) fade_.Retarget(visible_, fadeSec);
         else fade_.Start(fadeSec);
         StartRun(plan, src, startBeat, true);
+        if (st == DanceState::Normal) phraseSwitch_ = false;   // this Normal run already honours SetPhrase
+    }
+
+    // 3b. SetPhrase: a new run at the next beat in Normal, with the phrase's crossfade (a pending style applies too)
+    if (phraseSwitch_ && !sc.changed && st == DanceState::Normal && std::floor(beat) > std::floor(beat0)) {
+        phraseSwitch_ = false;
+        RunPlan plan;
+        const PlanSource src = PlanFor(st, false, &plan);
+        const double rate = (double)(plan.phrase >= 0 ? SafeRate(plan.countRate) : 1.f);
+        const double startBeat = std::floor(beat * rate) / rate;
+        const float counts = plan.phrase >= 0 ? reg_.phrases[plan.phrase].crossfadeCounts : kSafeCrossfadeCounts;
+        const float sec = CrossfadeSeconds(counts, bpmS, reg_.tuning.fade);
+        if (fade_.Active()) fade_.Retarget(visible_, sec);
+        else fade_.Start(sec);
+        StartRun(plan, src, startBeat, false);
     }
 
     // 4. the incoming run; its end plans the next one. AtEnd and EndBeat do not depend on this frame's Update (the
@@ -342,6 +379,7 @@ EngineStatus DanceEngine::Status() const
     const int ph = started_ ? runs_[in_].Phrase() : -1;
     s.phraseId = (ph >= 0 && ph < (int)reg_.phrases.size()) ? reg_.phrases[ph].id.c_str() : "";
     s.styleLocked = lockedStyle_ >= 0;
+    s.phraseLocked = lockedPhrase_ >= 0;
     s.stylePending = stylePending_;
     s.pendingStyleId = (stylePending_ && pendingStyle_ >= 0 && pendingStyle_ < (int)reg_.styles.size())
                      ? reg_.styles[pendingStyle_].id.c_str() : "";

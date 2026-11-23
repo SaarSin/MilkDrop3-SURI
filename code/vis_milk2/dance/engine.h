@@ -27,6 +27,7 @@ namespace dance {
 
 struct SessionConfig {
     std::string styleId;     // "" = Auto; an unknown id or a core style counts as Auto
+    std::string phraseId;    // "" = any; else this dance (phrase) is locked in Normal (the style should hold it)
     uint64_t seed = 0;
     float activity = 0.65f;  // clamped to 0..1 (NaN: 0.65)
 };
@@ -39,6 +40,7 @@ struct EngineStatus {
     const char* styleName;   // its name; "" when none
     const char* phraseId;    // the playing (incoming) run's phrase; "" for the safe motion, neutral and when stopped
     bool styleLocked;
+    bool phraseLocked;       // a dance (phrase) is locked (SetPhrase / SessionConfig::phraseId)
     bool stylePending;       // a SetStyle request waits for the next Normal planning (run end or return to Normal)
     const char* pendingStyleId;   // that request's style id; "" when none or when the request is Auto
     bool fading;
@@ -96,6 +98,10 @@ public:
     // "" = Auto. Applied at the next planning in Normal (the next run end, or the return to Normal); until then
     // Status() shows it as stylePending / pendingStyleId. An unknown id or a core style counts as Auto. Not per frame: it looks the id up (no allocation, but a string compare loop).
     void SetStyle(const std::string& styleId);
+    // Locks one dance (phrase) in Normal: every Normal run plays it while it is usable; "" or an unknown id releases
+    // the lock. Unlike SetStyle it takes effect at the next beat (a crossfade), not at the run end: a recorded dance
+    // can run for a minute. A pending SetStyle is applied at the same switch. Not per frame (an id lookup).
+    void SetPhrase(const std::string& phraseId);
     // Clamped to 0..1 (NaN ignored). The intensities follow at once; the plays and activityFit at the next plan.
     void SetActivity(float a);
     void Stop();
@@ -141,6 +147,8 @@ private:
     double nowSec_;
     float activity_;
     int lockedStyle_;                            // -1 = Auto
+    int lockedPhrase_;                           // -1 = any phrase of the style
+    bool phraseSwitch_;                          // SetPhrase: start a new run at the next beat
     int pendingStyle_;                           // SetStyle's request, applied at the next Normal planning
     bool stylePending_;
     int style_;                                  // the planner's current dance style, -1 = none yet

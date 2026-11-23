@@ -236,6 +236,25 @@ TEST(TestPlanner_StyleAtStart)
     CHECK(ChooseStyle(reg, house, 32, 16, 90, 0.6f, 1.0f, reg.tuning) == hiphop);
 }
 
+TEST(TestPlanner_ManualStyleNeverChosen)
+{
+    Registry reg;
+    CHECK(LoadLibrary(&reg));
+    const int rk = reg.FindStyle("trance.style"), house = reg.FindStyle("house.style");
+    CHECK(rk >= 0 && house >= 0);
+    if (rk < 0 || house < 0) return;
+    reg.styles[rk].role = "manual";   // a manual style (picked only by a lock), here Trance with a wide range
+    reg.styles[rk].bpmMin = 40; reg.styles[rk].bpmMax = 220;
+    const float bpms[4] = { 70, 90, 124, 135 }, energies[3] = { 0.3f, 0.6f, 0.9f };
+    for (float b : bpms)
+        for (float e : energies) {
+            CHECK(ChooseStyle(reg, -1, 0, 0, b, e, 1.0f, reg.tuning) != rk);
+            CHECK(ChooseStyle(reg, house, 64, 60, b, e, 1.0f, reg.tuning) != rk);
+        }
+    // a manual style left by unlocking is replaced at once, without hysteresis
+    CHECK(ChooseStyle(reg, rk, 0, 0, 124, 0.6f, 1.0f, reg.tuning) == house);
+}
+
 TEST(TestPlanner_StyleTieGoesToEarlier)
 {
     Registry reg;

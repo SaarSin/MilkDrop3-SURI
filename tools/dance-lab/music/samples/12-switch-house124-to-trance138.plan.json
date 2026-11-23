@@ -1,0 +1,22 @@
+{
+ "name": "12-switch-house124-to-trance138",
+ "crossfade_s": 2.0,
+ "parts": [
+  {
+   "part": 1,
+   "from_s": 0.0,
+   "to_s": 30.0,
+   "bpm": 124,
+   "source": "01-house-124",
+   "effect": ""
+  },
+  {
+   "part": 2,
+   "from_s": 30.0,
+   "to_s": 60.0,
+   "bpm": 138,
+   "source": "05-trance-138",
+   "effect": ""
+  }
+ ]
+}

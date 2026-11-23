@@ -1,0 +1,39 @@
+{
+  "note": "Music test samples for the dancing figure (ElevenLabs Eleven Music, local test material only - never in the repo or a package). 'requested' tempos are what we asked for; the measured tempo is in <name>.tempo.json.",
+  "samples": [
+    {"name": "01-house-124", "style": "House", "requested": "124 steady", "length_ms": 60000,
+     "prompt": "Instrumental classic house track at exactly 124 BPM, four-on-the-floor kick on every beat, off-beat open hi-hats, claps on 2 and 4, warm bassline, piano stabs. No vocals. Constant tempo, steady groove from the first second."},
+    {"name": "02-deephouse-118", "style": "Deep House", "requested": "118 steady", "length_ms": 60000,
+     "prompt": "Instrumental deep house at exactly 118 BPM, soft four-on-the-floor kick, shuffled hi-hats, deep sub bass, warm Rhodes chords, mellow late-night mood. No vocals. Constant tempo, steady groove from the first second."},
+    {"name": "03-hiphop-92", "style": "Hip-Hop", "requested": "92 steady", "length_ms": 60000,
+     "prompt": "Instrumental boom bap hip-hop beat at exactly 92 BPM, punchy kick and snare on 2 and 4, swung hi-hats, sampled piano loop, upright bass. No vocals, no rap. Constant tempo, the beat starts immediately."},
+    {"name": "04-chillout-80", "style": "Chillout", "requested": "80 steady", "length_ms": 60000,
+     "prompt": "Instrumental chillout downtempo track at exactly 80 BPM, soft kick and brushed snare, gentle pads, warm electric piano, relaxed. No vocals. Constant tempo, a clear soft beat from the start."},
+    {"name": "05-trance-138", "style": "Trance", "requested": "138 steady", "length_ms": 60000,
+     "prompt": "Instrumental uplifting trance at exactly 138 BPM, driving four-on-the-floor kick, rolling off-beat bassline, open hi-hats, bright supersaw leads and arpeggios. No vocals. Constant tempo, full beat from the start."},
+    {"name": "06-ramp-100-to-130", "style": "tempo ramp", "requested": "100 -> 110 -> 120 -> 130, 20 s each",
+     "plan": {"positive_global_styles": ["instrumental electronic dance music", "four-on-the-floor kick drum on every beat", "clear steady hi-hats", "bassline"],
+              "negative_global_styles": ["vocals", "singing", "rap", "silence", "ambient intro"],
+              "sections": [
+                {"section_name": "Part 1 at 100 BPM", "positive_local_styles": ["100 BPM", "steady kick on every beat"], "negative_local_styles": [], "duration_ms": 20000, "lines": []},
+                {"section_name": "Part 2 at 110 BPM", "positive_local_styles": ["110 BPM", "slightly faster", "steady kick on every beat"], "negative_local_styles": [], "duration_ms": 20000, "lines": []},
+                {"section_name": "Part 3 at 120 BPM", "positive_local_styles": ["120 BPM", "faster", "steady kick on every beat"], "negative_local_styles": [], "duration_ms": 20000, "lines": []},
+                {"section_name": "Part 4 at 130 BPM", "positive_local_styles": ["130 BPM", "fastest", "energetic", "steady kick on every beat"], "negative_local_styles": [], "duration_ms": 20000, "lines": []}]}},
+    {"name": "07-house124-to-hiphop90", "style": "genre switch", "requested": "House 124 for 30 s, then Hip-Hop 90 for 30 s",
+     "plan": {"positive_global_styles": ["instrumental", "clear drums throughout"],
+              "negative_global_styles": ["vocals", "singing", "rap", "silence"],
+              "sections": [
+                {"section_name": "House at 124 BPM", "positive_local_styles": ["classic house", "124 BPM", "four-on-the-floor kick", "off-beat hi-hats", "piano stabs"], "negative_local_styles": ["hip-hop"], "duration_ms": 30000, "lines": []},
+                {"section_name": "Hip-hop at 90 BPM", "positive_local_styles": ["boom bap hip-hop beat", "90 BPM", "kick and snare on 2 and 4", "swung hi-hats"], "negative_local_styles": ["house", "four-on-the-floor"], "duration_ms": 30000, "lines": []}]}},
+    {"name": "08-breakdown-drop-128", "style": "breakdown and drop", "requested": "128: groove 25 s, breakdown without drums 16 s, build-up 8 s, drop 20 s",
+     "plan": {"positive_global_styles": ["instrumental progressive house", "128 BPM"],
+              "negative_global_styles": ["vocals", "singing", "rap"],
+              "sections": [
+                {"section_name": "Groove", "positive_local_styles": ["full beat", "four-on-the-floor kick", "bassline", "hi-hats"], "negative_local_styles": [], "duration_ms": 25000, "lines": []},
+                {"section_name": "Breakdown", "positive_local_styles": ["no drums", "no kick", "only soft pads and piano", "quiet"], "negative_local_styles": ["kick drum", "drums", "percussion"], "duration_ms": 16000, "lines": []},
+                {"section_name": "Build-up", "positive_local_styles": ["snare roll building up", "rising riser", "tension"], "negative_local_styles": ["kick drum"], "duration_ms": 8000, "lines": []},
+                {"section_name": "Drop", "positive_local_styles": ["huge drop", "loud full beat", "four-on-the-floor kick", "big bassline", "energetic"], "negative_local_styles": [], "duration_ms": 20000, "lines": []}]}},
+    {"name": "09-trap-140-halftime", "style": "half-time (octave test)", "requested": "140 BPM trap, half-time feel (70)", "length_ms": 60000,
+     "prompt": "Instrumental trap beat at 140 BPM with a half-time feel: heavy 808 bass, snare on beat 3 of each bar, fast rolling hi-hat triplets, dark synth melody. No vocals, no rap. Constant tempo, the beat starts immediately."}
+  ]
+}

@@ -18,6 +18,10 @@ int ExportDancePreviewEngine(const std::string& outPath);
 int WriteEngineGolden();
 // dance/dance_probe.cpp (AIST spike branch): `unit_tests.exe --dance-probe` logs Hips yaw jumps of the AIST styles
 int DanceProbe();
+// dance/beat_replay.cpp (spike, diagnostics): `unit_tests.exe --beat-replay <figure-trace.csv> [soft recover lock]`
+int BeatReplay(int argc, char** argv);
+// dance/dance_preview.cpp (spike): `unit_tests.exe --dance-music <in.f32> <out.json> <log.csv> <label> <audio> [style]`
+int ExportDanceMusic(int argc, char** argv);
 
 int main(int argc, char** argv) {
     if (argc >= 3 && strcmp(argv[1], "--dance-preview") == 0)
@@ -26,6 +30,10 @@ int main(int argc, char** argv) {
         return ExportDancePreviewEngine(argv[2]);
     if (argc >= 2 && strcmp(argv[1], "--dance-probe") == 0)
         return DanceProbe();
+    if (argc >= 2 && strcmp(argv[1], "--dance-music") == 0)
+        return ExportDanceMusic(argc, argv);
+    if (argc >= 2 && strcmp(argv[1], "--beat-replay") == 0)
+        return BeatReplay(argc, argv);
     if (argc >= 2 && strcmp(argv[1], "--write-golden") == 0)
         return WriteEngineGolden();
     return RunAllTests();

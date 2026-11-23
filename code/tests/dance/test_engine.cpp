@@ -20,6 +20,9 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
+#include <nlohmann/json.hpp>
+#include <process.h>   // _getpid: per-process temp names (parallel worktrees)
 #include <new>
 #include <string>
 #include <type_traits>
@@ -52,6 +55,42 @@ namespace {
 
 fs::path Repo() { return fs::path(__FILE__).parent_path().parent_path().parent_path().parent_path(); }
 std::wstring ContentRoot() { return (Repo() / "content" / "dance").wstring(); }
+
+// SURI (spike): the shipped content without the recorded (Rokoko, tag mocap) dances - a temp copy with the rokoko
+// files left out of the index and the style pools. For the tests that measure the hand-made library's run lengths,
+// repeats and joint steps; the recorded dances move at the dancer's own speed and run up to 64 counts.
+std::wstring HandMadeContentRoot()
+{
+    static std::wstring cached;
+    if (!cached.empty()) return cached;
+    const fs::path src = Repo() / "content" / "dance";
+    const fs::path dst = fs::temp_directory_path() / ("md3-handmade-dance-" + std::to_string(_getpid()));
+    std::error_code ec;
+    fs::remove_all(dst, ec);
+    fs::copy(src, dst, fs::copy_options::recursive, ec);
+    for (const char* sub : { "motions/rokoko", "phrases/rokoko" }) fs::remove_all(dst / sub, ec);   // every file must be listed
+    fs::remove(dst / "styles" / "rokoko.json", ec);
+    auto read =[](const fs::path& f) { std::ifstream in(f); return nlohmann::json::parse(in, nullptr, false); };
+    auto write = [](const fs::path& f, const nlohmann::json& j) { std::ofstream out(f, std::ios::trunc); out << j.dump(2); };
+    auto recorded = [](const std::string& s) { return s.find("rokoko") != std::string::npos; };
+    nlohmann::json idx = read(dst / "index.json");
+    for (const char* key : { "styles", "phrases", "motions" }) {
+        nlohmann::json keep = nlohmann::json::array();
+        for (const auto& x : idx[key]) if (!recorded(x.get<std::string>())) keep.push_back(x);
+        idx[key] = keep;
+    }
+    write(dst / "index.json", idx);
+    for (const auto& x : idx["styles"]) {
+        const fs::path f = dst / fs::u8path(x.get<std::string>());
+        nlohmann::json st = read(f);
+        nlohmann::json pool = nlohmann::json::array();
+        for (const auto& e : st["phrasePool"]) if (!recorded(e["phrase"].get<std::string>())) pool.push_back(e);
+        st["phrasePool"] = pool;
+        write(f, st);
+    }
+    cached = dst.wstring();
+    return cached;
+}
 
 const double kMaxSpeedDegPerSec = 720;   // content/dance/tuning.json maxJointSpeedDegPerSec
 
@@ -91,10 +130,11 @@ const RigModel& DogRig()
     return rig;
 }
 
-bool Setup(DanceEngine* e, const RigModel& rig, const char* file, const Character* sidecar = nullptr)
+bool Setup(DanceEngine* e, const RigModel& rig, const char* file, const Character* sidecar = nullptr,
+           const std::wstring& root = std::wstring())
 {
     Diagnostics d;
-    if (!e->LoadContent(ContentRoot(), &d)) { printf("  content: %s", d.ToText().c_str()); return false; }
+    if (!e->LoadContent(root.empty() ? ContentRoot() : root, &d)) { printf("  content: %s", d.ToText().c_str()); return false; }
     if (rig.joints.empty()) return false;
     const CompatibilityReport rep = e->RegisterCharacter(rig, sidecar, file);
     if (rep.status != "OK") { printf("  register: %s\n", rep.status.c_str()); return false; }
@@ -301,7 +341,7 @@ TEST(TestEngine_T1_BoundariesOnBeat)
 TEST(TestEngine_T2_TempoStep)
 {
     DanceEngine e;
-    CHECK(Setup(&e, HumanRig(), "skeleton-30k-slim.glb"));
+    CHECK(Setup(&e, HumanRig(), "skeleton-30k-slim.glb", nullptr, HandMadeContentRoot()));
     e.Start(Session(11));
     Music mu;
     Pose out;
@@ -376,7 +416,9 @@ TEST(TestEngine_StatesPlayTaggedPhrases)
         const bool silent = t <= 2.0;
         const bool drop = t > 20.0 && t <= 20.5;
         const float conf = t > 35.0 ? 0.3f : 0.9f;
-        e.Update(mu.Step(dt, 124.f, conf, 0.6f, silent, drop), dt, &out);
+        MusicSnapshot ms = mu.Step(dt, 124.f, conf, 0.6f, silent, drop);
+        if (t > 35.0) ms.bpm = 0.f;   // the beat is lost: no tempo either (a held agreeing tempo would not free-run)
+        e.Update(ms, dt, &out);
         const EngineStatus s = e.Status();
         if (s.state == DanceState::Silence && !std::strcmp(s.phraseId, "core.idle")) idle = true;
         if (s.state == DanceState::WarmUp && !std::strcmp(s.phraseId, "core.warmup")) warm = true;
@@ -571,8 +613,8 @@ TEST(TestEngine_FirstFrameFadeUsesStateFadeSec)
 TEST(TestEngine_LongSessionNoAllocation)
 {
     DanceEngine human, dog;
-    CHECK(Setup(&human, HumanRig(), "skeleton-30k-slim.glb"));
-    CHECK(Setup(&dog, DogRig(), "dog.glb"));
+    CHECK(Setup(&human, HumanRig(), "skeleton-30k-slim.glb", nullptr, HandMadeContentRoot()));
+    CHECK(Setup(&dog, DogRig(), "dog.glb", nullptr, HandMadeContentRoot()));
     human.Start(Session(77));
     dog.Start(Session(78));
     Pose outH, outD;
@@ -590,8 +632,10 @@ TEST(TestEngine_LongSessionNoAllocation)
         static const float kBpm[3] = { 124.f, 90.f, 100.f };
         const bool silent = c > 200.0 && c <= 203.0;
         const bool drop = c > 120.0 && c <= 120.5;
-        const float conf = (c > 250.0 && c <= 262.0) ? 0.3f : 0.9f;
-        return mu->Step(dtS, kBpm[cycle % 3], conf, 0.6f, silent, drop);
+        const bool lost = c > 250.0 && c <= 262.0;   // the beat is lost: low confidence and no tempo
+        MusicSnapshot ms = mu->Step(dtS, kBpm[cycle % 3], lost ? 0.3f : 0.9f, 0.6f, silent, drop);
+        if (lost) ms.bpm = 0.f;
+        return ms;
     };
 
     // the hook counts while enabled (a self-check, so a zero below means something)
@@ -807,6 +851,56 @@ TEST(TestEngine_SamePhraseNoSelfFade)
 
 // Review M2 and M1: a SetStyle request shows in Status until it is applied at the next Normal planning; Start takes
 // SessionConfig.styleId and drops a pending request; LoadContent clears the style lock and the request.
+// SURI (spike): SetPhrase locks one dance; it starts at the next beat (not at the run end), holds through run ends,
+// and SessionConfig::phraseId does the same from Start
+TEST(TestEngine_PhraseLock)
+{
+    DanceEngine e;
+    CHECK(Setup(&e, HumanRig(), "skeleton-30k-slim.glb"));
+    e.Start(Session(6, "house.style"));
+    Music mu;
+    Pose out;
+    const float dt = 1.0f / 60.0f;
+    for (int f = 1; f <= 10 * 60; f++) e.Update(mu.Step(dt, 124.f, 0.9f, 0.6f), dt, &out);
+    CHECK(e.Status().state == DanceState::Normal);
+    CHECK(!e.Status().phraseLocked);
+    const char* want = "rokoko.party-step-1-loop";
+    e.SetPhrase(want);
+    CHECK(e.Status().phraseLocked);
+    int framesToSwitch = -1;
+    for (int f = 1; f <= 3 * 60; f++) {
+        e.Update(mu.Step(dt, 124.f, 0.9f, 0.6f), dt, &out);
+        if (!std::strcmp(e.Status().phraseId, want)) { framesToSwitch = f; break; }
+    }
+    printf("  phrase lock: playing after %d frames (one beat at 124 BPM = 29 frames)\n", framesToSwitch);
+    CHECK(framesToSwitch > 0 && framesToSwitch <= 31);
+    int normal = 0, other = 0;
+    for (int f = 1; f <= 40 * 60; f++) {
+        e.Update(mu.Step(dt, 124.f, 0.9f, 0.6f), dt, &out);
+        if (e.Status().state != DanceState::Normal) continue;
+        normal++;
+        if (std::strcmp(e.Status().phraseId, want) != 0) other++;
+    }
+    CHECK(normal > 20 * 60 && other == 0);
+    CHECK(PoseFinite(out));
+    e.SetPhrase("");
+    CHECK(!e.Status().phraseLocked);
+    e.SetPhrase("no.such-phrase");   // unknown: no lock
+    CHECK(!e.Status().phraseLocked);
+
+    SessionConfig s = Session(7, "hiphop.style");
+    s.phraseId = "rokoko.robot-full";
+    e.Stop();
+    e.Start(s);
+    CHECK(e.Status().phraseLocked);
+    bool seen = false;
+    for (int f = 1; f <= 30 * 60 && !seen; f++) {
+        e.Update(mu.Step(dt, 98.f, 0.9f, 0.6f), dt, &out);
+        seen = e.Status().state == DanceState::Normal && !std::strcmp(e.Status().phraseId, "rokoko.robot-full");
+    }
+    CHECK(seen);
+}
+
 TEST(TestEngine_PendingStyle)
 {
     DanceEngine e;
@@ -881,7 +975,7 @@ bool SwitchesAtLoop(const Registry& reg, const std::string& id)
 TEST(TestEngine_RunBoundaryBlends)
 {
     DanceEngine e;
-    CHECK(Setup(&e, HumanRig(), "skeleton-30k-slim.glb"));
+    CHECK(Setup(&e, HumanRig(), "skeleton-30k-slim.glb", nullptr, HandMadeContentRoot()));
     e.Start(Session(5, "deephouse.style"));
     Music mu;
     Pose out, prev;

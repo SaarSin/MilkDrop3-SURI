@@ -200,6 +200,11 @@ TEST(TestFigureSession_LoadShipped)
     for (int i = 0; i < 5 && i < s.DanceStyleCount(); i++) CHECK(s.DanceStyleId(i) == ids[i]);
     CHECK(s.DanceStyleName(0) == "House");
     CHECK(s.DanceStyleId(5).empty() && s.DanceStyleName(-1).empty());
+    // SURI (spike): the dances of a style (its pool order) and their menu names
+    CHECK(s.DanceCount(0) == 13 && s.DanceCount(1) == 17 && s.DanceCount(-1) == 0 && s.DanceCount(5) == 0);
+    CHECK(s.DanceId(0, 0) == "house.basic-eight" && s.DanceName(0, 0) == "Basic eight");   // derived from the id
+    CHECK(s.DanceId(0, 5) == "rokoko.party-full" && s.DanceName(0, 5) == "NPC Dancing Party (full dance)");
+    CHECK(s.DanceId(0, 13).empty() && s.DanceName(0, 13).empty());
     const FigurePlacement p = s.Placement();
     CHECK(std::isfinite(p.scale) && p.scale > 0.f);
     for (int k = 0; k < 3; k++) CHECK(std::isfinite(p.offset[k]));
