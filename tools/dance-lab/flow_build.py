@@ -164,7 +164,6 @@ def graph_json(pieces, style_map, piece_counts):
         out.append({"id": p["id"], "motion": "flow." + p["id"], "recording": p["slug"], "index": int(p["index"]),
                     "energy": round(float((e - lo) / span), 4), "foot0": int(p["foot0"]), "foot1": int(p["foot1"]),
                     "headingDeg": round(float(p["heading_deg"]), 2),
-                    "loopDist": round(pose_distance(p["end_e"], p["start_e"], JOINT_W), 2),
                     "edges": [{"to": x["to"], "dist": round(float(x["dist"]), 2), "natural": bool(x["natural"]),
                                "join": int(x["join"])} for x in p["edges"]]})
     return {"schemaVersion": "flow-1", "pieceCounts": int(piece_counts), "pieces": out,

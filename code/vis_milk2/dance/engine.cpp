@@ -148,7 +148,6 @@ void DanceEngine::Start(const SessionConfig& s)
     flowOn_ = s.flow && !flow_.Empty();
     walker_.Reset();
     flowPiece_ = -1;
-    flowRepeatLeft_ = 0;
     rootYaw_ = rootX_ = rootZ_ = 0.f;
 
     // the first run: WarmUp (the state machine's start state) at beat 0, faded in from the neutral pose
@@ -242,17 +241,6 @@ bool DanceEngine::FlowFor(int style) const
 
 bool DanceEngine::PlanFlow(int style, bool peak, RunPlan* plan)
 {
-    if (flowPiece_ >= 0 && flowPiece_ < (int)flow_.pieces.size() && flowRepeatLeft_ > 0) {
-        // user (2026-11-25): the move plays again (FlowTuning::repeats times in all), joined to itself over 1 count
-        flowRepeatLeft_--;
-        plan->phrase = -1;
-        plan->safeMotion = -1;
-        plan->countRate = 1.f;
-        plan->plays = 1;
-        plan->flowPiece = flowPiece_;
-        flowJoin_ = 1;
-        return true;
-    }
     static const std::string kAny;
     const bool has = style >= 0 && style < (int)reg_.styles.size() && flow_.StyleHasRecordings(reg_.styles[style].id);
     const std::string& id = has ? reg_.styles[style].id : kAny;
@@ -265,7 +253,6 @@ bool DanceEngine::PlanFlow(int style, bool peak, RunPlan* plan)
     plan->plays = 1;
     plan->flowPiece = pick.piece;
     flowJoin_ = pick.joinCounts;
-    flowRepeatLeft_ = flowTune_.repeats > 1 ? flowTune_.repeats - 1 : 0;
     return true;
 }
 
@@ -342,7 +329,6 @@ void DanceEngine::StartRun(const RunPlan& plan, PlanSource src, double startBeat
         runs_[in_].SetRoot(rootYaw_, rootX_, rootZ_);
     } else {
         flowPiece_ = -1;   // any other run: the walk starts again afterwards
-        flowRepeatLeft_ = 0;
         runs_[in_].Start(plan, startBeat, GridStartSec(startBeat));
     }
     history_.Push(plan.phrase);
@@ -429,9 +415,8 @@ void DanceEngine::Update(const MusicSnapshot& m, float dtSec, Pose* out)
         RunPlan plan;
         const PlanSource src = PlanFor(st, false, &plan);
         const RunPlayer& cur = runs_[in_];
-        // a flow piece never extends in place: a repeat restarts it with a join (its end is not its start)
-        const bool same = plan.flowPiece < 0 && cur.FlowPiece() < 0 &&
-                          plan.phrase == cur.Phrase() && plan.safeMotion == cur.SafeMotion() &&
+        const bool same = plan.phrase == cur.Phrase() && plan.safeMotion == cur.SafeMotion() &&
+                          plan.flowPiece == cur.FlowPiece() &&
                           SafeRate(plan.countRate) == cur.CountRate();   // Neutral -> Neutral counts too (no fade to itself)
         if (same) {
             // the same phrase (or safe motion) at the same rate: the run carries on in place, with no fade into

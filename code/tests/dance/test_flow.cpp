@@ -132,23 +132,3 @@ TEST(TestFlow_NoGraphFallsBack)
     CHECK(g.Empty());
     fs::remove_all(dst, ec);
 }
-
-// a new move prefers pieces that loop cleanly (each move repeats)
-TEST(TestFlow_WalkerPrefersLoopable)
-{
-    FlowGraph g;
-    g.pieces.push_back(MakePiece("a-00", "a", 0, 0.3f, { { 1, 10, false, 1 }, { 2, 10, false, 1 } }));
-    g.pieces.push_back(MakePiece("a-01", "a", 1, 0.3f, { { 0, 10, false, 1 } }));
-    g.pieces.push_back(MakePiece("a-02", "a", 2, 0.3f, { { 0, 10, false, 1 } }));
-    g.pieces[1].loopDist = 5.f;     // loops cleanly
-    g.pieces[2].loopDist = 60.f;    // a big seam at every repeat
-    g.Finish();
-    int clean = 0;
-    for (int i = 0; i < 400; i++) {
-        FlowWalker w;
-        SeededRandom rng(300 + i);
-        if (w.Next(g, 0, "", false, 0.3f, &rng).piece == 1) clean++;
-    }
-    printf("  loopable chosen %d of 400\n", clean);
-    CHECK(clean > 300);
-}

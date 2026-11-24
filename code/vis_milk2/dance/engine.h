@@ -186,7 +186,6 @@ private:
     bool flowOn_ = false;
     int flowPiece_ = -1;          // the last piece started (-1: the walk starts again)
     int flowJoin_ = 1;            // the join counts of the last PlanFlow
-    int flowRepeatLeft_ = 0;      // plays of the current move still to come (FlowTuning::repeats)
     float rootYaw_ = 0.f, rootX_ = 0.f, rootZ_ = 0.f;
 };
 

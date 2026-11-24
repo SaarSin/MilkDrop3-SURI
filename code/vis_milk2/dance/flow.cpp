@@ -72,7 +72,6 @@ bool LoadFlowGraph(const std::filesystem::path& root, const Registry& reg, FlowG
             p.foot0 = pj.value("foot0", 0);
             p.foot1 = pj.value("foot1", 0);
             p.headingDeg = pj.value("headingDeg", 0.f);
-            p.loopDist = pj.value("loopDist", 0.f);
             if (p.motion >= 0)
                 for (const Track& t : reg.motions[p.motion].tracks) {
                     if (t.joint != Joint::Hips || t.keyframes.empty()) continue;
@@ -154,7 +153,6 @@ FlowPick FlowWalker::Next(const FlowGraph& g, int current, const std::string& st
         }
         const double de = ((double)p.energy - (double)energyTarget) / 0.25;
         s *= std::exp(-de * de);
-        s *= std::exp(-(double)p.loopDist / (double)g.distScale);   // every move repeats: prefer clean loops
         if (!g.InStyle(t, styleId)) s *= (styleLocked || (fromAny && styleHas)) ? 0.0 : 0.3;   // a start is in the style
         return s * Novelty(t);
     };
