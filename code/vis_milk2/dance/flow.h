@@ -28,6 +28,7 @@ struct FlowPiece {
     // from the motion's Hips tracks (LoadFlowGraph): yaw (deg) at the first and last key, translation x/z (H) at the
     // last key (the piece starts at x = z = 0)
     float startYawDeg = 0, endYawDeg = 0, endX = 0, endZ = 0;
+    float loopDist = 0;        // the seam when the piece repeats (its end against its own start), graph units
 };
 
 // Flow-mode tuning (spike: constants, not in tuning.json yet)
@@ -38,6 +39,7 @@ struct FlowTuning {
     float recentreCounts = 16.f;  // time constant of the pull back to the stage centre and to the camera
     float radiusH = 0.25f;        // the root offset never leaves this radius (figure heights)
     float headingMaxDeg = 45.f;   // the root heading never turns further from the camera than this
+    int repeats = 4;              // user (2026-11-25): every move plays this many times in a row
 };
 
 struct FlowGraph {
@@ -63,7 +65,7 @@ public:
     // The next piece after `current` (-1: any piece of the style). Score per candidate:
     // exp(-dist / distScale) * (natural ? 1.5 : 1) * exp(-((energy - target) / 0.25)^2) * pref * novelty;
     // pref = 1 for the style's recordings ("" = all), else 0.3, or 0 when styleLocked (if every edge then scores 0,
-    // the closest edge is taken); novelty = 0.05 within 16 counts of its last play, 0.5 within 32, else 1.
+    // the closest edge is taken) * exp(-loopDist / distScale) (moves repeat: clean loops first); novelty = 0.05 within 16 counts of its last play, 0.5 within 32, else 1.
     // Allocation-free. A piece without edges gives {-1, 1}.
     FlowPick Next(const FlowGraph& g, int current, const std::string& styleId, bool styleLocked, float energyTarget,
                   SeededRandom* rng) const;

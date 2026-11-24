@@ -136,8 +136,17 @@ class GraphTests(unittest.TestCase):
         for k in ("id", "motion", "recording", "index", "energy", "foot0", "foot1", "headingDeg", "edges"):
             self.assertIn(k, p0)
         self.assertEqual(p0["motion"], "flow." + p0["id"])
+        self.assertIn("loopDist", p0)   # the seam when the piece repeats: its end against its own start
         for e in p0["edges"]:
             self.assertEqual(set(e), {"to", "dist", "natural", "join"})
+
+    def test_graph_json_loop_dist(self):
+        ps = [piece("a", 0, 0, 30), piece("a", 1, 30, 30)]
+        kept, _ = fb.build_graph(ps, min_out=1)
+        g = fb.graph_json(kept, {}, 4)
+        d = {p["id"]: p["loopDist"] for p in g["pieces"]}
+        self.assertAlmostEqual(d["a-00"], 30.0, places=1)   # Spine 30 deg at the end, 0 at the start, weight 1
+        self.assertAlmostEqual(d["a-01"], 0.0, places=3)
 
 
 if __name__ == "__main__":

@@ -5,3 +5,6 @@ third_party/d3dx/
 .vs/
 *.user
 .superpowers/
+
+# Python bytecode
+__pycache__/

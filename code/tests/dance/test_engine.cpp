@@ -1106,7 +1106,7 @@ TEST(TestFlow_EnginePlaysPieces)
         if (s.state != DanceState::Normal) continue;
         normalFrames++;
         if (s.flow && !std::strncmp(s.phraseId, "flow.", 5)) flowFrames++;
-        const int p = e.FlowRoot().piece;
+        const int p = (int)e.RunInfo().runsStarted;
         if (p != last) { if (last != -2) changes++; last = p; }
     }
     printf("  flow: %d of %d Normal frames on pieces, %d piece changes in 60 s\n", flowFrames, normalFrames, changes);
@@ -1133,7 +1133,7 @@ TEST(TestFlow_JoinFollowsGraph)
         }
     }
     printf("  flow joins: %d, off the graph %d\n", joins, bad);
-    CHECK(joins >= 10 && bad == 0);
+    CHECK(joins >= 8 && bad == 0);
 }
 
 // the root base stays within the re-centre radius; at a join the Hips move no more than inside a piece
@@ -1265,4 +1265,31 @@ TEST(TestFlow_AutoNeverClassic)
     }
     printf("  auto flow at 140 BPM (style %s): %d Normal frames, %d Classic\n", e.Status().styleId, normal, classic);
     CHECK(normal > 30 * 60 && classic == 0);
+}
+
+// user (2026-11-25): every move plays 4 times in a row before the next one
+TEST(TestFlow_RepeatsEachMove)
+{
+    DanceEngine e;
+    CHECK(Setup(&e, HumanRig(), "skeleton-30k-slim.glb"));
+    e.Start(FlowSession(28));
+    Music mu;
+    Pose out;
+    const float dt = 1.0f / 60.0f;
+    std::vector<int> starts;   // the piece of every run start in Normal
+    long long runs = -1;
+    for (int f = 1; f <= 120 * 60; f++) {
+        e.Update(mu.Step(dt, 124.f, 0.9f, 0.6f), dt, &out);
+        if (e.Status().state != DanceState::Normal) { runs = e.RunInfo().runsStarted; continue; }
+        if (e.RunInfo().runsStarted != runs) { runs = e.RunInfo().runsStarted; starts.push_back(e.FlowRoot().piece); }
+    }
+    std::vector<int> groups;   // lengths of the runs of one piece
+    for (size_t i = 0; i < starts.size(); i++) {
+        if (i == 0 || starts[i] != starts[i - 1]) groups.push_back(1); else groups.back()++;
+    }
+    int full = 0, wrong = 0;
+    for (size_t i = 1; i + 1 < groups.size(); i++) { if (groups[i] == FlowTuning{}.repeats) full++; else wrong++; }
+    printf("  flow repeats: %d piece starts, %d moves, %d inner moves of %d plays, %d other\n", (int)starts.size(),
+           (int)groups.size(), full, FlowTuning{}.repeats, wrong);
+    CHECK(full >= 5 && wrong == 0);
 }
