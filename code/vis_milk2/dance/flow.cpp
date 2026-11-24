@@ -158,6 +158,11 @@ FlowPick FlowWalker::Next(const FlowGraph& g, int current, const std::string& st
     };
     double sum = 0;
     for (int k = 0; k < count; k++) sum += score(k);
+    if (!(sum > 0.0) && !fromAny && styleLocked && styleHas) {
+        // every edge leaves the locked style: back into it - a piece of the style, joined over 2 counts
+        const FlowPick p = Next(g, -1, styleId, true, energyTarget, rng);
+        return { p.piece, 2 };
+    }
     if (!(sum > 0.0)) {
         if (fromAny) return { 0, 1 };
         int best = 0;   // every edge leaves the locked style: the closest one

@@ -42,6 +42,7 @@
 #include "dance/compose.h"
 #include "dance/content_json.h"
 #include "dance/engine.h"
+#include "dance/flow.h"
 #include "dance/music.h"
 #include "dance/musical_clock.h"
 #include "dance/runs.h"
@@ -415,6 +416,26 @@ struct Exporter {
         if (!ExportEngine("Auto", cfg, script, 0.0, 0, &clip, &seq)) return false;
         runs->push_back(clip);
         if (seqs) seqs->push_back("Auto: " + seq);
+        // SURI (spike): flow dance - one run per style that has recordings, and the Auto script in flow mode
+        FlowGraph g;
+        Diagnostics fd;
+        LoadFlowGraph(Repo() / "content" / "dance", reg, &g, &fd);
+        for (const Style& st : reg.styles) {
+            if (st.role == "core" || !g.StyleHasRecordings(st.id)) continue;
+            SessionConfig fc; fc.styleId = st.id; fc.seed = 1; fc.flow = true;
+            std::vector<Seg> fs{ { 1.0, 0.5f * (st.bpmMin + st.bpmMax), 0.6f, false, false } };
+            std::string fseq, fclip;
+            if (!ExportEngine("Flow: " + st.name, fc, fs, 25.0, 64, &fclip, &fseq)) return false;
+            runs->push_back(fclip);
+            if (seqs) seqs->push_back("Flow: " + st.name + ": " + fseq);
+        }
+        if (!g.Empty()) {
+            SessionConfig fc; fc.seed = 1; fc.flow = true;
+            std::string fseq, fclip;
+            if (!ExportEngine("Flow: Auto", fc, script, 0.0, 0, &fclip, &fseq)) return false;
+            runs->push_back(fclip);
+            if (seqs) seqs->push_back("Flow: Auto: " + fseq);
+        }
         return true;
     }
 };
@@ -534,6 +555,7 @@ int ExportDanceMusic(int argc, char** argv)
     if (!ex.Init()) { fprintf(stderr, "dance-music: %s\n", ex.error.c_str()); return 3; }
     SessionConfig cfg; cfg.seed = 1; cfg.activity = 0.65f;
     if (argc >= 8) cfg.styleId = argv[7];
+    cfg.flow = !(argc >= 9 && std::string(argv[8]) == "classic");   // SURI (spike): flow dance unless "classic"
     std::string clip, log;
     if (!ex.ExportEngineAudio(argv[5], argv[6], pcm, 44100, cfg, &clip, &log)) { fprintf(stderr, "dance-music: %s\n", ex.error.c_str()); return 4; }
     const char* tail = ",\"model\":\"skeleton-30k-slim.glb\",\"activity\":0.65,\"clips\":[";
@@ -650,8 +672,8 @@ TEST(TestPreview_EngineExport)
         for (const nlohmann::json& c : one["clips"]) j["clips"].push_back(c);
     }
     CHECK(j["format"] == 2);
-    int engineClips = 0;
-    bool house = false, auto_ = false;
+    int engineClips = 0, flowClips = 0;
+    bool house = false, auto_ = false, flowAuto = false;
     for (const nlohmann::json& c : j["clips"]) {
         if (c["kind"] != "engine") continue;
         engineClips++;
@@ -679,13 +701,30 @@ TEST(TestPreview_EngineExport)
         CHECK(beatsSorted);
         CHECK(c["rot"].size() == (size_t)c["frames"].get<int>() * c["joints"].size() * 4);
         if (c["styleName"] == "House") { house = true; CHECK(phrases.size() >= 2); }
-        if (c["styleName"] == "Auto") { auto_ = true; CHECK(silence); CHECK(peak); CHECK(c["frames"].get<int>() == 3300); }
+        const std::string name = c["styleName"].get<std::string>();
+        if (name.rfind("Flow: ", 0) == 0) {   // SURI (spike): flow runs dance on pieces in Normal
+            flowClips++;
+            int pieces = 0;
+            for (const std::string& ph : phrases) if (ph.rfind("flow.", 0) == 0) pieces++;
+            CHECK(pieces >= 4);
+        }
+        if (name == "Auto" || name == "Flow: Auto") {
+            if (name == "Auto") auto_ = true; else flowAuto = true;
+            CHECK(silence); CHECK(peak); CHECK(c["frames"].get<int>() == 3300);
+        }
         else CHECK(c["counts"] == 64);
     }
     Exporter ex;
     CHECK(ex.Init());
     int dance = 0;
     for (const Style& st : ex.reg.styles) if (st.role != "core") dance++;
-    CHECK(engineClips == dance + 1);
-    CHECK(house && auto_);
+    FlowGraph g;
+    Diagnostics fd;
+    CHECK(LoadFlowGraph(Repo() / "content" / "dance", ex.reg, &g, &fd));
+    int flowStyles = 0;
+    for (const Style& st : ex.reg.styles) if (st.role != "core" && g.StyleHasRecordings(st.id)) flowStyles++;
+    printf("  preview: %d engine clips, %d flow clips (%d flow styles + Flow: Auto)\n", engineClips, flowClips, flowStyles);
+    CHECK(engineClips == dance + 1 + flowStyles + 1);
+    CHECK(flowClips == flowStyles + 1);
+    CHECK(house && auto_ && flowAuto);
 }

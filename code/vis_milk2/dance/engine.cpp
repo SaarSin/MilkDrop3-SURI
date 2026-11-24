@@ -233,14 +233,17 @@ PlanSource DanceEngine::PlanFor(DanceState st, bool returning, RunPlan* plan)
 bool DanceEngine::FlowFor(int style) const
 {
     if (!flowOn_) return false;
-    if (style < 0 || style >= (int)reg_.styles.size()) return true;
+    // only a style locked from the menu that has no recordings (trance) plays Classic; in Auto a detected style
+    // without recordings just has no preference (the detector misreads House as Trance - no switch to Classic)
+    if (lockedStyle_ < 0 || style < 0 || style >= (int)reg_.styles.size()) return true;
     return flow_.StyleHasRecordings(reg_.styles[style].id);
 }
 
 bool DanceEngine::PlanFlow(int style, bool peak, RunPlan* plan)
 {
     static const std::string kAny;
-    const std::string& id = (style >= 0 && style < (int)reg_.styles.size()) ? reg_.styles[style].id : kAny;
+    const bool has = style >= 0 && style < (int)reg_.styles.size() && flow_.StyleHasRecordings(reg_.styles[style].id);
+    const std::string& id = has ? reg_.styles[style].id : kAny;
     const float target = (peak ? flowTune_.energyPeak : flowTune_.energyCalm) + energy_ * flowTune_.energyMusic;
     const FlowPick pick = walker_.Next(flow_, flowPiece_, id, lockedStyle_ >= 0, target, &rng_);
     if (pick.piece < 0 || flow_.pieces[pick.piece].motion < 0) return false;

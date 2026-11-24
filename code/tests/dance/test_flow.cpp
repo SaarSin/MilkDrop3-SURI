@@ -86,8 +86,12 @@ TEST(TestFlow_WalkerLockedStyle)
     FlowWalker w;
     SeededRandom rng(5);
     for (int i = 0; i < 300; i++) CHECK(g.pieces[w.Next(g, 0, "s.a", true, 0.3f, &rng).piece].recording == "a");
-    // b-01 has only an edge into b: locked to s.a it still has to go there (the best cross edge)
-    for (int i = 0; i < 50; i++) CHECK(w.Next(g, 4, "s.a", true, 0.3f, &rng).piece == 3);
+    // b-01 has only an edge into b: locked to s.a the walk goes back into the style (a piece of "a", 2-count join)
+    // instead of staying outside it
+    for (int i = 0; i < 50; i++) {
+        const FlowPick p = w.Next(g, 4, "s.a", true, 0.3f, &rng);
+        CHECK(g.pieces[p.piece].recording == "a" && p.joinCounts == 2);
+    }
     CHECK(g.StyleHasRecordings("s.a") && !g.StyleHasRecordings("s.none"));
 }
 

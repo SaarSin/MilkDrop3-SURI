@@ -1245,3 +1245,24 @@ TEST(TestFlow_LockedDanceUnchanged)
     }
     CHECK(normal > 20 * 60 && other == 0);
 }
+
+// Auto flow never drops to Classic, even when the detected style has no recordings (trance at 140 BPM)
+TEST(TestFlow_AutoNeverClassic)
+{
+    DanceEngine e;
+    CHECK(Setup(&e, HumanRig(), "skeleton-30k-slim.glb"));
+    e.Start(FlowSession(27));
+    Music mu;
+    Pose out;
+    const float dt = 1.0f / 60.0f;
+    int normal = 0, classic = 0;
+    for (int f = 1; f <= 60 * 60; f++) {
+        e.Update(mu.Step(dt, 140.f, 0.9f, 0.8f), dt, &out);
+        const EngineStatus s = e.Status();
+        if (f < 10 * 60 || s.state != DanceState::Normal) continue;
+        normal++;
+        if (!s.flow) classic++;
+    }
+    printf("  auto flow at 140 BPM (style %s): %d Normal frames, %d Classic\n", e.Status().styleId, normal, classic);
+    CHECK(normal > 30 * 60 && classic == 0);
+}
