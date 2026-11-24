@@ -48,6 +48,11 @@ public:
     // touches), plays = 1, countRate = 1. An unusable or out-of-range motion gives an empty 8-count run.
     // nowSec as Start. Allocates nothing (the synthetic layer is built in Bind).
     void StartSafe(int motion, double startBeat, double nowSec);
+    // SURI (spike, flow dance): one piece - the motion as a one-layer primary run of lengthCounts counts, plays = 1,
+    // countRate = 1, no minimum hold (minRunSec does not apply). Allocates nothing.
+    void StartPiece(int piece, int motion, int lengthCounts, double startBeat, double nowSec);
+    // The root base its layers carry (ActiveLayer::root); cleared by every Start.
+    void SetRoot(float yawDeg, float x, float z);
 
     // Continues the current run past its end instead of starting the same phrase again: adds `plays` whole phrases
     // (< 1 counts as 1) to the run end and measures a new minimum hold from boundarySec (the time of the boundary just
@@ -87,6 +92,7 @@ public:
 
     int Phrase() const { return phrase_; }        // registry phrase index; -1 for the safe motion and Neutral
     int SafeMotion() const { return safeMotion_; } // registry motion index of a safe-motion run, else -1
+    int FlowPiece() const { return piece_; }       // the flow piece of a piece run, else -1
     float CountRate() const { return countRate_; }
     double StartBeat() const { return startBeat_; }
     int Plays() const { return plays_; }           // as planned (before the minimum hold)
@@ -115,6 +121,7 @@ private:
     void Clear(double startBeat, double nowSec);
     bool AddLayer(int motion, bool accent, float weight, unsigned regionMask, float start, float end, bool stretch);
     double EndCounts(double nowSec) const;
+    double MinRunSec() const { return piece_ >= 0 ? 0.0 : minRunSec_; }
 
     const RigModel* rig_;
     const Registry* reg_;
@@ -132,6 +139,9 @@ private:
     Slot slots_[kMaxComposeLayers];
     ClipPlayer players_[kMaxComposeLayers];
     Layer safeLayer_;          // StartSafe's synthetic layer (no regions: every region the motion touches), from Bind
+    int piece_;                // StartPiece: the flow piece, else -1
+    bool root_;
+    float rootYaw_, rootX_, rootZ_;
 };
 
 // 8.5: the length of a fade into a phrase, in seconds: crossfadeCounts * 60 / bpmS, clamped to f.minSec..f.maxSec.

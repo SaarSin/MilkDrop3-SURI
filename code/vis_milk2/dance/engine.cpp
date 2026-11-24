@@ -64,6 +64,11 @@ bool DanceEngine::LoadContent(const std::wstring& root, Diagnostics* diag)
     if (!dance::LoadContent(std::filesystem::path(root), &next, d)) return false;
     reg_ = std::move(next);
     content_ = true;
+    {
+        // SURI (spike): the flow graph; a broken graph only disables flow mode (its diagnostics stay local)
+        Diagnostics fd;
+        if (!LoadFlowGraph(std::filesystem::path(root), reg_, &flow_, &fd)) flow_ = FlowGraph{};
+    }
     registered_ = false;          // the bound indices belong to the old registry
     rigUnsupported_ = false;
     rig_ = nullptr;
@@ -140,6 +145,10 @@ void DanceEngine::Start(const SessionConfig& s)
     confidence_ = 0;
     runsStarted_ = runsContinued_ = 0;
     in_ = 0;
+    flowOn_ = s.flow && !flow_.Empty();
+    walker_.Reset();
+    flowPiece_ = -1;
+    rootYaw_ = rootX_ = rootZ_ = 0.f;
 
     // the first run: WarmUp (the state machine's start state) at beat 0, faded in from the neutral pose
     for (size_t j = 0; j < visible_.local.size(); j++) visible_.local[j] = bc_.neutral.local[j];
@@ -184,6 +193,12 @@ PlanSource DanceEngine::PlanFor(DanceState st, bool returning, RunPlan* plan)
 {
     const float bpmS = clock_.SmoothedBpm();
     const Tuning& t = reg_.tuning;
+    plan->flowPiece = -1;
+    // SURI (spike): flow mode - WarmUp and Peak walk the graph too (Silence keeps core idle)
+    if (st != DanceState::Normal && st != DanceState::Silence && lockedPhrase_ < 0) {
+        const int fs = lockedStyle_ >= 0 ? lockedStyle_ : style_;
+        if (FlowFor(fs) && PlanFlow(fs, st == DanceState::Peak, plan)) return PlanSource::Pool;
+    }
     if (st != DanceState::Normal)   // Silence, WarmUp, Peak: a core phrase with the state's tag (style lock or not)
         return PlanRun(reg_, bc_, coreStyle_, StateTag(st), bpmS, energy_, activity_, history_, &rng_, plan);
 
@@ -211,7 +226,84 @@ PlanSource DanceEngine::PlanFor(DanceState st, bool returning, RunPlan* plan)
         plan->safeMotion = -1;
         return PlanSource::Pool;
     }
+    if (FlowFor(style_) && PlanFlow(style_, false, plan)) return PlanSource::Pool;   // SURI (spike): flow mode
     return PlanRun(reg_, bc_, style_, nullptr, bpmS, energy_, activity_, history_, &rng_, plan);
+}
+
+bool DanceEngine::FlowFor(int style) const
+{
+    if (!flowOn_) return false;
+    if (style < 0 || style >= (int)reg_.styles.size()) return true;
+    return flow_.StyleHasRecordings(reg_.styles[style].id);
+}
+
+bool DanceEngine::PlanFlow(int style, bool peak, RunPlan* plan)
+{
+    static const std::string kAny;
+    const std::string& id = (style >= 0 && style < (int)reg_.styles.size()) ? reg_.styles[style].id : kAny;
+    const float target = (peak ? flowTune_.energyPeak : flowTune_.energyCalm) + energy_ * flowTune_.energyMusic;
+    const FlowPick pick = walker_.Next(flow_, flowPiece_, id, lockedStyle_ >= 0, target, &rng_);
+    if (pick.piece < 0 || flow_.pieces[pick.piece].motion < 0) return false;
+    plan->phrase = -1;
+    plan->safeMotion = -1;
+    plan->countRate = 1.f;
+    plan->plays = 1;
+    plan->flowPiece = pick.piece;
+    flowJoin_ = pick.joinCounts;
+    return true;
+}
+
+namespace {
+float WrapDeg(float a) { a = std::fmod(a + 180.f, 360.f); if (a < 0.f) a += 360.f; return a - 180.f; }
+}
+
+void DanceEngine::StartFlowRoot(int piece)
+{
+    const FlowPiece& q = flow_.pieces[piece];
+    if (flowPiece_ >= 0 && flowPiece_ < (int)flow_.pieces.size()) {
+        // continue where the last piece ended: its end heading and spot, in the stage frame
+        const FlowPiece& p = flow_.pieces[flowPiece_];
+        const float a = rootYaw_ * 3.14159265f / 180.f;
+        const float c = std::cos(a), s = std::sin(a);
+        rootX_ += c * p.endX + s * p.endZ;
+        rootZ_ += -s * p.endX + c * p.endZ;
+        rootYaw_ = WrapDeg(rootYaw_ + p.endYawDeg - q.startYawDeg);
+        const float r = std::sqrt(rootX_ * rootX_ + rootZ_ * rootZ_);
+        if (r > flowTune_.radiusH) { rootX_ *= flowTune_.radiusH / r; rootZ_ *= flowTune_.radiusH / r; }
+    } else {
+        rootYaw_ = WrapDeg(-q.startYawDeg);   // a walk start faces the camera; the spot is kept
+    }
+    flowPiece_ = piece;
+    walker_.Played(piece, (float)flow_.pieceCounts);
+}
+
+void DanceEngine::UpdateFlowRoot(float dt, float bpmS)
+{
+    const int piece = runs_[in_].FlowPiece();
+    if (piece < 0 || piece >= (int)flow_.pieces.size()) return;
+    const FlowPiece& q = flow_.pieces[piece];
+    const float bpm = (std::isfinite(bpmS) && bpmS > 1.f) ? bpmS : 120.f;
+    const float tau = flowTune_.recentreCounts * 60.f / bpm;
+    const float k = tau > 0.f ? std::exp(-dt / tau) : 0.f;
+    rootX_ *= k;
+    rootZ_ *= k;
+    const float r = std::sqrt(rootX_ * rootX_ + rootZ_ * rootZ_);
+    if (r > flowTune_.radiusH) { rootX_ *= flowTune_.radiusH / r; rootZ_ *= flowTune_.radiusH / r; }
+    // the heading: the piece's middle heading pulled toward the camera
+    const float mid = 0.5f * (q.startYawDeg + q.endYawDeg);
+    float h = WrapDeg(rootYaw_ + mid) * k;
+    if (h > flowTune_.headingMaxDeg) h = flowTune_.headingMaxDeg;
+    if (h < -flowTune_.headingMaxDeg) h = -flowTune_.headingMaxDeg;
+    rootYaw_ = WrapDeg(h - mid);
+    runs_[in_].SetRoot(rootYaw_, rootX_, rootZ_);
+}
+
+FlowRootInfo DanceEngine::FlowRoot() const
+{
+    FlowRootInfo f;
+    f.piece = started_ ? runs_[in_].FlowPiece() : -1;
+    f.x = rootX_; f.z = rootZ_; f.yawDeg = rootYaw_;
+    return f;
 }
 
 double DanceEngine::GridStartSec(double startBeat) const
@@ -227,7 +319,15 @@ void DanceEngine::StartRun(const RunPlan& plan, PlanSource src, double startBeat
 {
     runs_[in_].SetFadingOut();   // 7.5 rule 5 with 8.5: the outgoing run keeps wrapping its tails during the fade
     in_ = 1 - in_;               // the playing run becomes the outgoing one
-    runs_[in_].Start(plan, startBeat, GridStartSec(startBeat));
+    if (plan.flowPiece >= 0 && plan.flowPiece < (int)flow_.pieces.size()) {
+        StartFlowRoot(plan.flowPiece);
+        runs_[in_].StartPiece(plan.flowPiece, flow_.pieces[plan.flowPiece].motion, flow_.pieceCounts, startBeat,
+                              GridStartSec(startBeat));
+        runs_[in_].SetRoot(rootYaw_, rootX_, rootZ_);
+    } else {
+        flowPiece_ = -1;   // any other run: the walk starts again afterwards
+        runs_[in_].Start(plan, startBeat, GridStartSec(startBeat));
+    }
     history_.Push(plan.phrase);
     source_ = src;
     runsStarted_++;
@@ -271,6 +371,8 @@ void DanceEngine::Update(const MusicSnapshot& m, float dtSec, Pose* out)
         countsInStyle_ += (beat - beat0) * (double)runs_[in_].CountRate();
     }
 
+    UpdateFlowRoot(dt, bpmS);   // SURI (spike): the playing piece's re-centre
+
     // 3. a state change interrupts the run at once
     if (sc.changed) {
         RunPlan plan;
@@ -311,6 +413,7 @@ void DanceEngine::Update(const MusicSnapshot& m, float dtSec, Pose* out)
         const PlanSource src = PlanFor(st, false, &plan);
         const RunPlayer& cur = runs_[in_];
         const bool same = plan.phrase == cur.Phrase() && plan.safeMotion == cur.SafeMotion() &&
+                          plan.flowPiece == cur.FlowPiece() &&
                           SafeRate(plan.countRate) == cur.CountRate();   // Neutral -> Neutral counts too (no fade to itself)
         if (same) {
             // the same phrase (or safe motion) at the same rate: the run carries on in place, with no fade into
@@ -328,10 +431,19 @@ void DanceEngine::Update(const MusicSnapshot& m, float dtSec, Pose* out)
             for (int i = 0; i < nIn; i++) layersOut_[i] = layersIn_[i];   // this frame's outgoing layers
             nOut = nIn;
             outDone = true;
+            if (plan.flowPiece >= 0) {
+                // SURI (spike): a flow join fades from the frozen pose (the end of the last piece, which the next one
+                // starts near) over the edge's join counts - no minimum fade, and the ended piece does not wrap
+                const float bpm = (std::isfinite(bpmS) && bpmS > 1.f) ? bpmS : 120.f;
+                float sec = (float)flowJoin_ * 60.f / bpm;
+                if (sec < 0.1f) sec = 0.1f;
+                fade_.Retarget(visible_, sec);
+            } else {
             const float counts = plan.phrase >= 0 ? reg_.phrases[plan.phrase].crossfadeCounts : kSafeCrossfadeCounts;
             const float sec = CrossfadeSeconds(counts, bpmS, reg_.tuning.fade);   // fixed from now on (13.3)
             if (fade_.Active()) fade_.Retarget(visible_, sec);
             else fade_.Start(sec);
+            }
             StartRun(plan, src, endBeat, false);
             nIn = UpdateRun(in_, dt, layersIn_);
         }
@@ -379,6 +491,12 @@ EngineStatus DanceEngine::Status() const
     s.styleName = hasStyle ? reg_.styles[style_].name.c_str() : "";
     const int ph = started_ ? runs_[in_].Phrase() : -1;
     s.phraseId = (ph >= 0 && ph < (int)reg_.phrases.size()) ? reg_.phrases[ph].id.c_str() : "";
+    const int fp = started_ ? runs_[in_].FlowPiece() : -1;
+    s.flow = fp >= 0 && fp < (int)flow_.pieces.size();
+    if (s.flow) {
+        const int mi = flow_.pieces[fp].motion;
+        s.phraseId = (mi >= 0 && mi < (int)reg_.motions.size()) ? reg_.motions[mi].id.c_str() : "";
+    }
     s.styleLocked = lockedStyle_ >= 0;
     s.phraseLocked = lockedPhrase_ >= 0;
     s.stylePending = stylePending_;

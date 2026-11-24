@@ -312,6 +312,15 @@ void PoseComposer::ComposeLayers(const Registry& reg, const ActiveLayer* layers,
             const double c = std::isfinite(sl.l->count) ? sl.l->count : 0.0;
             const float span = std::isfinite(sl.l->span) ? sl.l->span : 0.f;
             EvaluateTracks(*sl.m, c, span, sl.l->stretch, &deltas_[s]);
+            if (sl.l->root) {
+                JointDelta& h = deltas_[s].joint[(int)Joint::Hips];
+                const Quat y = FromEulerDeg(0.f, sl.l->rootYawDeg, 0.f);
+                h.rot = h.hasRot ? Normalize(Mul(y, h.rot)) : y;
+                h.hasRot = true;
+                const Vec3 t = h.hasTrans ? Rotate(y, h.transH) : Vec3{ 0.f, 0.f, 0.f };
+                h.transH = Vec3{ t.x + sl.l->rootX, t.y, t.z + sl.l->rootZ };
+                h.hasTrans = true;
+            }
         }
     }
 

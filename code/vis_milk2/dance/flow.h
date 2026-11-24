@@ -25,6 +25,19 @@ struct FlowPiece {
     int foot0 = 0, foot1 = 0;  // weight foot at start / end (0 left, 1 right)
     float headingDeg = 0;      // Hips yaw end - start
     std::vector<FlowEdge> edges;
+    // from the motion's Hips tracks (LoadFlowGraph): yaw (deg) at the first and last key, translation x/z (H) at the
+    // last key (the piece starts at x = z = 0)
+    float startYawDeg = 0, endYawDeg = 0, endX = 0, endZ = 0;
+};
+
+// Flow-mode tuning (spike: constants, not in tuning.json yet)
+struct FlowTuning {
+    float energyCalm = 0.3f;      // the walker's energy target in Normal
+    float energyPeak = 0.6f;      // ... in Peak
+    float energyMusic = 0.15f;    // music energy (0..1) moves the target by at most this much
+    float recentreCounts = 16.f;  // time constant of the pull back to the stage centre and to the camera
+    float radiusH = 0.25f;        // the root offset never leaves this radius (figure heights)
+    float headingMaxDeg = 45.f;   // the root heading never turns further from the camera than this
 };
 
 struct FlowGraph {

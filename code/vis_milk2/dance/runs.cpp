@@ -22,7 +22,7 @@ float TrackLeadCounts(float smoothingSec, float bpmS, float countRate)
 RunPlayer::RunPlayer()
     : rig_(nullptr), reg_(nullptr), bc_(nullptr), phrase_(-1), safeMotion_(-1), countRate_(1.f), plays_(1),
       length_(8), endPlays_(1), startBeat_(0), startSec_(0), lastRunCount_(0), minRunSec_(0), blend_(0),
-      fadingOut_(false), nSlots_(0)
+      fadingOut_(false), nSlots_(0), piece_(-1), root_(false), rootYaw_(0), rootX_(0), rootZ_(0)
 {
     for (int i = 0; i < kMaxComposeLayers; i++) slots_[i] = Slot{};
 }
@@ -55,6 +55,9 @@ void RunPlayer::Clear(double startBeat, double nowSec)
     lastRunCount_ = 0;
     fadingOut_ = false;
     nSlots_ = 0;
+    piece_ = -1;
+    root_ = false;
+    rootYaw_ = rootX_ = rootZ_ = 0.f;
 }
 
 bool RunPlayer::AddLayer(int motion, bool accent, float weight, unsigned regionMask, float start, float end,
@@ -134,6 +137,23 @@ void RunPlayer::StartSafe(int motion, double startBeat, double nowSec)
     AddLayer(motion, false, 1.f, LayerRegionMask(*reg_, reg_->motions[motion], safeLayer_), 0.f, (float)length_, false);
 }
 
+void RunPlayer::StartPiece(int piece, int motion, int lengthCounts, double startBeat, double nowSec)
+{
+    Clear(startBeat, nowSec);
+    if (!reg_ || motion < 0 || motion >= (int)reg_->motions.size()) return;
+    piece_ = piece;
+    length_ = lengthCounts >= 1 ? lengthCounts : 4;
+    AddLayer(motion, false, 1.f, LayerRegionMask(*reg_, reg_->motions[motion], safeLayer_), 0.f, (float)length_, false);
+}
+
+void RunPlayer::SetRoot(float yawDeg, float x, float z)
+{
+    root_ = true;
+    rootYaw_ = std::isfinite(yawDeg) ? yawDeg : 0.f;
+    rootX_ = std::isfinite(x) ? x : 0.f;
+    rootZ_ = std::isfinite(z) ? z : 0.f;
+}
+
 void RunPlayer::Extend(int plays, double boundarySec)
 {
     const long long add = plays >= 1 ? plays : 1;
@@ -164,7 +184,7 @@ int RunPlayer::Update(double beatPosition, double nowSec, float dtSec, float bpm
     const double len = (double)length_;
     // 8.4: a run whose end boundary comes before minRunSec plays one more full phrase (each time)
     if (Finite(nowSec)) {
-        while (run >= (double)endPlays_ * len && nowSec - startSec_ < minRunSec_ && endPlays_ < (1LL << 40))
+        while (run >= (double)endPlays_ * len && nowSec - startSec_ < MinRunSec() && endPlays_ < (1LL << 40))
             endPlays_++;
     }
     const long long play = (long long)std::floor(run / len);
@@ -238,6 +258,10 @@ int RunPlayer::Update(double beatPosition, double nowSec, float dtSec, float bpm
             a.ramp = ramp;
             a.baseWeight = s.weight;
             a.holdMask = hold;
+            a.root = root_ && !s.clip;
+            a.rootYawDeg = rootYaw_;
+            a.rootX = rootX_;
+            a.rootZ = rootZ_;
         }
         k++;   // rule 9: one layer per slot at most (rule 6), so k <= nSlots_ <= kMaxComposeLayers
     }
@@ -247,14 +271,14 @@ int RunPlayer::Update(double beatPosition, double nowSec, float dtSec, float bpm
 double RunPlayer::EndCounts(double nowSec) const
 {
     long long e = endPlays_;
-    if (Finite(nowSec) && lastRunCount_ >= (double)e * (double)length_ && nowSec - startSec_ < minRunSec_) e++;
+    if (Finite(nowSec) && lastRunCount_ >= (double)e * (double)length_ && nowSec - startSec_ < MinRunSec()) e++;
     return (double)e * (double)length_;
 }
 
 bool RunPlayer::AtEnd(double beatPosition, double nowSec) const
 {
     if (!Finite(nowSec)) return false;
-    return RunCount(beatPosition) >= (double)endPlays_ * (double)length_ && nowSec - startSec_ >= minRunSec_;
+    return RunCount(beatPosition) >= (double)endPlays_ * (double)length_ && nowSec - startSec_ >= MinRunSec();
 }
 
 double RunPlayer::EndBeat(double nowSec) const

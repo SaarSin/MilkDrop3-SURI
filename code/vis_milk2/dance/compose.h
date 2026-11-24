@@ -38,6 +38,10 @@ struct ActiveLayer {
     // weight 0 and is skipped, so a caller never needs a separate "no base weight" value.
     float baseWeight = 0.f;
     unsigned holdMask = 0;   // rule 4: the regions of an outgoing primary held at the full ramp (1)
+    // SURI (spike, flow dance): a root base for a track layer - its Hips delta is turned by rootYawDeg about the
+    // vertical axis and moved by (rootX, 0, rootZ) H, in character space (the piece continues where the last one ended)
+    bool root = false;
+    float rootYawDeg = 0.f, rootX = 0.f, rootZ = 0.f;
 };
 
 inline unsigned RegionBit(Region r) { return 1u << (int)r; }

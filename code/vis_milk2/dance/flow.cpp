@@ -72,6 +72,17 @@ bool LoadFlowGraph(const std::filesystem::path& root, const Registry& reg, FlowG
             p.foot0 = pj.value("foot0", 0);
             p.foot1 = pj.value("foot1", 0);
             p.headingDeg = pj.value("headingDeg", 0.f);
+            if (p.motion >= 0)
+                for (const Track& t : reg.motions[p.motion].tracks) {
+                    if (t.joint != Joint::Hips || t.keyframes.empty()) continue;
+                    if (t.property == "rotationDeg") {
+                        p.startYawDeg = t.keyframes.front().value.y;
+                        p.endYawDeg = t.keyframes.back().value.y;
+                    } else if (t.property == "translationH") {
+                        p.endX = t.keyframes.back().value.x - t.keyframes.front().value.x;
+                        p.endZ = t.keyframes.back().value.z - t.keyframes.front().value.z;
+                    }
+                }
             const json& es = pj.at("edges");
             for (size_t k = 0; k < es.size(); k++) {
                 const std::string to = es[k].at("to").get<std::string>();

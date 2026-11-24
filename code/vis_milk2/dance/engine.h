@@ -13,6 +13,7 @@
 #include "dance/compose.h"
 #include "dance/content.h"
 #include "dance/dance_state.h"
+#include "dance/flow.h"
 #include "dance/music.h"
 #include "dance/musical_clock.h"
 #include "dance/planner.h"
@@ -30,6 +31,7 @@ struct SessionConfig {
     std::string phraseId;    // "" = any; else this dance (phrase) is locked in Normal (the style should hold it)
     uint64_t seed = 0;
     float activity = 0.65f;  // clamped to 0..1 (NaN: 0.65)
+    bool flow = false;       // SURI (spike): flow dance - Normal walks the flow graph's pieces (needs flow/graph.json)
 };
 
 struct EngineStatus {
@@ -46,7 +48,11 @@ struct EngineStatus {
     bool fading;
     const char* status;      // "OK" | "NO_ELIGIBLE_CONTENT" | "RIG_UNSUPPORTED" | "NOT_STARTED"
     int nonFinite;           // PoseComposer::NonFiniteCount() (13.1 debug counter)
+    bool flow;               // SURI (spike): the playing run is a flow piece (phraseId is then its motion id)
 };
+
+// SURI (spike): the flow root base of the playing piece (tests and the preview)
+struct FlowRootInfo { int piece; float x, z, yawDeg; };
 
 // Test and preview view of the playing run (no strings).
 struct EngineRunInfo {
@@ -114,6 +120,9 @@ public:
     // Tests: the pose of the last Update before PostProcess (the fade blend when a fade was active, else the incoming
     // run's composed pose). On a retarget frame it equals the previous visible pose (T7).
     const Pose& LastRaw() const;
+    // SURI (spike, flow dance)
+    const FlowGraph& Flow() const { return flow_; }
+    FlowRootInfo FlowRoot() const;
 
 private:
     int CoreStyle() const;                       // the first style with role "core", -1
@@ -124,6 +133,12 @@ private:
     double GridStartSec(double startBeat) const; // the time the clock passed startBeat (minRunSec starts there)
     int UpdateRun(int which, float dt, ActiveLayer* layers);
     void OutputNeutral(Pose* out) const;
+    // SURI (spike, flow dance): flow plays for this style (-1 = none yet: any piece); a style without recordings
+    // (trance) plays Classic
+    bool FlowFor(int style) const;
+    bool PlanFlow(int style, bool peak, RunPlan* plan);   // false: no piece (Classic instead)
+    void StartFlowRoot(int piece);                        // the root base of a new piece run (continues the last)
+    void UpdateFlowRoot(float dt, float bpmS);            // re-centre (per frame, allocation-free)
 
     // content and character
     Registry reg_;
@@ -163,6 +178,15 @@ private:
     ActiveLayer layersIn_[kMaxComposeLayers];
     ActiveLayer layersOut_[kMaxComposeLayers];
     Pose rawIn_, rawOut_, blend_, visible_;
+
+    // SURI (spike, flow dance)
+    FlowGraph flow_;
+    FlowTuning flowTune_;
+    FlowWalker walker_;
+    bool flowOn_ = false;
+    int flowPiece_ = -1;          // the last piece started (-1: the walk starts again)
+    int flowJoin_ = 1;            // the join counts of the last PlanFlow
+    float rootYaw_ = 0.f, rootX_ = 0.f, rootZ_ = 0.f;
 };
 
 } // namespace dance

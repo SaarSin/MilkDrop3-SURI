@@ -12,8 +12,10 @@
 #include "test_music.h"
 #include "dance/beat_tracker.h"
 #include "dance/engine.h"
+#include "dance/flow.h"
 #include "figure/figure_model.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -1058,4 +1060,188 @@ TEST(TestEngine_RunBoundaryBlends)
     CHECK(carries >= 1);
     CHECK(atChange <= inside);
     CHECK(atCarry <= inside);
+}
+
+// ---- SURI (spike): flow mode (plan research-data/choreographer/2026-11-24-flow-dance-plan.md, Task 4) ----
+namespace {
+
+int HipsJoint(const RigModel& rig)
+{
+    for (size_t j = 0; j < rig.joints.size(); j++)
+        if (rig.joints[j].name.size() >= 4 && rig.joints[j].name.compare(rig.joints[j].name.size() - 4, 4, "Hips") == 0)
+            return (int)j;
+    return -1;
+}
+
+SessionConfig FlowSession(uint64_t seed, const char* style = "")
+{
+    SessionConfig s = Session(seed, style);
+    s.flow = true;
+    return s;
+}
+
+bool IsFlowEdge(const FlowGraph& g, int from, int to)
+{
+    if (from < 0 || from >= (int)g.pieces.size()) return true;   // a walk start
+    for (const FlowEdge& e : g.pieces[from].edges) if (e.to == to) return true;
+    return false;
+}
+
+}  // namespace
+
+TEST(TestFlow_EnginePlaysPieces)
+{
+    DanceEngine e;
+    CHECK(Setup(&e, HumanRig(), "skeleton-30k-slim.glb"));
+    CHECK(!e.Flow().Empty());
+    e.Start(FlowSession(21));
+    Music mu;
+    Pose out;
+    const float dt = 1.0f / 60.0f;
+    int changes = 0, flowFrames = 0, normalFrames = 0, last = -2;
+    for (int f = 1; f <= 70 * 60; f++) {
+        e.Update(mu.Step(dt, 124.f, 0.9f, 0.6f), dt, &out);
+        if (f < 10 * 60) continue;
+        const EngineStatus s = e.Status();
+        if (s.state != DanceState::Normal) continue;
+        normalFrames++;
+        if (s.flow && !std::strncmp(s.phraseId, "flow.", 5)) flowFrames++;
+        const int p = e.FlowRoot().piece;
+        if (p != last) { if (last != -2) changes++; last = p; }
+    }
+    printf("  flow: %d of %d Normal frames on pieces, %d piece changes in 60 s\n", flowFrames, normalFrames, changes);
+    CHECK(normalFrames > 50 * 60 && flowFrames == normalFrames);
+    CHECK(changes >= 10);
+    CHECK(PoseFinite(out));
+}
+
+TEST(TestFlow_JoinFollowsGraph)
+{
+    DanceEngine e;
+    CHECK(Setup(&e, HumanRig(), "skeleton-30k-slim.glb"));
+    e.Start(FlowSession(22));
+    Music mu;
+    Pose out;
+    const float dt = 1.0f / 60.0f;
+    int last = -1, joins = 0, bad = 0;
+    for (int f = 1; f <= 90 * 60; f++) {
+        e.Update(mu.Step(dt, 118.f, 0.9f, 0.5f), dt, &out);
+        const int p = e.FlowRoot().piece;
+        if (p >= 0 && p != last) {
+            if (last >= 0) { joins++; if (!IsFlowEdge(e.Flow(), last, p)) bad++; }
+            last = p;
+        }
+    }
+    printf("  flow joins: %d, off the graph %d\n", joins, bad);
+    CHECK(joins >= 10 && bad == 0);
+}
+
+// the root base stays within the re-centre radius; at a join the Hips move no more than inside a piece
+TEST(TestFlow_StaysOnSpot)
+{
+    DanceEngine e;
+    CHECK(Setup(&e, HumanRig(), "skeleton-30k-slim.glb"));
+    e.Start(FlowSession(23));
+    Music mu;
+    Pose out;
+    const float dt = 1.0f / 60.0f;
+    const int hips = HipsJoint(HumanRig());
+    CHECK(hips >= 0);
+    float worstR = 0;
+    std::vector<float> inside;
+    float worstJoin = 0;
+    int last = -1;
+    Vec3 prev = {};
+    bool havePrev = false;
+    for (int f = 1; f <= 120 * 60; f++) {
+        e.Update(mu.Step(dt, 124.f, 0.9f, 0.6f), dt, &out);
+        const FlowRootInfo r = e.FlowRoot();
+        worstR = std::max(worstR, std::sqrt(r.x * r.x + r.z * r.z));
+        if (hips < 0 || e.Status().state != DanceState::Normal) { havePrev = false; continue; }
+        const Vec3 t = out.local[hips].t;
+        if (havePrev) {
+            const float d = std::sqrt((t.x - prev.x) * (t.x - prev.x) + (t.y - prev.y) * (t.y - prev.y) + (t.z - prev.z) * (t.z - prev.z));
+            if (r.piece != last) worstJoin = std::max(worstJoin, d); else inside.push_back(d);
+        }
+        last = r.piece;
+        prev = t;
+        havePrev = true;
+    }
+    std::sort(inside.begin(), inside.end());
+    const float p99 = inside.empty() ? 0.f : inside[(size_t)(inside.size() * 0.99)];
+    printf("  flow root radius max %.3f H; Hips step at joins max %.5f, inside p99 %.5f (model units/frame)\n", worstR, worstJoin, p99);
+    CHECK(worstR <= FlowTuning{}.radiusH + 1e-3f);
+    CHECK(worstJoin <= 1.5f * p99 + 1e-6f);
+}
+
+TEST(TestFlow_FreeRunKeepsWalking)
+{
+    DanceEngine e;
+    CHECK(Setup(&e, HumanRig(), "skeleton-30k-slim.glb"));
+    e.Start(FlowSession(24));
+    Music mu;
+    Pose out;
+    const float dt = 1.0f / 60.0f;
+    int free = 0, other = 0;
+    for (int f = 1; f <= 60 * 60; f++) {
+        const double t = f / 60.0;
+        MusicSnapshot ms = mu.Step(dt, 124.f, t > 20.0 ? 0.3f : 0.9f, 0.6f);
+        if (t > 20.0) ms.bpm = 0.f;
+        e.Update(ms, dt, &out);
+        const EngineStatus s = e.Status();
+        if (s.state != DanceState::Normal || s.mode != TimingMode::FreeRun) continue;
+        free++;
+        if (std::strncmp(s.phraseId, "flow.", 5) != 0) other++;
+    }
+    printf("  flow free-run: %d frames, %d off the pieces\n", free, other);
+    CHECK(free > 10 * 60 && other == 0);
+}
+
+TEST(TestFlow_SilenceResume)
+{
+    DanceEngine e;
+    CHECK(Setup(&e, HumanRig(), "skeleton-30k-slim.glb"));
+    e.Start(FlowSession(25));
+    Music mu;
+    Pose out, prev;
+    const float dt = 1.0f / 60.0f;
+    bool idle = false;
+    double backAt = -1;
+    float worstTurn = 0;
+    for (int f = 1; f <= 45 * 60; f++) {
+        const double t = f / 60.0;
+        const bool silent = t > 20.0 && t <= 25.0;
+        e.Update(mu.Step(dt, 124.f, 0.9f, 0.6f, silent), dt, &out);
+        const EngineStatus s = e.Status();
+        if (s.state == DanceState::Silence && !std::strcmp(s.phraseId, "core.idle")) idle = true;
+        if (t > 25.0 && backAt < 0 && !std::strncmp(s.phraseId, "flow.", 5)) backAt = t;
+        if (f > 1)
+            for (size_t j = 0; j < out.local.size(); j++)
+                worstTurn = std::max(worstTurn, AngleBetweenDeg(out.local[j].r, prev.local[j].r));
+        prev = out;
+    }
+    printf("  flow after silence: back on pieces at %.2f s; worst joint turn per frame %.1f deg\n", backAt, worstTurn);
+    CHECK(idle);
+    CHECK(backAt > 25.0 && backAt < 28.0);
+    CHECK(worstTurn <= 30.f);
+}
+
+TEST(TestFlow_LockedDanceUnchanged)
+{
+    DanceEngine e;
+    CHECK(Setup(&e, HumanRig(), "skeleton-30k-slim.glb"));
+    SessionConfig s = FlowSession(26, "house.style");
+    s.phraseId = "rokoko.party-step-1-loop";
+    e.Start(s);
+    Music mu;
+    Pose out;
+    const float dt = 1.0f / 60.0f;
+    int normal = 0, other = 0;
+    for (int f = 1; f <= 40 * 60; f++) {
+        e.Update(mu.Step(dt, 124.f, 0.9f, 0.6f), dt, &out);
+        if (e.Status().state != DanceState::Normal) continue;
+        normal++;
+        if (std::strcmp(e.Status().phraseId, "rokoko.party-step-1-loop") != 0) other++;
+    }
+    CHECK(normal > 20 * 60 && other == 0);
 }

@@ -15,7 +15,7 @@ namespace dance {
 //   countRate  the bpmFit's r (1 for the safe motion and Neutral)
 //   plays      how many times the phrase plays in a row (RunPlays; 1 for the safe motion)
 //   safeMotion registry motion index played as a one-layer, 8-count primary phrase when phrase == -1; else -1
-struct RunPlan { int phrase; float countRate; int plays; int safeMotion; };
+struct RunPlan { int phrase; float countRate; int plays; int safeMotion; int flowPiece = -1; };   // flowPiece: SURI flow dance
 
 // 8.3: min + round((max - min) * (1 - activity)); activity clamped to 0..1; rounds half away from zero.
 int RunPlays(const Phrase& p, float activity);
