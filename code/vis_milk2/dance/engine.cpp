@@ -260,19 +260,38 @@ namespace {
 float WrapDeg(float a) { a = std::fmod(a + 180.f, 360.f); if (a < 0.f) a += 360.f; return a - 180.f; }
 }
 
+void DanceEngine::ContinueRoot(int from, int to, float* yaw, float* x, float* z) const
+{
+    // continue where `from` ended: its end heading and spot, in the stage frame
+    const FlowPiece& p = flow_.pieces[from];
+    const FlowPiece& q = flow_.pieces[to];
+    const float a = rootYaw_ * 3.14159265f / 180.f;
+    const float c = std::cos(a), s = std::sin(a);
+    float nx = rootX_ + c * p.endX + s * p.endZ;
+    float nz = rootZ_ - s * p.endX + c * p.endZ;
+    const float r = std::sqrt(nx * nx + nz * nz);
+    if (r > flowTune_.radiusH) { nx *= flowTune_.radiusH / r; nz *= flowTune_.radiusH / r; }
+    *yaw = WrapDeg(rootYaw_ + p.endYawDeg - q.startYawDeg);
+    *x = nx;
+    *z = nz;
+}
+
+int DanceEngine::NaturalNext(int piece) const
+{
+    if (piece < 0 || piece >= (int)flow_.pieces.size()) return -1;
+    for (const FlowEdge& e : flow_.pieces[piece].edges) if (e.natural) return e.to;
+    return -1;
+}
+
 void DanceEngine::StartFlowRoot(int piece)
 {
     const FlowPiece& q = flow_.pieces[piece];
     if (flowPiece_ >= 0 && flowPiece_ < (int)flow_.pieces.size()) {
-        // continue where the last piece ended: its end heading and spot, in the stage frame
-        const FlowPiece& p = flow_.pieces[flowPiece_];
-        const float a = rootYaw_ * 3.14159265f / 180.f;
-        const float c = std::cos(a), s = std::sin(a);
-        rootX_ += c * p.endX + s * p.endZ;
-        rootZ_ += -s * p.endX + c * p.endZ;
-        rootYaw_ = WrapDeg(rootYaw_ + p.endYawDeg - q.startYawDeg);
-        const float r = std::sqrt(rootX_ * rootX_ + rootZ_ * rootZ_);
-        if (r > flowTune_.radiusH) { rootX_ *= flowTune_.radiusH / r; rootZ_ *= flowTune_.radiusH / r; }
+        float y, x, z;
+        ContinueRoot(flowPiece_, piece, &y, &x, &z);
+        rootYaw_ = y;
+        rootX_ = x;
+        rootZ_ = z;
     } else {
         rootYaw_ = WrapDeg(-q.startYawDeg);   // a walk start faces the camera; the spot is kept
     }
@@ -434,6 +453,28 @@ void DanceEngine::Update(const MusicSnapshot& m, float dtSec, Pose* out)
             for (int i = 0; i < nIn; i++) layersOut_[i] = layersIn_[i];   // this frame's outgoing layers
             nOut = nIn;
             outDone = true;
+            // SURI (spike): a moving flow join (FineDance-style): the ended piece's recording goes on - its natural
+            // successor plays as the outgoing run, from the same root - while the next piece fades in
+            const int cont = (plan.flowPiece >= 0 && flowTune_.movingJoin && !fade_.Active() && cur.FlowPiece() >= 0)
+                                 ? NaturalNext(cur.FlowPiece()) : -1;
+            lastJoinMoving_ = false;
+            if (cont >= 0 && cont != plan.flowPiece && flow_.pieces[cont].motion >= 0) {
+                const float bpm = (std::isfinite(bpmS) && bpmS > 1.f) ? bpmS : 120.f;
+                const float counts = std::max((float)flowJoin_, flowTune_.movingJoinCounts);
+                const float sec = std::max(counts * 60.f / bpm, 0.1f);
+                float cy, cx, cz;
+                ContinueRoot(cur.FlowPiece(), cont, &cy, &cx, &cz);
+                fade_.Start(sec);
+                StartRun(plan, src, endBeat, false);
+                const int out = 1 - in_;
+                runs_[out].StartPiece(cont, flow_.pieces[cont].motion, flow_.pieceCounts, endBeat,
+                                      GridStartSec(endBeat));
+                runs_[out].SetRoot(cy, cx, cz);
+                runs_[out].SetFadingOut();
+                nOut = UpdateRun(out, dt, layersOut_);
+                nIn = UpdateRun(in_, dt, layersIn_);
+                lastJoinMoving_ = true;
+            } else {
             if (plan.flowPiece >= 0) {
                 // SURI (spike): a flow join fades from the frozen pose (the end of the last piece, which the next one
                 // starts near) over the edge's join counts - no minimum fade, and the ended piece does not wrap
@@ -449,6 +490,7 @@ void DanceEngine::Update(const MusicSnapshot& m, float dtSec, Pose* out)
             }
             StartRun(plan, src, endBeat, false);
             nIn = UpdateRun(in_, dt, layersIn_);
+            }
         }
     } else {
         nIn = UpdateRun(in_, dt, layersIn_);

@@ -156,6 +156,36 @@ FlowPick FlowWalker::Next(const FlowGraph& g, int current, const std::string& st
         if (!g.InStyle(t, styleId)) s *= (styleLocked || (fromAny && styleHas)) ? 0.0 : 0.3;   // a start is in the style
         return s * Novelty(t);
     };
+    // FineDance-style draw: only the kFlowTopK best-scoring edges take part (a weak edge is never drawn; the draw
+    // among the best keeps the variety). A start (fromAny) draws over every piece of the style.
+    if (!fromAny) {
+        int top[kFlowTopK];
+        double topS[kFlowTopK];
+        int nTop = 0;
+        for (int k = 0; k < count; k++) {
+            const double s = score(k);
+            if (!(s > 0.0)) continue;
+            int at;
+            if (nTop < kFlowTopK) at = nTop++;
+            else if (s > topS[kFlowTopK - 1]) at = kFlowTopK - 1;
+            else continue;
+            while (at > 0 && topS[at - 1] < s) { top[at] = top[at - 1]; topS[at] = topS[at - 1]; at--; }
+            top[at] = k;
+            topS[at] = s;
+        }
+        if (nTop > 0) {
+            double sum = 0;
+            for (int i = 0; i < nTop; i++) sum += topS[i];
+            const double u = rng->NextUnit() * sum;
+            double cum = 0;
+            int pick = top[nTop - 1];
+            for (int i = 0; i < nTop; i++) {
+                cum += topS[i];
+                if (cum > u) { pick = top[i]; break; }
+            }
+            return { g.pieces[current].edges[pick].to, g.pieces[current].edges[pick].joinCounts };
+        }
+    }
     double sum = 0;
     for (int k = 0; k < count; k++) sum += score(k);
     if (!(sum > 0.0) && !fromAny && styleLocked && styleHas) {

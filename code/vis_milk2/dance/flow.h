@@ -38,6 +38,10 @@ struct FlowTuning {
     float recentreCounts = 16.f;  // time constant of the pull back to the stage centre and to the camera
     float radiusH = 0.25f;        // the root offset never leaves this radius (figure heights)
     float headingMaxDeg = 45.f;   // the root heading never turns further from the camera than this
+    // FineDance-style join: the outgoing piece keeps dancing its recording (its natural successor) while it fades
+    // out, instead of fading from a frozen pose (which slows the figure ~30 % at every join); at least this long
+    bool movingJoin = true;
+    float movingJoinCounts = 2.f;
 };
 
 struct FlowGraph {
@@ -57,6 +61,9 @@ bool LoadFlowGraph(const std::filesystem::path& root, const Registry& reg, FlowG
 
 struct FlowPick { int piece; int joinCounts; };
 
+// The walker draws the next piece only among this many best-scoring edges (FineDance draws among candidates).
+const int kFlowTopK = 4;
+
 class FlowWalker {
 public:
     void Reset();
@@ -64,6 +71,7 @@ public:
     // exp(-dist / distScale) * (natural ? 1.5 : 1) * exp(-((energy - target) / 0.25)^2) * pref * novelty;
     // pref = 1 for the style's recordings ("" = all), else 0.3, or 0 when styleLocked (if every edge then scores 0,
     // the closest edge is taken); novelty = 0.05 within 16 counts of its last play, 0.5 within 32, else 1.
+    // The draw is weighted by score among the kFlowTopK best edges only (a start draws over every piece).
     // Allocation-free. A piece without edges gives {-1, 1}.
     FlowPick Next(const FlowGraph& g, int current, const std::string& styleId, bool styleLocked, float energyTarget,
                   SeededRandom* rng) const;

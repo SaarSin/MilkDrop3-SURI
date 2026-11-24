@@ -63,12 +63,48 @@ def _wrap(a):
     return (a + 180.0) % 360.0 - 180.0
 
 
+def rotvec_deg(R):
+    """Rotation vectors (deg) of rotation matrices (..., 3, 3): axis * angle (the log map)."""
+    R = np.asarray(R, float)
+    c = np.clip((np.trace(R, axis1=-2, axis2=-1) - 1.0) / 2.0, -1.0, 1.0)
+    th = np.arccos(c)
+    v = np.stack([R[..., 2, 1] - R[..., 1, 2], R[..., 0, 2] - R[..., 2, 0], R[..., 1, 0] - R[..., 0, 1]], -1)
+    s = np.sin(th)
+    k = np.where(s > 1e-6, th / np.maximum(2.0 * s, 1e-12), 0.5)
+    return np.degrees(v * k[..., None])
+
+
+VEL_KEYS = 2         # keys (0.25 count at KEY_STEP 0.125) over which a piece's start / end motion is measured
+VEL_W = 1.0          # weight of the velocity term in the join distance (FineDance trains velocity ~4.7x the pose)
+
+
+def velocity_distance(wa, wb, weights):
+    """Joint-weighted sum of |w_a - w_b| (deg per VEL_KEYS keys): how differently the joints MOVE across a join (end
+    motion of A vs start motion of B), not only where they are - a pose match where an arm was rising and now falls
+    is a visible bounce. The Hips yaw rate is kept (a turn should not stop dead)."""
+    d = np.linalg.norm(np.asarray(wa, float) - np.asarray(wb, float), axis=-1)
+    return float(np.sum(weights * d))
+
+
+def join_distance(a, b, weights=None, vel_w=None):
+    """The graph's join distance: pose distance + vel_w * velocity distance (feature dicts without start_w / end_w
+    use the pose only)."""
+    weights = JOINT_W if weights is None else weights
+    vel_w = VEL_W if vel_w is None else vel_w
+    d = pose_distance(a["end_e"], b["start_e"], weights)
+    if vel_w > 0 and "end_w" in a and "start_w" in b:
+        d += vel_w * velocity_distance(a["end_w"], b["start_w"], weights)
+    return d
+
+
 def features(E, T, ankle_y, keys):
     """E (K,J,3) Euler deg per key, T (K,3) Hips translationH, ankle_y (K,2) left/right ankle height, keys (K,) counts.
     start_e / end_e: the poses at the first / last key; foot0 / foot1: the foot carrying the weight (0 left, 1 right:
-    the lower ankle); heading_deg: Hips yaw end - start; energy_raw: joint-weighted mean angular speed (deg/count)."""
+    the lower ankle); heading_deg: Hips yaw end - start; energy_raw: joint-weighted mean angular speed (deg/count);
+    start_w / end_w (J,3): each joint's local rotation over the first / last VEL_KEYS keys (rotation vector, deg)."""
     E = np.asarray(E, float)
     R = rk.from_euler(E)
+    v = max(1, min(VEL_KEYS, len(E) - 1))
     step = rk.angle_deg(np.swapaxes(R[:-1], -1, -2) @ R[1:])            # (K-1, J)
     speed = step / np.diff(np.asarray(keys, float))[:, None]
     energy = float(np.sum(JOINT_W * speed.mean(axis=0)) / np.sum(JOINT_W))
@@ -79,6 +115,8 @@ def features(E, T, ankle_y, keys):
         "foot1": 0 if ankle_y[-1, 0] <= ankle_y[-1, 1] else 1,
         "heading_deg": float(_wrap(E[-1, 0, 1] - E[0, 0, 1])),
         "energy_raw": energy,
+        "start_w": rotvec_deg(np.swapaxes(R[0], -1, -2) @ R[v]),
+        "end_w": rotvec_deg(np.swapaxes(R[-1 - v], -1, -2) @ R[-1]),
     }
 
 
@@ -106,7 +144,7 @@ def build_graph(pieces, min_out=3, max_out=12):
                 continue
             if a["foot1"] != b["foot0"] or abs(a["hips_y1"] - b["hips_y0"]) > HIPS_DY_MAX:
                 continue
-            cross.append((i, j, pose_distance(a["end_e"], b["start_e"], JOINT_W)))
+            cross.append((i, j, join_distance(a, b)))
     D = np.array([c[2] for c in cross]) if cross else np.zeros(0)
     t1 = 0.0
     if len(D):
@@ -122,7 +160,7 @@ def build_graph(pieces, min_out=3, max_out=12):
                 break
     edges = {i: [] for i in range(n)}
     for i, j in nat.items():
-        edges[i].append({"to": j, "dist": pose_distance(pieces[i]["end_e"], pieces[j]["start_e"], JOINT_W),
+        edges[i].append({"to": j, "dist": join_distance(pieces[i], pieces[j]),
                          "natural": True, "join": 1})
     for i, j, d in cross:
         if d <= t1:

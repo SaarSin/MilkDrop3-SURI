@@ -140,5 +140,39 @@ class GraphTests(unittest.TestCase):
             self.assertEqual(set(e), {"to", "dist", "natural", "join"})
 
 
+class VelocityTests(unittest.TestCase):
+    def test_rotvec_deg(self):
+        R = fb.rk.from_euler(np.array([[0.0, 0.0, 0.0], [30.0, 0.0, 0.0], [0.0, -45.0, 0.0]]))
+        v = fb.rotvec_deg(R)
+        self.assertTrue(np.allclose(v[0], 0.0))
+        self.assertAlmostEqual(np.linalg.norm(v[1]), 30.0, places=4)
+        self.assertAlmostEqual(np.linalg.norm(v[2]), 45.0, places=4)
+
+    def test_features_velocity(self):
+        k = fb.piece_keys(4)
+        E, T, A = still(33)
+        arm = fb.JOINTS.index("LeftUpperArm")
+        E[:, arm, 0] = 10.0 * k            # 10 deg per count: 2.5 deg over the first / last 2 keys (0.25 count)
+        f = fb.features(E, T, A, k)
+        self.assertAlmostEqual(np.linalg.norm(f["start_w"][arm]), 2.5, places=3)
+        self.assertAlmostEqual(np.linalg.norm(f["end_w"][arm]), 2.5, places=3)
+        self.assertAlmostEqual(np.linalg.norm(f["end_w"][0]), 0.0, places=6)
+
+    def test_join_distance_sees_direction(self):
+        # the same pose at the join, the arm rising in A and falling in B: pose distance 0, join distance > 0
+        k = fb.piece_keys(4)
+        arm = fb.JOINTS.index("LeftUpperArm")
+        E, T, A = still(33)
+        Ea, Eb, Ec = E.copy(), E.copy(), E.copy()
+        Ea[:, arm, 0] = -40.0 + 10.0 * k   # ends at 0, rising
+        Eb[:, arm, 0] = -10.0 * k          # starts at 0, falling
+        Ec[:, arm, 0] = 10.0 * k           # starts at 0, rising on
+        a, b, c = (fb.features(x, T, A, k) for x in (Ea, Eb, Ec))
+        self.assertAlmostEqual(fb.pose_distance(a["end_e"], b["start_e"], fb.JOINT_W), 0.0, places=4)
+        self.assertGreater(fb.join_distance(a, b), 2.0)
+        self.assertAlmostEqual(fb.join_distance(a, c), 0.0, places=3)
+        self.assertAlmostEqual(fb.join_distance(a, b, vel_w=0.0), 0.0, places=4)
+
+
 if __name__ == "__main__":
     unittest.main()

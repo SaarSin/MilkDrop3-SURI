@@ -14,73 +14,73 @@
    "edges": [
     {
      "to": "dancing-medium-01",
-     "dist": 0.0,
+     "dist": 183.12,
      "natural": true,
      "join": 1
     },
     {
      "to": "dancing-medium-02",
-     "dist": 193.35,
+     "dist": 296.15,
      "natural": false,
      "join": 1
     },
     {
      "to": "dancing-medium-04",
-     "dist": 218.74,
+     "dist": 308.99,
      "natural": false,
      "join": 1
     },
     {
      "to": "dancing-medium-03",
-     "dist": 241.53,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "dancing-medium-06",
-     "dist": 260.69,
+     "dist": 323.53,
      "natural": false,
      "join": 1
     },
     {
      "to": "dancing-medium-05",
-     "dist": 261.46,
+     "dist": 372.85,
      "natural": false,
      "join": 1
     },
     {
-     "to": "dancing-medium-08",
-     "dist": 271.71,
+     "to": "dancing-medium-06",
+     "dist": 407.54,
      "natural": false,
-     "join": 1
+     "join": 2
     },
     {
      "to": "gentle-sway-12",
-     "dist": 303.65,
-     "natural": false,
-     "join": 2
-    },
-    {
-     "to": "with-drink-13",
-     "dist": 313.22,
-     "natural": false,
-     "join": 2
-    },
-    {
-     "to": "with-drink-06",
-     "dist": 313.36,
-     "natural": false,
-     "join": 2
-    },
-    {
-     "to": "party-13",
-     "dist": 319.97,
+     "dist": 421.48,
      "natural": false,
      "join": 2
     },
     {
      "to": "with-drink-03",
-     "dist": 325.77,
+     "dist": 428.2,
+     "natural": false,
+     "join": 2
+    },
+    {
+     "to": "dancing-medium-08",
+     "dist": 429.3,
+     "natural": false,
+     "join": 2
+    },
+    {
+     "to": "with-drink-06",
+     "dist": 429.77,
+     "natural": false,
+     "join": 2
+    },
+    {
+     "to": "gentle-sway-11",
+     "dist": 434.93,
+     "natural": false,
+     "join": 2
+    },
+    {
+     "to": "party-13",
+     "dist": 439.46,
      "natural": false,
      "join": 2
     }
@@ -98,75 +98,75 @@
    "edges": [
     {
      "to": "dancing-medium-02",
-     "dist": 24.17,
+     "dist": 124.58,
      "natural": true,
      "join": 1
     },
     {
-     "to": "dancing-medium-00",
-     "dist": 169.3,
-     "natural": false,
-     "join": 1
-    },
-    {
      "to": "dancing-medium-03",
-     "dist": 190.07,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "dancing-medium-08",
-     "dist": 199.52,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "dancing-medium-06",
-     "dist": 201.53,
+     "dist": 274.48,
      "natural": false,
      "join": 1
     },
     {
      "to": "dancing-medium-04",
-     "dist": 219.54,
+     "dist": 289.53,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "dancing-medium-00",
+     "dist": 336.4,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "dancing-medium-06",
+     "dist": 345.43,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-03",
-     "dist": 248.63,
+     "dist": 359.47,
      "natural": false,
      "join": 1
     },
     {
-     "to": "dancing-medium-05",
-     "dist": 262.76,
+     "to": "dancing-medium-08",
+     "dist": 369.53,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-07",
-     "dist": 263.8,
+     "dist": 380.14,
      "natural": false,
      "join": 1
     },
     {
-     "to": "dancing-medium-07",
-     "dist": 267.43,
+     "to": "with-drink-00",
+     "dist": 388.79,
      "natural": false,
-     "join": 1
+     "join": 2
     },
     {
      "to": "party-13",
-     "dist": 269.4,
+     "dist": 390.09,
      "natural": false,
-     "join": 1
+     "join": 2
+    },
+    {
+     "to": "dancing-medium-05",
+     "dist": 399.02,
+     "natural": false,
+     "join": 2
     },
     {
      "to": "gentle-sway-07",
-     "dist": 274.62,
+     "dist": 399.88,
      "natural": false,
-     "join": 1
+     "join": 2
     }
    ]
   },
@@ -182,73 +182,73 @@
    "edges": [
     {
      "to": "dancing-medium-03",
-     "dist": 0.0,
+     "dist": 102.46,
      "natural": true,
      "join": 1
     },
     {
-     "to": "dancing-medium-08",
-     "dist": 187.98,
-     "natural": false,
-     "join": 1
-    },
-    {
      "to": "dancing-medium-06",
-     "dist": 199.25,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "dancing-medium-04",
-     "dist": 225.92,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "dancing-medium-01",
-     "dist": 241.53,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "dancing-medium-07",
-     "dist": 249.55,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "dancing-medium-05",
-     "dist": 261.23,
+     "dist": 319.59,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-03",
-     "dist": 266.68,
+     "dist": 351.28,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "dancing-medium-08",
+     "dist": 352.11,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "dancing-medium-05",
+     "dist": 360.23,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "dancing-medium-07",
+     "dist": 371.34,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-13",
-     "dist": 276.23,
+     "dist": 375.03,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "with-drink-00",
+     "dist": 375.22,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "dancing-medium-04",
+     "dist": 380.88,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "dancing-medium-01",
+     "dist": 381.7,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-04",
-     "dist": 281.62,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "with-drink-05",
-     "dist": 289.63,
+     "dist": 394.27,
      "natural": false,
      "join": 2
     },
     {
-     "to": "with-drink-00",
-     "dist": 293.62,
+     "to": "with-drink-05",
+     "dist": 396.0,
      "natural": false,
      "join": 2
     }
@@ -266,73 +266,73 @@
    "edges": [
     {
      "to": "dancing-medium-04",
-     "dist": 28.35,
+     "dist": 169.61,
      "natural": true,
      "join": 1
     },
     {
      "to": "dancing-medium-05",
-     "dist": 160.51,
+     "dist": 243.41,
      "natural": false,
      "join": 1
     },
     {
      "to": "dancing-medium-06",
-     "dist": 169.95,
+     "dist": 264.7,
      "natural": false,
      "join": 1
     },
     {
      "to": "dancing-medium-02",
-     "dist": 184.55,
+     "dist": 291.15,
      "natural": false,
      "join": 1
     },
     {
      "to": "dancing-medium-01",
-     "dist": 200.33,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "dancing-medium-08",
-     "dist": 204.44,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "with-drink-13",
-     "dist": 233.51,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "gentle-sway-12",
-     "dist": 239.84,
+     "dist": 311.43,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-11",
-     "dist": 240.8,
+     "dist": 325.09,
      "natural": false,
      "join": 1
     },
     {
      "to": "dancing-medium-07",
-     "dist": 250.61,
+     "dist": 332.26,
      "natural": false,
      "join": 1
     },
     {
-     "to": "gentle-sway-15",
-     "dist": 250.62,
+     "to": "with-drink-11",
+     "dist": 333.16,
      "natural": false,
      "join": 1
     },
     {
-     "to": "with-drink-10",
-     "dist": 252.73,
+     "to": "party-13",
+     "dist": 339.25,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "with-drink-13",
+     "dist": 339.29,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "gentle-sway-12",
+     "dist": 341.76,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "with-drink-14",
+     "dist": 342.63,
      "natural": false,
      "join": 1
     }
@@ -350,73 +350,73 @@
    "edges": [
     {
      "to": "dancing-medium-05",
-     "dist": 0.0,
+     "dist": 109.89,
      "natural": true,
      "join": 1
     },
     {
      "to": "dancing-medium-07",
-     "dist": 222.64,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "dancing-medium-08",
-     "dist": 224.16,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "twist-00",
-     "dist": 230.86,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "dancing-medium-06",
-     "dist": 239.79,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "party-10",
-     "dist": 240.3,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "robot-00",
-     "dist": 247.77,
+     "dist": 336.42,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-11",
-     "dist": 248.62,
+     "dist": 349.07,
      "natural": false,
      "join": 1
     },
     {
-     "to": "dancing-medium-02",
-     "dist": 248.93,
+     "to": "dancing-medium-06",
+     "dist": 355.07,
      "natural": false,
      "join": 1
     },
     {
-     "to": "dancing-medium-03",
-     "dist": 261.23,
+     "to": "robot-00",
+     "dist": 356.48,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "party-10",
+     "dist": 360.38,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "dancing-medium-08",
+     "dist": 369.01,
      "natural": false,
      "join": 1
     },
     {
      "to": "dancing-medium-01",
-     "dist": 261.46,
+     "dist": 372.93,
      "natural": false,
      "join": 1
     },
     {
-     "to": "with-drink-13",
-     "dist": 264.42,
+     "to": "with-drink-11",
+     "dist": 374.28,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "party-12",
+     "dist": 374.41,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "twist-00",
+     "dist": 374.7,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "with-drink-14",
+     "dist": 378.12,
      "natural": false,
      "join": 1
     }
@@ -434,73 +434,73 @@
    "edges": [
     {
      "to": "dancing-medium-06",
-     "dist": 17.66,
+     "dist": 104.06,
      "natural": true,
      "join": 1
     },
     {
-     "to": "dancing-medium-08",
-     "dist": 153.34,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "dancing-medium-04",
-     "dist": 175.94,
-     "natural": false,
-     "join": 1
-    },
-    {
      "to": "dancing-medium-07",
-     "dist": 185.06,
+     "dist": 273.96,
      "natural": false,
      "join": 1
     },
     {
      "to": "dancing-medium-02",
-     "dist": 185.33,
+     "dist": 277.91,
      "natural": false,
      "join": 1
     },
     {
-     "to": "dancing-medium-03",
-     "dist": 201.2,
+     "to": "dancing-medium-08",
+     "dist": 290.12,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-13",
-     "dist": 243.68,
+     "dist": 315.79,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "dancing-medium-04",
+     "dist": 319.22,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-07",
-     "dist": 260.04,
+     "dist": 319.32,
      "natural": false,
      "join": 1
     },
     {
-     "to": "dancing-medium-01",
-     "dist": 263.62,
+     "to": "dancing-medium-03",
+     "dist": 320.62,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-04",
-     "dist": 265.86,
+     "dist": 337.35,
      "natural": false,
      "join": 1
     },
     {
-     "to": "with-drink-13",
-     "dist": 269.76,
+     "to": "robot-04",
+     "dist": 340.95,
      "natural": false,
      "join": 1
     },
     {
-     "to": "robot-05",
-     "dist": 276.05,
+     "to": "with-drink-00",
+     "dist": 342.66,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "with-drink-06",
+     "dist": 349.41,
      "natural": false,
      "join": 1
     }
@@ -518,67 +518,61 @@
    "edges": [
     {
      "to": "dancing-medium-07",
-     "dist": 0.0,
+     "dist": 85.37,
      "natural": true,
      "join": 1
     },
     {
-     "to": "dancing-medium-08",
-     "dist": 190.17,
-     "natural": false,
-     "join": 1
-    },
-    {
      "to": "dancing-medium-05",
-     "dist": 222.64,
+     "dist": 331.49,
      "natural": false,
      "join": 1
     },
     {
-     "to": "dancing-medium-03",
-     "dist": 249.55,
+     "to": "dancing-medium-08",
+     "dist": 346.9,
      "natural": false,
      "join": 1
     },
     {
      "to": "dancing-medium-02",
-     "dist": 252.22,
+     "dist": 368.25,
      "natural": false,
      "join": 1
     },
     {
-     "to": "dancing-medium-04",
-     "dist": 259.54,
+     "to": "dancing-medium-03",
+     "dist": 370.34,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-11",
-     "dist": 293.12,
+     "dist": 373.62,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "party-13",
+     "dist": 392.75,
      "natural": false,
      "join": 2
     },
     {
-     "to": "party-13",
-     "dist": 295.28,
+     "to": "dancing-medium-04",
+     "dist": 402.53,
      "natural": false,
      "join": 2
     },
     {
      "to": "party-12",
-     "dist": 321.62,
-     "natural": false,
-     "join": 2
-    },
-    {
-     "to": "twist-01",
-     "dist": 351.93,
+     "dist": 411.47,
      "natural": false,
      "join": 2
     },
     {
      "to": "twist-03",
-     "dist": 365.19,
+     "dist": 565.71,
      "natural": false,
      "join": 2
     }
@@ -596,73 +590,73 @@
    "edges": [
     {
      "to": "dancing-medium-08",
-     "dist": 0.0,
+     "dist": 93.96,
      "natural": true,
      "join": 1
     },
     {
      "to": "dancing-medium-06",
-     "dist": 146.2,
+     "dist": 266.52,
      "natural": false,
      "join": 1
     },
     {
      "to": "dancing-medium-02",
-     "dist": 183.85,
+     "dist": 301.89,
      "natural": false,
      "join": 1
     },
     {
      "to": "dancing-medium-03",
-     "dist": 187.98,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "dancing-medium-04",
-     "dist": 210.63,
+     "dist": 315.74,
      "natural": false,
      "join": 1
     },
     {
      "to": "dancing-medium-05",
-     "dist": 224.16,
+     "dist": 338.81,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-13",
-     "dist": 252.29,
+     "dist": 344.91,
      "natural": false,
      "join": 1
     },
     {
-     "to": "dancing-medium-01",
-     "dist": 271.71,
+     "to": "party-11",
+     "dist": 383.86,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-07",
-     "dist": 291.19,
+     "dist": 388.87,
      "natural": false,
      "join": 2
     },
     {
-     "to": "twist-00",
-     "dist": 295.87,
-     "natural": false,
-     "join": 2
-    },
-    {
-     "to": "party-11",
-     "dist": 303.2,
+     "to": "dancing-medium-04",
+     "dist": 389.69,
      "natural": false,
      "join": 2
     },
     {
      "to": "party-10",
-     "dist": 308.62,
+     "dist": 397.54,
+     "natural": false,
+     "join": 2
+    },
+    {
+     "to": "party-12",
+     "dist": 412.14,
+     "natural": false,
+     "join": 2
+    },
+    {
+     "to": "dancing-medium-01",
+     "dist": 416.84,
      "natural": false,
      "join": 2
     }
@@ -680,73 +674,73 @@
    "edges": [
     {
      "to": "dancing-medium-09",
-     "dist": 26.68,
+     "dist": 124.82,
      "natural": true,
      "join": 1
     },
     {
      "to": "dancing-medium-10",
-     "dist": 188.77,
+     "dist": 322.55,
      "natural": false,
      "join": 1
     },
     {
      "to": "dancing-medium-12",
-     "dist": 251.94,
+     "dist": 370.25,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-05",
-     "dist": 255.34,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "robot-10",
-     "dist": 256.58,
+     "dist": 384.5,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-06",
-     "dist": 264.88,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "party-04",
-     "dist": 265.39,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "party-03",
-     "dist": 276.84,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "robot-03",
-     "dist": 282.42,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "party-09",
-     "dist": 288.76,
+     "dist": 392.31,
      "natural": false,
      "join": 2
     },
     {
-     "to": "with-drink-07",
-     "dist": 296.71,
+     "to": "party-04",
+     "dist": 399.64,
+     "natural": false,
+     "join": 2
+    },
+    {
+     "to": "party-03",
+     "dist": 400.98,
      "natural": false,
      "join": 2
     },
     {
      "to": "gentle-sway-06",
-     "dist": 301.09,
+     "dist": 408.01,
+     "natural": false,
+     "join": 2
+    },
+    {
+     "to": "party-09",
+     "dist": 417.32,
+     "natural": false,
+     "join": 2
+    },
+    {
+     "to": "with-drink-07",
+     "dist": 418.66,
+     "natural": false,
+     "join": 2
+    },
+    {
+     "to": "with-drink-08",
+     "dist": 427.32,
+     "natural": false,
+     "join": 2
+    },
+    {
+     "to": "with-drink-02",
+     "dist": 427.32,
      "natural": false,
      "join": 2
     }
@@ -764,73 +758,73 @@
    "edges": [
     {
      "to": "dancing-medium-10",
-     "dist": 0.0,
+     "dist": 143.12,
      "natural": true,
      "join": 1
     },
     {
      "to": "dancing-medium-12",
-     "dist": 223.36,
+     "dist": 352.2,
      "natural": false,
      "join": 1
     },
     {
-     "to": "robot-10",
-     "dist": 277.68,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "robot-06",
-     "dist": 283.57,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "robot-13",
-     "dist": 290.95,
-     "natural": false,
-     "join": 2
-    },
-    {
-     "to": "robot-03",
-     "dist": 299.9,
+     "to": "party-05",
+     "dist": 444.5,
      "natural": false,
      "join": 2
     },
     {
      "to": "party-06",
-     "dist": 310.31,
-     "natural": false,
-     "join": 2
-    },
-    {
-     "to": "party-05",
-     "dist": 317.71,
-     "natural": false,
-     "join": 2
-    },
-    {
-     "to": "robot-09",
-     "dist": 322.07,
+     "dist": 447.76,
      "natural": false,
      "join": 2
     },
     {
      "to": "party-03",
-     "dist": 326.39,
+     "dist": 457.84,
      "natural": false,
      "join": 2
     },
     {
-     "to": "party-09",
-     "dist": 334.09,
+     "to": "robot-10",
+     "dist": 459.0,
+     "natural": false,
+     "join": 2
+    },
+    {
+     "to": "robot-03",
+     "dist": 470.23,
      "natural": false,
      "join": 2
     },
     {
      "to": "party-04",
-     "dist": 338.84,
+     "dist": 484.64,
+     "natural": false,
+     "join": 2
+    },
+    {
+     "to": "party-09",
+     "dist": 486.01,
+     "natural": false,
+     "join": 2
+    },
+    {
+     "to": "party-08",
+     "dist": 486.99,
+     "natural": false,
+     "join": 2
+    },
+    {
+     "to": "party-01",
+     "dist": 500.42,
+     "natural": false,
+     "join": 2
+    },
+    {
+     "to": "robot-07",
+     "dist": 502.96,
      "natural": false,
      "join": 2
     }
@@ -848,73 +842,73 @@
    "edges": [
     {
      "to": "dancing-medium-11",
-     "dist": 39.35,
+     "dist": 166.59,
      "natural": true,
      "join": 1
     },
     {
      "to": "party-02",
-     "dist": 295.93,
-     "natural": false,
-     "join": 2
-    },
-    {
-     "to": "party-01",
-     "dist": 296.45,
+     "dist": 460.96,
      "natural": false,
      "join": 2
     },
     {
      "to": "party-00",
-     "dist": 297.94,
+     "dist": 471.23,
+     "natural": false,
+     "join": 2
+    },
+    {
+     "to": "party-01",
+     "dist": 476.49,
      "natural": false,
      "join": 2
     },
     {
      "to": "party-08",
-     "dist": 305.74,
+     "dist": 477.02,
      "natural": false,
      "join": 2
     },
     {
      "to": "robot-01",
-     "dist": 314.98,
+     "dist": 483.32,
      "natural": false,
      "join": 2
     },
     {
      "to": "gentle-sway-09",
-     "dist": 326.86,
+     "dist": 488.95,
      "natural": false,
      "join": 2
     },
     {
      "to": "gentle-sway-08",
-     "dist": 330.84,
+     "dist": 490.35,
      "natural": false,
      "join": 2
     },
     {
      "to": "party-03",
-     "dist": 330.99,
-     "natural": false,
-     "join": 2
-    },
-    {
-     "to": "party-06",
-     "dist": 334.46,
+     "dist": 499.94,
      "natural": false,
      "join": 2
     },
     {
      "to": "party-04",
-     "dist": 334.47,
+     "dist": 504.17,
      "natural": false,
      "join": 2
     },
     {
-     "to": "party-09",
-     "dist": 339.31,
+     "to": "party-05",
+     "dist": 508.52,
+     "natural": false,
+     "join": 2
+    },
+    {
+     "to": "with-drink-07",
+     "dist": 512.33,
      "natural": false,
      "join": 2
     }
@@ -932,73 +926,37 @@
    "edges": [
     {
      "to": "dancing-medium-12",
-     "dist": 0.0,
+     "dist": 185.06,
      "natural": true,
      "join": 1
     },
     {
      "to": "dancing-medium-10",
-     "dist": 223.36,
+     "dist": 405.57,
      "natural": false,
-     "join": 1
+     "join": 2
     },
     {
      "to": "dancing-medium-09",
-     "dist": 249.22,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "robot-13",
-     "dist": 292.94,
-     "natural": false,
-     "join": 2
-    },
-    {
-     "to": "robot-10",
-     "dist": 329.62,
-     "natural": false,
-     "join": 2
-    },
-    {
-     "to": "dancing-medium-13",
-     "dist": 365.62,
+     "dist": 445.47,
      "natural": false,
      "join": 2
     },
     {
      "to": "twist-07",
-     "dist": 367.83,
+     "dist": 548.87,
      "natural": false,
      "join": 2
     },
     {
-     "to": "twist-04",
-     "dist": 391.37,
+     "to": "robot-10",
+     "dist": 549.1,
      "natural": false,
      "join": 2
     },
     {
-     "to": "robot-06",
-     "dist": 395.57,
-     "natural": false,
-     "join": 2
-    },
-    {
-     "to": "twist-02",
-     "dist": 401.44,
-     "natural": false,
-     "join": 2
-    },
-    {
-     "to": "robot-07",
-     "dist": 415.14,
-     "natural": false,
-     "join": 2
-    },
-    {
-     "to": "twist-06",
-     "dist": 417.01,
+     "to": "dancing-medium-13",
+     "dist": 564.02,
      "natural": false,
      "join": 2
     }
@@ -1016,75 +974,75 @@
    "edges": [
     {
      "to": "dancing-medium-13",
-     "dist": 44.21,
+     "dist": 172.72,
      "natural": true,
      "join": 1
     },
     {
      "to": "party-09",
-     "dist": 203.0,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "party-01",
-     "dist": 221.83,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "party-08",
-     "dist": 223.69,
+     "dist": 374.3,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-02",
-     "dist": 224.34,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "robot-12",
-     "dist": 254.16,
+     "dist": 386.03,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-04",
-     "dist": 263.39,
+     "dist": 409.39,
      "natural": false,
-     "join": 1
+     "join": 2
     },
     {
-     "to": "party-06",
-     "dist": 267.81,
+     "to": "party-01",
+     "dist": 410.36,
      "natural": false,
-     "join": 1
+     "join": 2
     },
     {
-     "to": "robot-10",
-     "dist": 276.36,
+     "to": "party-08",
+     "dist": 411.43,
      "natural": false,
-     "join": 1
-    },
-    {
-     "to": "party-05",
-     "dist": 284.35,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "robot-03",
-     "dist": 285.13,
-     "natural": false,
-     "join": 1
+     "join": 2
     },
     {
      "to": "party-03",
-     "dist": 285.36,
+     "dist": 447.7,
      "natural": false,
-     "join": 1
+     "join": 2
+    },
+    {
+     "to": "party-05",
+     "dist": 450.5,
+     "natural": false,
+     "join": 2
+    },
+    {
+     "to": "dancing-medium-09",
+     "dist": 454.98,
+     "natural": false,
+     "join": 2
+    },
+    {
+     "to": "robot-12",
+     "dist": 455.27,
+     "natural": false,
+     "join": 2
+    },
+    {
+     "to": "party-06",
+     "dist": 459.86,
+     "natural": false,
+     "join": 2
+    },
+    {
+     "to": "robot-03",
+     "dist": 469.41,
+     "natural": false,
+     "join": 2
     }
    ]
   },
@@ -1100,73 +1058,73 @@
    "edges": [
     {
      "to": "with-drink-09",
-     "dist": 237.83,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "with-drink-12",
-     "dist": 242.58,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "robot-02",
-     "dist": 249.96,
+     "dist": 263.39,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-11",
-     "dist": 250.36,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "robot-00",
-     "dist": 251.74,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "with-drink-10",
-     "dist": 256.99,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "gentle-sway-00",
-     "dist": 258.09,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "with-drink-14",
-     "dist": 260.67,
+     "dist": 278.14,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-10",
-     "dist": 264.47,
+     "dist": 289.17,
      "natural": false,
      "join": 1
     },
     {
-     "to": "party-12",
-     "dist": 271.9,
+     "to": "with-drink-12",
+     "dist": 293.47,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "robot-02",
+     "dist": 298.45,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "gentle-sway-00",
+     "dist": 300.2,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "with-drink-14",
+     "dist": 305.78,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-02",
-     "dist": 276.32,
+     "dist": 311.47,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "party-12",
+     "dist": 313.8,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "gentle-sway-01",
+     "dist": 321.95,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-11",
-     "dist": 276.63,
+     "dist": 323.41,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "robot-00",
+     "dist": 326.02,
      "natural": false,
      "join": 1
     }
@@ -1184,73 +1142,73 @@
    "edges": [
     {
      "to": "with-drink-01",
-     "dist": 0.0,
+     "dist": 43.73,
      "natural": true,
      "join": 1
     },
     {
      "to": "with-drink-07",
-     "dist": 59.01,
+     "dist": 87.26,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-02",
-     "dist": 107.89,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "party-00",
-     "dist": 125.95,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "party-05",
-     "dist": 132.68,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "party-02",
-     "dist": 133.61,
+     "dist": 146.35,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-03",
-     "dist": 133.92,
+     "dist": 170.25,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "party-05",
+     "dist": 174.25,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "party-00",
+     "dist": 174.91,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "party-02",
+     "dist": 177.98,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-04",
-     "dist": 138.88,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "party-06",
-     "dist": 139.35,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "party-08",
-     "dist": 145.08,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "party-01",
-     "dist": 151.81,
+     "dist": 189.21,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-08",
-     "dist": 157.4,
+     "dist": 202.62,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "party-08",
+     "dist": 203.43,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "party-06",
+     "dist": 203.51,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "party-01",
+     "dist": 206.25,
      "natural": false,
      "join": 1
     }
@@ -1268,73 +1226,73 @@
    "edges": [
     {
      "to": "with-drink-02",
-     "dist": 7.08,
+     "dist": 58.44,
      "natural": true,
      "join": 1
     },
     {
      "to": "with-drink-07",
-     "dist": 111.08,
+     "dist": 154.39,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-00",
-     "dist": 152.77,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "party-05",
-     "dist": 160.02,
+     "dist": 184.96,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-09",
-     "dist": 163.41,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "party-02",
-     "dist": 164.13,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "party-06",
-     "dist": 173.39,
+     "dist": 207.76,
      "natural": false,
      "join": 1
     },
     {
      "to": "robot-01",
-     "dist": 177.93,
+     "dist": 216.87,
      "natural": false,
      "join": 1
     },
     {
-     "to": "party-03",
-     "dist": 185.81,
+     "to": "party-06",
+     "dist": 219.26,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "party-05",
+     "dist": 219.88,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-06",
-     "dist": 186.31,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "party-04",
-     "dist": 187.56,
+     "dist": 224.72,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-08",
-     "dist": 190.8,
+     "dist": 224.95,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "with-drink-08",
+     "dist": 228.85,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "party-02",
+     "dist": 231.76,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "party-03",
+     "dist": 234.02,
      "natural": false,
      "join": 1
     }
@@ -1352,73 +1310,73 @@
    "edges": [
     {
      "to": "with-drink-03",
-     "dist": 0.0,
+     "dist": 36.36,
      "natural": true,
      "join": 1
     },
     {
      "to": "with-drink-04",
-     "dist": 139.89,
+     "dist": 184.91,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-05",
-     "dist": 140.76,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "gentle-sway-07",
-     "dist": 175.9,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "with-drink-11",
-     "dist": 178.86,
+     "dist": 209.0,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-05",
-     "dist": 182.42,
+     "dist": 219.87,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "gentle-sway-07",
+     "dist": 222.12,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "with-drink-11",
+     "dist": 222.71,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-00",
-     "dist": 193.05,
+     "dist": 235.44,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "gentle-sway-10",
+     "dist": 244.74,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "with-drink-09",
+     "dist": 252.04,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-13",
-     "dist": 197.8,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "gentle-sway-12",
-     "dist": 200.16,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "with-drink-10",
-     "dist": 203.76,
+     "dist": 254.75,
      "natural": false,
      "join": 1
     },
     {
      "to": "robot-02",
-     "dist": 205.46,
+     "dist": 255.62,
      "natural": false,
      "join": 1
     },
     {
-     "to": "gentle-sway-11",
-     "dist": 211.58,
+     "to": "gentle-sway-01",
+     "dist": 256.73,
      "natural": false,
      "join": 1
     }
@@ -1436,73 +1394,73 @@
    "edges": [
     {
      "to": "with-drink-04",
-     "dist": 0.0,
+     "dist": 42.19,
      "natural": true,
      "join": 1
     },
     {
      "to": "with-drink-05",
-     "dist": 47.3,
+     "dist": 109.86,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-00",
-     "dist": 118.87,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "robot-02",
-     "dist": 144.81,
+     "dist": 172.02,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-07",
-     "dist": 145.34,
+     "dist": 189.52,
      "natural": false,
      "join": 1
     },
     {
-     "to": "with-drink-06",
-     "dist": 168.29,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "with-drink-14",
-     "dist": 169.91,
+     "to": "robot-02",
+     "dist": 194.81,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-05",
-     "dist": 175.36,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "twist-00",
-     "dist": 180.64,
+     "dist": 216.08,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-10",
-     "dist": 181.68,
+     "dist": 218.09,
      "natural": false,
      "join": 1
     },
     {
-     "to": "party-13",
-     "dist": 185.27,
+     "to": "with-drink-09",
+     "dist": 224.1,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "with-drink-06",
+     "dist": 226.16,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "with-drink-11",
+     "dist": 229.46,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "with-drink-14",
+     "dist": 231.38,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-03",
-     "dist": 185.9,
+     "dist": 234.01,
      "natural": false,
      "join": 1
     }
@@ -1520,73 +1478,73 @@
    "edges": [
     {
      "to": "with-drink-05",
-     "dist": 8.13,
+     "dist": 94.25,
      "natural": true,
      "join": 1
     },
     {
      "to": "with-drink-00",
-     "dist": 132.57,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "gentle-sway-07",
-     "dist": 142.17,
+     "dist": 195.18,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-03",
-     "dist": 142.85,
+     "dist": 212.37,
      "natural": false,
      "join": 1
     },
     {
-     "to": "robot-02",
-     "dist": 146.13,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "gentle-sway-05",
-     "dist": 162.95,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "with-drink-14",
-     "dist": 168.18,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "with-drink-06",
-     "dist": 174.32,
+     "to": "gentle-sway-07",
+     "dist": 213.14,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-09",
-     "dist": 184.89,
+     "dist": 226.23,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "gentle-sway-05",
+     "dist": 227.87,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "robot-02",
+     "dist": 232.21,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-10",
-     "dist": 189.19,
+     "dist": 238.83,
      "natural": false,
      "join": 1
     },
     {
-     "to": "with-drink-11",
-     "dist": 192.57,
+     "to": "with-drink-14",
+     "dist": 246.99,
      "natural": false,
      "join": 1
     },
     {
-     "to": "gentle-sway-03",
-     "dist": 193.55,
+     "to": "gentle-sway-01",
+     "dist": 249.86,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "with-drink-12",
+     "dist": 252.28,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "gentle-sway-02",
+     "dist": 254.64,
      "natural": false,
      "join": 1
     }
@@ -1604,73 +1562,73 @@
    "edges": [
     {
      "to": "with-drink-06",
-     "dist": 0.0,
+     "dist": 29.24,
      "natural": true,
      "join": 1
     },
     {
      "to": "with-drink-00",
-     "dist": 110.25,
+     "dist": 168.72,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-04",
-     "dist": 168.29,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "twist-00",
-     "dist": 177.51,
+     "dist": 229.55,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-02",
-     "dist": 190.77,
+     "dist": 232.38,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-10",
-     "dist": 196.48,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "gentle-sway-00",
-     "dist": 203.91,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "gentle-sway-07",
-     "dist": 206.67,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "robot-00",
-     "dist": 207.93,
+     "dist": 238.1,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-01",
-     "dist": 208.69,
+     "dist": 251.27,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "gentle-sway-00",
+     "dist": 257.25,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "gentle-sway-07",
+     "dist": 258.62,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-03",
-     "dist": 211.74,
+     "dist": 261.05,
      "natural": false,
      "join": 1
     },
     {
-     "to": "party-13",
-     "dist": 212.68,
+     "to": "party-11",
+     "dist": 262.36,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "with-drink-03",
+     "dist": 270.66,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "gentle-sway-05",
+     "dist": 273.33,
      "natural": false,
      "join": 1
     }
@@ -1688,73 +1646,73 @@
    "edges": [
     {
      "to": "with-drink-07",
-     "dist": 0.0,
+     "dist": 30.52,
      "natural": true,
      "join": 1
     },
     {
      "to": "with-drink-01",
-     "dist": 59.01,
+     "dist": 105.17,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-02",
-     "dist": 114.42,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "party-00",
-     "dist": 124.82,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "party-06",
-     "dist": 129.29,
+     "dist": 154.31,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-03",
-     "dist": 130.45,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "party-02",
-     "dist": 131.27,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "party-08",
-     "dist": 131.76,
+     "dist": 173.15,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-05",
-     "dist": 136.62,
+     "dist": 179.57,
      "natural": false,
      "join": 1
     },
     {
-     "to": "party-01",
-     "dist": 137.54,
+     "to": "party-02",
+     "dist": 180.57,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-04",
-     "dist": 138.65,
+     "dist": 181.02,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "party-00",
+     "dist": 181.67,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "party-01",
+     "dist": 192.87,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "party-08",
+     "dist": 193.71,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "party-06",
+     "dist": 200.98,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-08",
-     "dist": 162.37,
+     "dist": 202.89,
      "natural": false,
      "join": 1
     }
@@ -1772,73 +1730,73 @@
    "edges": [
     {
      "to": "with-drink-08",
-     "dist": 7.85,
+     "dist": 49.58,
      "natural": true,
      "join": 1
     },
     {
-     "to": "gentle-sway-08",
-     "dist": 120.24,
-     "natural": false,
-     "join": 1
-    },
-    {
      "to": "gentle-sway-06",
-     "dist": 120.46,
+     "dist": 160.27,
      "natural": false,
      "join": 1
     },
     {
-     "to": "party-04",
-     "dist": 125.51,
+     "to": "gentle-sway-08",
+     "dist": 174.51,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-03",
-     "dist": 140.56,
+     "dist": 176.13,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "party-04",
+     "dist": 184.18,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-05",
-     "dist": 145.35,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "party-06",
-     "dist": 163.79,
+     "dist": 196.42,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-01",
-     "dist": 164.61,
+     "dist": 205.56,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-00",
-     "dist": 180.62,
+     "dist": 221.3,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-09",
-     "dist": 182.38,
+     "dist": 222.45,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "party-06",
+     "dist": 223.04,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-02",
-     "dist": 196.86,
+     "dist": 228.1,
      "natural": false,
      "join": 1
     },
     {
-     "to": "party-02",
-     "dist": 202.18,
+     "to": "party-01",
+     "dist": 252.62,
      "natural": false,
      "join": 1
     }
@@ -1856,73 +1814,73 @@
    "edges": [
     {
      "to": "with-drink-09",
-     "dist": 0.0,
+     "dist": 35.45,
      "natural": true,
      "join": 1
     },
     {
      "to": "with-drink-12",
-     "dist": 68.19,
+     "dist": 116.08,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-14",
-     "dist": 97.12,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "with-drink-10",
-     "dist": 106.35,
+     "dist": 139.12,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-11",
-     "dist": 134.22,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "robot-02",
-     "dist": 151.26,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "gentle-sway-07",
-     "dist": 153.54,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "with-drink-13",
-     "dist": 156.64,
+     "dist": 188.3,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-10",
-     "dist": 157.11,
+     "dist": 195.64,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "with-drink-10",
+     "dist": 195.72,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-07",
-     "dist": 158.28,
+     "dist": 206.88,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "robot-02",
+     "dist": 208.59,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "gentle-sway-05",
+     "dist": 210.42,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "gentle-sway-07",
+     "dist": 213.22,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-00",
-     "dist": 164.51,
+     "dist": 217.94,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-02",
-     "dist": 172.26,
+     "dist": 218.35,
      "natural": false,
      "join": 1
     }
@@ -1940,73 +1898,73 @@
    "edges": [
     {
      "to": "with-drink-10",
-     "dist": 0.0,
+     "dist": 83.01,
      "natural": true,
      "join": 1
     },
     {
      "to": "with-drink-14",
-     "dist": 94.85,
+     "dist": 163.64,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-11",
-     "dist": 95.03,
+     "dist": 172.09,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-12",
-     "dist": 96.0,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "with-drink-13",
-     "dist": 108.91,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "twist-00",
-     "dist": 155.35,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "robot-02",
-     "dist": 172.82,
+     "dist": 195.56,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-10",
-     "dist": 173.54,
+     "dist": 228.54,
      "natural": false,
      "join": 1
     },
     {
-     "to": "party-07",
-     "dist": 174.47,
+     "to": "party-11",
+     "dist": 239.76,
      "natural": false,
      "join": 1
     },
     {
-     "to": "party-13",
-     "dist": 179.63,
+     "to": "gentle-sway-02",
+     "dist": 241.78,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-00",
-     "dist": 180.19,
+     "dist": 242.8,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "gentle-sway-07",
+     "dist": 243.24,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-01",
-     "dist": 184.32,
+     "dist": 243.51,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "robot-02",
+     "dist": 243.99,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "gentle-sway-03",
+     "dist": 251.3,
      "natural": false,
      "join": 1
     }
@@ -2024,73 +1982,73 @@
    "edges": [
     {
      "to": "with-drink-11",
-     "dist": 0.0,
+     "dist": 43.99,
      "natural": true,
      "join": 1
     },
     {
      "to": "with-drink-14",
-     "dist": 115.74,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "with-drink-13",
-     "dist": 121.22,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "with-drink-12",
-     "dist": 127.78,
+     "dist": 195.7,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-09",
-     "dist": 134.22,
+     "dist": 198.48,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "with-drink-12",
+     "dist": 212.5,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-10",
-     "dist": 160.47,
+     "dist": 217.53,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-03",
-     "dist": 167.36,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "twist-00",
-     "dist": 169.17,
+     "dist": 225.55,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-01",
-     "dist": 172.38,
+     "dist": 228.47,
      "natural": false,
      "join": 1
     },
     {
-     "to": "robot-02",
-     "dist": 176.24,
+     "to": "gentle-sway-07",
+     "dist": 233.91,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-00",
-     "dist": 178.46,
+     "dist": 234.1,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "with-drink-04",
+     "dist": 235.2,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-02",
-     "dist": 178.74,
+     "dist": 236.85,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "robot-02",
+     "dist": 238.89,
      "natural": false,
      "join": 1
     }
@@ -2108,73 +2066,73 @@
    "edges": [
     {
      "to": "with-drink-12",
-     "dist": 7.28,
+     "dist": 62.49,
      "natural": true,
      "join": 1
     },
     {
-     "to": "with-drink-09",
-     "dist": 68.96,
+     "to": "with-drink-14",
+     "dist": 113.04,
      "natural": false,
      "join": 1
     },
     {
-     "to": "with-drink-14",
-     "dist": 71.82,
+     "to": "with-drink-09",
+     "dist": 118.68,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-10",
-     "dist": 93.42,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "with-drink-13",
-     "dist": 129.78,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "twist-00",
-     "dist": 156.36,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "gentle-sway-07",
-     "dist": 158.2,
+     "dist": 210.13,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-07",
-     "dist": 160.44,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "robot-02",
-     "dist": 166.35,
+     "dist": 221.17,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-10",
-     "dist": 166.73,
+     "dist": 228.77,
      "natural": false,
      "join": 1
     },
     {
-     "to": "gentle-sway-00",
-     "dist": 180.05,
+     "to": "with-drink-13",
+     "dist": 239.14,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "gentle-sway-07",
+     "dist": 244.19,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "robot-02",
+     "dist": 244.24,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "party-12",
+     "dist": 244.96,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-11",
-     "dist": 180.15,
+     "dist": 244.98,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "gentle-sway-05",
+     "dist": 255.91,
      "natural": false,
      "join": 1
     }
@@ -2192,73 +2150,73 @@
    "edges": [
     {
      "to": "with-drink-13",
-     "dist": 0.0,
+     "dist": 100.44,
      "natural": true,
      "join": 1
     },
     {
-     "to": "with-drink-10",
-     "dist": 108.91,
-     "natural": false,
-     "join": 1
-    },
-    {
      "to": "with-drink-11",
-     "dist": 121.22,
+     "dist": 228.97,
      "natural": false,
      "join": 1
     },
     {
-     "to": "with-drink-14",
-     "dist": 133.72,
+     "to": "with-drink-10",
+     "dist": 233.89,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-09",
-     "dist": 156.64,
+     "dist": 255.25,
      "natural": false,
      "join": 1
     },
     {
-     "to": "gentle-sway-15",
-     "dist": 188.4,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "twist-00",
-     "dist": 198.33,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "gentle-sway-07",
-     "dist": 200.73,
+     "to": "with-drink-14",
+     "dist": 259.62,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-07",
-     "dist": 203.4,
+     "dist": 298.72,
      "natural": false,
      "join": 1
     },
     {
-     "to": "gentle-sway-16",
-     "dist": 205.62,
+     "to": "twist-00",
+     "dist": 311.07,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-13",
-     "dist": 210.91,
+     "dist": 317.68,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "robot-00",
+     "dist": 323.52,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "party-11",
+     "dist": 326.85,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "party-10",
+     "dist": 330.08,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-10",
-     "dist": 211.7,
+     "dist": 330.5,
      "natural": false,
      "join": 1
     }
@@ -2276,73 +2234,73 @@
    "edges": [
     {
      "to": "with-drink-14",
-     "dist": 0.0,
+     "dist": 56.66,
      "natural": true,
      "join": 1
     },
     {
      "to": "with-drink-12",
-     "dist": 76.25,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "with-drink-10",
-     "dist": 94.85,
+     "dist": 97.9,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-09",
-     "dist": 97.12,
+     "dist": 131.72,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-11",
-     "dist": 115.74,
+     "dist": 173.92,
      "natural": false,
      "join": 1
     },
     {
-     "to": "twist-00",
-     "dist": 139.04,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "robot-02",
-     "dist": 148.7,
+     "to": "with-drink-10",
+     "dist": 185.61,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-07",
-     "dist": 161.86,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "gentle-sway-10",
-     "dist": 164.74,
+     "dist": 218.37,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-11",
-     "dist": 166.72,
+     "dist": 223.48,
      "natural": false,
      "join": 1
     },
     {
-     "to": "with-drink-05",
-     "dist": 167.08,
+     "to": "gentle-sway-10",
+     "dist": 225.34,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "robot-02",
+     "dist": 229.69,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "party-12",
+     "dist": 232.72,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "twist-00",
+     "dist": 235.85,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-04",
-     "dist": 169.91,
+     "dist": 237.47,
      "natural": false,
      "join": 1
     }
@@ -2359,74 +2317,74 @@
    "headingDeg": 0.6,
    "edges": [
     {
-     "to": "with-drink-12",
-     "dist": 150.88,
-     "natural": false,
-     "join": 1
-    },
-    {
      "to": "party-11",
-     "dist": 151.41,
+     "dist": 271.44,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-10",
-     "dist": 152.97,
+     "dist": 281.81,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-09",
-     "dist": 159.03,
+     "dist": 284.16,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "with-drink-12",
+     "dist": 290.39,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-10",
-     "dist": 175.43,
+     "dist": 293.49,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-11",
-     "dist": 180.74,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "with-drink-13",
-     "dist": 181.27,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "robot-02",
-     "dist": 184.97,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "twist-00",
-     "dist": 185.71,
+     "dist": 312.95,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-10",
-     "dist": 195.19,
+     "dist": 316.74,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "robot-02",
+     "dist": 322.14,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-00",
-     "dist": 199.99,
+     "dist": 326.86,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-02",
-     "dist": 205.07,
+     "dist": 333.1,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "robot-00",
+     "dist": 335.05,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "twist-00",
+     "dist": 339.62,
      "natural": false,
      "join": 1
     }
@@ -2444,73 +2402,73 @@
    "edges": [
     {
      "to": "robot-01",
-     "dist": 0.0,
+     "dist": 3.55,
      "natural": true,
      "join": 1
     },
     {
      "to": "party-00",
-     "dist": 98.57,
+     "dist": 133.24,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-02",
-     "dist": 100.22,
+     "dist": 141.62,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-08",
-     "dist": 119.56,
+     "dist": 159.97,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-01",
-     "dist": 123.45,
+     "dist": 166.22,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-09",
-     "dist": 140.18,
+     "dist": 173.72,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-09",
-     "dist": 149.16,
+     "dist": 194.68,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-01",
-     "dist": 169.74,
+     "dist": 199.05,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-07",
-     "dist": 178.04,
+     "dist": 202.84,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-02",
-     "dist": 179.39,
+     "dist": 209.48,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "party-03",
+     "dist": 225.42,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-04",
-     "dist": 181.22,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "party-06",
-     "dist": 187.59,
+     "dist": 225.77,
      "natural": false,
      "join": 1
     }
@@ -2528,73 +2486,73 @@
    "edges": [
     {
      "to": "robot-02",
-     "dist": 5.66,
+     "dist": 43.66,
      "natural": true,
      "join": 1
     },
     {
      "to": "gentle-sway-10",
-     "dist": 130.18,
+     "dist": 157.07,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-00",
-     "dist": 133.86,
+     "dist": 173.49,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-01",
-     "dist": 139.25,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "gentle-sway-02",
-     "dist": 141.86,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "with-drink-05",
-     "dist": 143.12,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "gentle-sway-03",
-     "dist": 143.48,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "with-drink-04",
-     "dist": 143.65,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "with-drink-14",
-     "dist": 146.04,
+     "dist": 178.49,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-09",
-     "dist": 149.03,
+     "dist": 179.31,
      "natural": false,
      "join": 1
     },
     {
-     "to": "twist-00",
-     "dist": 152.57,
+     "to": "gentle-sway-02",
+     "dist": 180.22,
      "natural": false,
      "join": 1
     },
     {
-     "to": "with-drink-12",
-     "dist": 167.22,
+     "to": "with-drink-04",
+     "dist": 181.17,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "gentle-sway-03",
+     "dist": 188.23,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "with-drink-14",
+     "dist": 198.09,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "with-drink-05",
+     "dist": 206.55,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "party-11",
+     "dist": 206.63,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "party-10",
+     "dist": 218.9,
      "natural": false,
      "join": 1
     }
@@ -2612,73 +2570,73 @@
    "edges": [
     {
      "to": "robot-03",
-     "dist": 0.0,
+     "dist": 90.1,
      "natural": true,
      "join": 1
     },
     {
-     "to": "robot-10",
-     "dist": 179.68,
-     "natural": false,
-     "join": 1
-    },
-    {
      "to": "party-09",
-     "dist": 200.14,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "party-06",
-     "dist": 206.63,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "party-05",
-     "dist": 211.63,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "robot-06",
-     "dist": 220.37,
+     "dist": 271.42,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-02",
-     "dist": 223.78,
+     "dist": 273.47,
      "natural": false,
      "join": 1
     },
     {
-     "to": "party-04",
-     "dist": 226.09,
+     "to": "party-05",
+     "dist": 276.69,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "party-06",
+     "dist": 285.69,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-07",
-     "dist": 233.19,
+     "dist": 286.22,
      "natural": false,
      "join": 1
     },
     {
-     "to": "party-02",
-     "dist": 234.57,
+     "to": "party-04",
+     "dist": 286.98,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "with-drink-01",
+     "dist": 293.2,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-03",
-     "dist": 236.97,
+     "dist": 294.91,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-08",
-     "dist": 240.28,
+     "dist": 300.05,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "robot-01",
+     "dist": 303.88,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "party-02",
+     "dist": 307.82,
      "natural": false,
      "join": 1
     }
@@ -2696,73 +2654,73 @@
    "edges": [
     {
      "to": "robot-04",
-     "dist": 0.0,
+     "dist": 24.15,
      "natural": true,
      "join": 1
     },
     {
      "to": "robot-05",
-     "dist": 45.07,
+     "dist": 142.0,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-11",
-     "dist": 240.5,
+     "dist": 261.09,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-10",
-     "dist": 240.65,
+     "dist": 282.34,
      "natural": false,
      "join": 1
     },
     {
      "to": "robot-02",
-     "dist": 247.2,
+     "dist": 289.71,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-07",
-     "dist": 253.29,
+     "dist": 303.32,
      "natural": false,
      "join": 1
     },
     {
-     "to": "robot-00",
-     "dist": 255.77,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "twist-00",
-     "dist": 272.92,
+     "to": "gentle-sway-10",
+     "dist": 307.61,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-00",
-     "dist": 279.27,
+     "dist": 316.39,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-04",
-     "dist": 280.98,
+     "dist": 320.85,
      "natural": false,
      "join": 1
     },
     {
-     "to": "with-drink-13",
-     "dist": 283.68,
+     "to": "gentle-sway-01",
+     "dist": 322.48,
      "natural": false,
      "join": 1
     },
     {
-     "to": "dancing-medium-04",
-     "dist": 284.1,
+     "to": "party-12",
+     "dist": 322.57,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "gentle-sway-02",
+     "dist": 326.52,
      "natural": false,
      "join": 1
     }
@@ -2780,73 +2738,73 @@
    "edges": [
     {
      "to": "robot-05",
-     "dist": 14.03,
+     "dist": 97.24,
      "natural": true,
      "join": 1
     },
     {
      "to": "party-11",
-     "dist": 224.34,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "robot-02",
-     "dist": 228.24,
+     "dist": 265.51,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-10",
-     "dist": 228.75,
+     "dist": 279.03,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "robot-02",
+     "dist": 283.89,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-07",
-     "dist": 237.49,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "robot-00",
-     "dist": 240.23,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "twist-00",
-     "dist": 250.43,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "with-drink-04",
-     "dist": 257.47,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "with-drink-00",
-     "dist": 261.11,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "with-drink-05",
-     "dist": 261.75,
+     "dist": 287.47,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-10",
-     "dist": 261.87,
+     "dist": 303.74,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-12",
-     "dist": 263.59,
+     "dist": 310.71,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "with-drink-04",
+     "dist": 311.43,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "with-drink-00",
+     "dist": 316.23,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "gentle-sway-00",
+     "dist": 321.13,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "robot-00",
+     "dist": 321.59,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "gentle-sway-01",
+     "dist": 322.22,
      "natural": false,
      "join": 1
     }
@@ -2864,73 +2822,73 @@
    "edges": [
     {
      "to": "robot-06",
-     "dist": 0.0,
+     "dist": 153.5,
      "natural": true,
      "join": 1
     },
     {
      "to": "robot-07",
-     "dist": 189.17,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "robot-10",
-     "dist": 192.63,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "robot-08",
-     "dist": 215.75,
+     "dist": 286.34,
      "natural": false,
      "join": 1
     },
     {
      "to": "robot-03",
-     "dist": 220.37,
+     "dist": 310.91,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-06",
-     "dist": 225.5,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "party-03",
-     "dist": 242.1,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "party-04",
-     "dist": 242.86,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "party-05",
-     "dist": 245.68,
+     "dist": 313.51,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-07",
-     "dist": 250.4,
+     "dist": 326.67,
      "natural": false,
      "join": 1
     },
     {
-     "to": "robot-09",
-     "dist": 253.18,
+     "to": "party-03",
+     "dist": 328.9,
      "natural": false,
      "join": 1
     },
     {
-     "to": "party-01",
-     "dist": 258.95,
+     "to": "robot-01",
+     "dist": 335.57,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "with-drink-01",
+     "dist": 336.6,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "party-04",
+     "dist": 337.21,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "robot-10",
+     "dist": 340.21,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "party-05",
+     "dist": 341.66,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "party-08",
+     "dist": 342.3,
      "natural": false,
      "join": 1
     }
@@ -2948,73 +2906,73 @@
    "edges": [
     {
      "to": "robot-07",
-     "dist": 0.0,
+     "dist": 137.71,
      "natural": true,
      "join": 1
     },
     {
      "to": "robot-09",
-     "dist": 135.53,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "robot-08",
-     "dist": 184.78,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "robot-10",
-     "dist": 196.14,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "party-06",
-     "dist": 240.11,
+     "dist": 280.38,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-03",
-     "dist": 248.43,
+     "dist": 303.95,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-04",
-     "dist": 248.78,
+     "dist": 311.05,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "with-drink-07",
+     "dist": 316.74,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "robot-01",
+     "dist": 317.1,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "party-06",
+     "dist": 319.93,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "party-14",
+     "dist": 320.32,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-01",
-     "dist": 249.07,
+     "dist": 321.93,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "gentle-sway-08",
+     "dist": 322.26,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "party-02",
+     "dist": 328.06,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-05",
-     "dist": 259.58,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "robot-03",
-     "dist": 261.73,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "party-08",
-     "dist": 263.49,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "robot-12",
-     "dist": 263.6,
+     "dist": 329.63,
      "natural": false,
      "join": 1
     }
@@ -3032,73 +2990,73 @@
    "edges": [
     {
      "to": "robot-08",
-     "dist": 16.5,
+     "dist": 146.46,
      "natural": true,
      "join": 1
     },
     {
-     "to": "robot-10",
-     "dist": 150.87,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "robot-09",
-     "dist": 192.81,
+     "to": "robot-01",
+     "dist": 243.83,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-04",
-     "dist": 197.44,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "robot-01",
-     "dist": 208.86,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "party-01",
-     "dist": 210.77,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "robot-06",
-     "dist": 213.71,
+     "dist": 251.2,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-03",
-     "dist": 220.05,
+     "dist": 251.95,
      "natural": false,
      "join": 1
     },
     {
-     "to": "party-06",
-     "dist": 221.44,
+     "to": "party-01",
+     "dist": 254.44,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-08",
-     "dist": 222.59,
+     "dist": 270.52,
      "natural": false,
      "join": 1
     },
     {
-     "to": "party-02",
-     "dist": 223.72,
+     "to": "party-06",
+     "dist": 270.63,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-05",
-     "dist": 232.48,
+     "dist": 272.53,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "party-00",
+     "dist": 281.28,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "with-drink-08",
+     "dist": 284.71,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "gentle-sway-08",
+     "dist": 285.22,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "party-02",
+     "dist": 287.72,
      "natural": false,
      "join": 1
     }
@@ -3116,73 +3074,73 @@
    "edges": [
     {
      "to": "robot-09",
-     "dist": 0.0,
+     "dist": 91.67,
      "natural": true,
      "join": 1
     },
     {
      "to": "robot-07",
-     "dist": 135.53,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "robot-10",
-     "dist": 176.97,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "party-14",
-     "dist": 216.38,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "party-04",
-     "dist": 234.68,
+     "dist": 229.49,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-03",
-     "dist": 240.14,
+     "dist": 289.74,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-05",
-     "dist": 241.89,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "party-06",
-     "dist": 242.99,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "party-01",
-     "dist": 244.1,
+     "dist": 293.48,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-08",
-     "dist": 244.59,
+     "dist": 302.24,
      "natural": false,
      "join": 1
     },
     {
-     "to": "robot-03",
-     "dist": 245.4,
+     "to": "party-04",
+     "dist": 305.39,
      "natural": false,
      "join": 1
     },
     {
-     "to": "gentle-sway-08",
-     "dist": 249.69,
+     "to": "party-06",
+     "dist": 305.56,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "party-01",
+     "dist": 306.2,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "robot-01",
+     "dist": 308.48,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "gentle-sway-06",
+     "dist": 309.41,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "party-14",
+     "dist": 309.63,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "with-drink-07",
+     "dist": 310.11,
      "natural": false,
      "join": 1
     }
@@ -3200,73 +3158,73 @@
    "edges": [
     {
      "to": "robot-10",
-     "dist": 0.0,
+     "dist": 127.84,
      "natural": true,
      "join": 1
     },
     {
-     "to": "robot-08",
-     "dist": 162.31,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "robot-03",
-     "dist": 179.68,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "robot-06",
-     "dist": 192.63,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "robot-07",
-     "dist": 196.14,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "party-04",
-     "dist": 198.33,
+     "to": "robot-01",
+     "dist": 288.67,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-06",
-     "dist": 198.56,
+     "dist": 293.83,
      "natural": false,
      "join": 1
     },
     {
-     "to": "robot-01",
-     "dist": 204.32,
+     "to": "party-04",
+     "dist": 295.8,
      "natural": false,
      "join": 1
     },
     {
-     "to": "party-09",
-     "dist": 208.36,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "party-05",
-     "dist": 209.01,
+     "to": "robot-03",
+     "dist": 296.2,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-03",
-     "dist": 213.24,
+     "dist": 299.38,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "robot-07",
+     "dist": 303.05,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "party-05",
+     "dist": 304.87,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-08",
-     "dist": 213.81,
+     "dist": 307.59,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "with-drink-07",
+     "dist": 308.62,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "party-02",
+     "dist": 309.02,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "robot-08",
+     "dist": 309.51,
      "natural": false,
      "join": 1
     }
@@ -3284,73 +3242,73 @@
    "edges": [
     {
      "to": "robot-11",
-     "dist": 18.28,
+     "dist": 166.2,
      "natural": true,
      "join": 1
     },
     {
      "to": "party-09",
-     "dist": 293.87,
-     "natural": false,
-     "join": 2
-    },
-    {
-     "to": "robot-03",
-     "dist": 315.7,
-     "natural": false,
-     "join": 2
-    },
-    {
-     "to": "robot-12",
-     "dist": 325.73,
+     "dist": 469.75,
      "natural": false,
      "join": 2
     },
     {
      "to": "with-drink-02",
-     "dist": 328.3,
+     "dist": 495.38,
      "natural": false,
      "join": 2
     },
     {
      "to": "party-06",
-     "dist": 328.93,
+     "dist": 500.24,
      "natural": false,
      "join": 2
     },
     {
-     "to": "dancing-medium-13",
-     "dist": 330.23,
-     "natural": false,
-     "join": 2
-    },
-    {
-     "to": "party-05",
-     "dist": 330.57,
-     "natural": false,
-     "join": 2
-    },
-    {
-     "to": "party-04",
-     "dist": 336.65,
+     "to": "robot-12",
+     "dist": 501.1,
      "natural": false,
      "join": 2
     },
     {
      "to": "robot-01",
-     "dist": 338.33,
-     "natural": false,
-     "join": 2
-    },
-    {
-     "to": "party-02",
-     "dist": 339.37,
+     "dist": 503.3,
      "natural": false,
      "join": 2
     },
     {
      "to": "with-drink-07",
-     "dist": 343.09,
+     "dist": 503.8,
+     "natural": false,
+     "join": 2
+    },
+    {
+     "to": "party-05",
+     "dist": 503.84,
+     "natural": false,
+     "join": 2
+    },
+    {
+     "to": "gentle-sway-06",
+     "dist": 508.12,
+     "natural": false,
+     "join": 2
+    },
+    {
+     "to": "party-04",
+     "dist": 510.51,
+     "natural": false,
+     "join": 2
+    },
+    {
+     "to": "party-03",
+     "dist": 513.97,
+     "natural": false,
+     "join": 2
+    },
+    {
+     "to": "gentle-sway-08",
+     "dist": 514.98,
      "natural": false,
      "join": 2
     }
@@ -3368,75 +3326,75 @@
    "edges": [
     {
      "to": "robot-12",
-     "dist": 0.0,
+     "dist": 83.27,
      "natural": true,
      "join": 1
     },
     {
-     "to": "dancing-medium-13",
-     "dist": 255.86,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "robot-07",
-     "dist": 263.6,
-     "natural": false,
-     "join": 1
-    },
-    {
      "to": "with-drink-07",
-     "dist": 266.11,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "robot-10",
-     "dist": 272.14,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "party-01",
-     "dist": 274.24,
+     "dist": 370.32,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-04",
-     "dist": 274.49,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "robot-08",
-     "dist": 280.34,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "party-02",
-     "dist": 280.71,
+     "dist": 379.71,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-01",
-     "dist": 281.2,
+     "dist": 385.58,
      "natural": false,
      "join": 1
     },
     {
      "to": "robot-01",
-     "dist": 284.61,
+     "dist": 386.06,
      "natural": false,
      "join": 1
     },
     {
-     "to": "party-06",
-     "dist": 286.16,
+     "to": "party-01",
+     "dist": 390.17,
      "natural": false,
-     "join": 1
+     "join": 2
+    },
+    {
+     "to": "party-02",
+     "dist": 391.13,
+     "natural": false,
+     "join": 2
+    },
+    {
+     "to": "gentle-sway-08",
+     "dist": 394.63,
+     "natural": false,
+     "join": 2
+    },
+    {
+     "to": "robot-07",
+     "dist": 398.26,
+     "natural": false,
+     "join": 2
+    },
+    {
+     "to": "party-08",
+     "dist": 399.82,
+     "natural": false,
+     "join": 2
+    },
+    {
+     "to": "party-03",
+     "dist": 403.09,
+     "natural": false,
+     "join": 2
+    },
+    {
+     "to": "party-06",
+     "dist": 403.41,
+     "natural": false,
+     "join": 2
     }
    ]
   },
@@ -3452,73 +3410,73 @@
    "edges": [
     {
      "to": "robot-13",
-     "dist": 0.0,
+     "dist": 267.27,
      "natural": true,
      "join": 1
     },
     {
-     "to": "robot-09",
-     "dist": 275.11,
-     "natural": false,
-     "join": 1
-    },
-    {
      "to": "party-14",
-     "dist": 276.66,
+     "dist": 369.75,
      "natural": false,
      "join": 1
-    },
-    {
-     "to": "dancing-medium-10",
-     "dist": 290.95,
-     "natural": false,
-     "join": 2
     },
     {
      "to": "dancing-medium-12",
-     "dist": 292.94,
-     "natural": false,
-     "join": 2
-    },
-    {
-     "to": "robot-10",
-     "dist": 298.99,
-     "natural": false,
-     "join": 2
-    },
-    {
-     "to": "robot-07",
-     "dist": 314.7,
-     "natural": false,
-     "join": 2
-    },
-    {
-     "to": "party-05",
-     "dist": 316.3,
-     "natural": false,
-     "join": 2
-    },
-    {
-     "to": "dancing-medium-09",
-     "dist": 321.51,
-     "natural": false,
-     "join": 2
-    },
-    {
-     "to": "party-04",
-     "dist": 323.92,
+     "dist": 400.05,
      "natural": false,
      "join": 2
     },
     {
      "to": "party-03",
-     "dist": 323.92,
+     "dist": 407.6,
      "natural": false,
      "join": 2
     },
     {
-     "to": "robot-08",
-     "dist": 326.24,
+     "to": "party-05",
+     "dist": 408.57,
+     "natural": false,
+     "join": 2
+    },
+    {
+     "to": "party-06",
+     "dist": 414.26,
+     "natural": false,
+     "join": 2
+    },
+    {
+     "to": "party-04",
+     "dist": 421.08,
+     "natural": false,
+     "join": 2
+    },
+    {
+     "to": "robot-09",
+     "dist": 421.29,
+     "natural": false,
+     "join": 2
+    },
+    {
+     "to": "dancing-medium-09",
+     "dist": 430.78,
+     "natural": false,
+     "join": 2
+    },
+    {
+     "to": "dancing-medium-10",
+     "dist": 432.87,
+     "natural": false,
+     "join": 2
+    },
+    {
+     "to": "party-09",
+     "dist": 435.49,
+     "natural": false,
+     "join": 2
+    },
+    {
+     "to": "party-01",
+     "dist": 438.45,
      "natural": false,
      "join": 2
     }
@@ -3535,76 +3493,76 @@
    "headingDeg": 39.7,
    "edges": [
     {
-     "to": "robot-00",
-     "dist": 281.05,
+     "to": "with-drink-09",
+     "dist": 310.19,
      "natural": false,
      "join": 1
     },
     {
-     "to": "with-drink-09",
-     "dist": 281.53,
+     "to": "party-11",
+     "dist": 326.74,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "gentle-sway-10",
+     "dist": 334.56,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-12",
-     "dist": 283.45,
+     "dist": 335.23,
      "natural": false,
      "join": 1
     },
     {
      "to": "robot-02",
-     "dist": 286.31,
+     "dist": 336.0,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-14",
-     "dist": 294.23,
+     "dist": 343.51,
      "natural": false,
-     "join": 2
-    },
-    {
-     "to": "party-11",
-     "dist": 299.03,
-     "natural": false,
-     "join": 2
-    },
-    {
-     "to": "with-drink-10",
-     "dist": 300.41,
-     "natural": false,
-     "join": 2
-    },
-    {
-     "to": "party-15",
-     "dist": 301.95,
-     "natural": false,
-     "join": 2
-    },
-    {
-     "to": "party-13",
-     "dist": 302.53,
-     "natural": false,
-     "join": 2
-    },
-    {
-     "to": "with-drink-05",
-     "dist": 302.66,
-     "natural": false,
-     "join": 2
+     "join": 1
     },
     {
      "to": "gentle-sway-00",
-     "dist": 306.09,
+     "dist": 348.3,
      "natural": false,
-     "join": 2
+     "join": 1
+    },
+    {
+     "to": "party-12",
+     "dist": 352.32,
+     "natural": false,
+     "join": 1
     },
     {
      "to": "party-07",
-     "dist": 306.59,
+     "dist": 353.79,
      "natural": false,
-     "join": 2
+     "join": 1
+    },
+    {
+     "to": "robot-00",
+     "dist": 355.18,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "gentle-sway-02",
+     "dist": 355.33,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "with-drink-04",
+     "dist": 356.43,
+     "natural": false,
+     "join": 1
     }
    ]
   },
@@ -3620,73 +3578,73 @@
    "edges": [
     {
      "to": "twist-01",
-     "dist": 0.0,
+     "dist": 189.06,
      "natural": true,
      "join": 1
     },
     {
-     "to": "robot-00",
-     "dist": 304.36,
-     "natural": false,
-     "join": 2
-    },
-    {
-     "to": "party-15",
-     "dist": 306.36,
-     "natural": false,
-     "join": 2
-    },
-    {
      "to": "with-drink-14",
-     "dist": 318.66,
-     "natural": false,
-     "join": 2
-    },
-    {
-     "to": "dancing-medium-02",
-     "dist": 321.24,
-     "natural": false,
-     "join": 2
-    },
-    {
-     "to": "robot-02",
-     "dist": 323.51,
+     "dist": 415.32,
      "natural": false,
      "join": 2
     },
     {
      "to": "with-drink-12",
-     "dist": 324.15,
-     "natural": false,
-     "join": 2
-    },
-    {
-     "to": "with-drink-10",
-     "dist": 325.53,
-     "natural": false,
-     "join": 2
-    },
-    {
-     "to": "party-11",
-     "dist": 329.46,
+     "dist": 427.26,
      "natural": false,
      "join": 2
     },
     {
      "to": "with-drink-00",
-     "dist": 330.97,
+     "dist": 435.96,
      "natural": false,
      "join": 2
     },
     {
-     "to": "with-drink-13",
-     "dist": 331.63,
+     "to": "robot-00",
+     "dist": 436.84,
+     "natural": false,
+     "join": 2
+    },
+    {
+     "to": "party-11",
+     "dist": 439.54,
+     "natural": false,
+     "join": 2
+    },
+    {
+     "to": "robot-02",
+     "dist": 446.97,
      "natural": false,
      "join": 2
     },
     {
      "to": "with-drink-11",
-     "dist": 333.01,
+     "dist": 449.47,
+     "natural": false,
+     "join": 2
+    },
+    {
+     "to": "gentle-sway-03",
+     "dist": 455.05,
+     "natural": false,
+     "join": 2
+    },
+    {
+     "to": "dancing-medium-02",
+     "dist": 456.64,
+     "natural": false,
+     "join": 2
+    },
+    {
+     "to": "gentle-sway-01",
+     "dist": 458.2,
+     "natural": false,
+     "join": 2
+    },
+    {
+     "to": "party-15",
+     "dist": 461.39,
      "natural": false,
      "join": 2
     }
@@ -3704,61 +3662,61 @@
    "edges": [
     {
      "to": "twist-02",
-     "dist": 27.82,
+     "dist": 257.17,
      "natural": true,
      "join": 1
     },
     {
-     "to": "twist-04",
-     "dist": 289.46,
-     "natural": false,
-     "join": 2
-    },
-    {
-     "to": "twist-06",
-     "dist": 334.71,
+     "to": "twist-07",
+     "dist": 420.55,
      "natural": false,
      "join": 2
     },
     {
      "to": "dancing-medium-09",
-     "dist": 335.57,
+     "dist": 422.5,
      "natural": false,
      "join": 2
     },
     {
-     "to": "twist-07",
-     "dist": 336.34,
-     "natural": false,
-     "join": 2
-    },
-    {
-     "to": "dancing-medium-13",
-     "dist": 356.7,
-     "natural": false,
-     "join": 2
-    },
-    {
-     "to": "robot-10",
-     "dist": 365.43,
-     "natural": false,
-     "join": 2
-    },
-    {
-     "to": "robot-06",
-     "dist": 403.8,
+     "to": "twist-04",
+     "dist": 430.07,
      "natural": false,
      "join": 2
     },
     {
      "to": "dancing-medium-12",
-     "dist": 405.9,
+     "dist": 492.81,
+     "natural": false,
+     "join": 2
+    },
+    {
+     "to": "dancing-medium-13",
+     "dist": 511.86,
+     "natural": false,
+     "join": 2
+    },
+    {
+     "to": "twist-06",
+     "dist": 515.84,
+     "natural": false,
+     "join": 2
+    },
+    {
+     "to": "robot-10",
+     "dist": 524.66,
      "natural": false,
      "join": 2
     },
     {
      "to": "dancing-medium-10",
-     "dist": 414.75,
+     "dist": 540.93,
+     "natural": false,
+     "join": 2
+    },
+    {
+     "to": "robot-06",
+     "dist": 581.07,
      "natural": false,
      "join": 2
     }
@@ -3776,43 +3734,37 @@
    "edges": [
     {
      "to": "twist-03",
-     "dist": 0.0,
+     "dist": 341.6,
      "natural": true,
      "join": 1
     },
     {
      "to": "twist-05",
-     "dist": 207.26,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "dancing-medium-08",
-     "dist": 325.92,
+     "dist": 493.83,
      "natural": false,
      "join": 2
     },
     {
      "to": "dancing-medium-03",
-     "dist": 339.77,
+     "dist": 507.79,
      "natural": false,
      "join": 2
     },
     {
-     "to": "twist-01",
-     "dist": 346.87,
+     "to": "dancing-medium-08",
+     "dist": 508.32,
      "natural": false,
      "join": 2
     },
     {
      "to": "dancing-medium-07",
-     "dist": 365.19,
+     "dist": 548.53,
      "natural": false,
      "join": 2
     },
     {
      "to": "dancing-medium-06",
-     "dist": 375.78,
+     "dist": 556.56,
      "natural": false,
      "join": 2
     }
@@ -3830,55 +3782,37 @@
    "edges": [
     {
      "to": "twist-04",
-     "dist": 0.0,
+     "dist": 258.6,
      "natural": true,
      "join": 1
     },
     {
      "to": "twist-06",
-     "dist": 110.21,
+     "dist": 412.53,
      "natural": false,
-     "join": 1
+     "join": 2
     },
     {
      "to": "twist-07",
-     "dist": 277.48,
+     "dist": 473.82,
      "natural": false,
-     "join": 1
-    },
-    {
-     "to": "twist-02",
-     "dist": 284.46,
-     "natural": false,
-     "join": 1
+     "join": 2
     },
     {
      "to": "dancing-medium-09",
-     "dist": 338.62,
+     "dist": 505.01,
      "natural": false,
      "join": 2
     },
     {
      "to": "dancing-medium-13",
-     "dist": 347.71,
-     "natural": false,
-     "join": 2
-    },
-    {
-     "to": "robot-13",
-     "dist": 377.64,
+     "dist": 548.09,
      "natural": false,
      "join": 2
     },
     {
      "to": "dancing-medium-12",
-     "dist": 391.37,
-     "natural": false,
-     "join": 2
-    },
-    {
-     "to": "dancing-medium-10",
-     "dist": 405.85,
+     "dist": 568.89,
      "natural": false,
      "join": 2
     }
@@ -3896,73 +3830,37 @@
    "edges": [
     {
      "to": "twist-05",
-     "dist": 0.0,
+     "dist": 333.34,
      "natural": true,
      "join": 1
     },
     {
-     "to": "twist-03",
-     "dist": 207.26,
-     "natural": false,
-     "join": 1
-    },
-    {
      "to": "party-13",
-     "dist": 332.68,
+     "dist": 517.12,
      "natural": false,
      "join": 2
     },
     {
      "to": "dancing-medium-02",
-     "dist": 346.58,
-     "natural": false,
-     "join": 2
-    },
-    {
-     "to": "twist-00",
-     "dist": 356.22,
-     "natural": false,
-     "join": 2
-    },
-    {
-     "to": "twist-01",
-     "dist": 357.01,
+     "dist": 527.15,
      "natural": false,
      "join": 2
     },
     {
      "to": "dancing-medium-03",
-     "dist": 368.08,
-     "natural": false,
-     "join": 2
-    },
-    {
-     "to": "dancing-medium-08",
-     "dist": 373.85,
+     "dist": 554.08,
      "natural": false,
      "join": 2
     },
     {
      "to": "party-11",
-     "dist": 374.61,
+     "dist": 557.66,
      "natural": false,
      "join": 2
     },
     {
-     "to": "party-10",
-     "dist": 383.45,
-     "natural": false,
-     "join": 2
-    },
-    {
-     "to": "dancing-medium-01",
-     "dist": 385.14,
-     "natural": false,
-     "join": 2
-    },
-    {
-     "to": "party-12",
-     "dist": 388.24,
+     "to": "twist-00",
+     "dist": 577.8,
      "natural": false,
      "join": 2
     }
@@ -3980,73 +3878,37 @@
    "edges": [
     {
      "to": "twist-06",
-     "dist": 16.5,
+     "dist": 349.44,
      "natural": true,
      "join": 1
     },
     {
      "to": "twist-04",
-     "dist": 110.52,
+     "dist": 399.6,
      "natural": false,
-     "join": 1
+     "join": 2
     },
     {
      "to": "twist-07",
-     "dist": 281.87,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "twist-02",
-     "dist": 325.71,
-     "natural": false,
-     "join": 2
-    },
-    {
-     "to": "robot-13",
-     "dist": 367.0,
-     "natural": false,
-     "join": 2
-    },
-    {
-     "to": "dancing-medium-09",
-     "dist": 369.28,
-     "natural": false,
-     "join": 2
-    },
-    {
-     "to": "dancing-medium-13",
-     "dist": 371.88,
+     "dist": 504.92,
      "natural": false,
      "join": 2
     },
     {
      "to": "party-09",
-     "dist": 383.34,
+     "dist": 561.52,
      "natural": false,
      "join": 2
     },
     {
-     "to": "party-08",
-     "dist": 395.51,
-     "natural": false,
-     "join": 2
-    },
-    {
-     "to": "party-02",
-     "dist": 395.62,
+     "to": "dancing-medium-09",
+     "dist": 562.37,
      "natural": false,
      "join": 2
     },
     {
      "to": "party-14",
-     "dist": 400.83,
-     "natural": false,
-     "join": 2
-    },
-    {
-     "to": "party-01",
-     "dist": 401.48,
+     "dist": 579.24,
      "natural": false,
      "join": 2
     }
@@ -4064,73 +3926,73 @@
    "edges": [
     {
      "to": "twist-07",
-     "dist": 0.0,
+     "dist": 149.14,
      "natural": true,
      "join": 1
     },
     {
-     "to": "twist-04",
-     "dist": 277.48,
-     "natural": false,
-     "join": 1
-    },
-    {
      "to": "dancing-medium-09",
-     "dist": 313.81,
+     "dist": 466.34,
      "natural": false,
      "join": 2
     },
     {
-     "to": "twist-02",
-     "dist": 346.67,
-     "natural": false,
-     "join": 2
-    },
-    {
-     "to": "dancing-medium-12",
-     "dist": 367.83,
-     "natural": false,
-     "join": 2
-    },
-    {
-     "to": "dancing-medium-13",
-     "dist": 379.47,
-     "natural": false,
-     "join": 2
-    },
-    {
-     "to": "dancing-medium-10",
-     "dist": 382.55,
+     "to": "twist-04",
+     "dist": 499.1,
      "natural": false,
      "join": 2
     },
     {
      "to": "party-09",
-     "dist": 384.98,
+     "dist": 502.97,
      "natural": false,
      "join": 2
     },
     {
      "to": "party-00",
-     "dist": 393.32,
+     "dist": 511.65,
      "natural": false,
      "join": 2
     },
     {
-     "to": "party-02",
-     "dist": 409.3,
+     "to": "dancing-medium-12",
+     "dist": 518.67,
      "natural": false,
      "join": 2
     },
     {
-     "to": "party-01",
-     "dist": 411.88,
+     "to": "with-drink-07",
+     "dist": 532.69,
      "natural": false,
      "join": 2
     },
     {
      "to": "party-08",
-     "dist": 412.07,
+     "dist": 537.45,
+     "natural": false,
+     "join": 2
+    },
+    {
+     "to": "robot-01",
+     "dist": 538.59,
+     "natural": false,
+     "join": 2
+    },
+    {
+     "to": "gentle-sway-06",
+     "dist": 538.87,
+     "natural": false,
+     "join": 2
+    },
+    {
+     "to": "party-01",
+     "dist": 539.27,
+     "natural": false,
+     "join": 2
+    },
+    {
+     "to": "with-drink-08",
+     "dist": 540.17,
      "natural": false,
      "join": 2
     }
@@ -4148,43 +4010,31 @@
    "edges": [
     {
      "to": "dancing-medium-05",
-     "dist": 394.88,
+     "dist": 518.38,
      "natural": false,
      "join": 2
     },
     {
      "to": "dancing-medium-06",
-     "dist": 410.59,
-     "natural": false,
-     "join": 2
-    },
-    {
-     "to": "dancing-medium-02",
-     "dist": 412.29,
+     "dist": 521.56,
      "natural": false,
      "join": 2
     },
     {
      "to": "dancing-medium-07",
-     "dist": 414.69,
+     "dist": 533.29,
      "natural": false,
      "join": 2
     },
     {
-     "to": "dancing-medium-04",
-     "dist": 420.5,
+     "to": "dancing-medium-02",
+     "dist": 536.42,
      "natural": false,
      "join": 2
     },
     {
      "to": "dancing-medium-08",
-     "dist": 423.02,
-     "natural": false,
-     "join": 2
-    },
-    {
-     "to": "dancing-medium-03",
-     "dist": 428.68,
+     "dist": 580.91,
      "natural": false,
      "join": 2
     }
@@ -4202,73 +4052,73 @@
    "edges": [
     {
      "to": "gentle-sway-01",
-     "dist": 0.0,
+     "dist": 16.78,
      "natural": true,
      "join": 1
     },
     {
      "to": "gentle-sway-02",
-     "dist": 50.01,
+     "dist": 69.39,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-10",
-     "dist": 53.56,
+     "dist": 82.3,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-03",
-     "dist": 64.07,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "twist-00",
-     "dist": 137.62,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "robot-02",
-     "dist": 137.65,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "party-10",
-     "dist": 142.72,
+     "dist": 112.33,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-11",
-     "dist": 149.02,
+     "dist": 180.6,
      "natural": false,
      "join": 1
     },
     {
-     "to": "robot-00",
-     "dist": 161.82,
+     "to": "party-10",
+     "dist": 199.81,
      "natural": false,
      "join": 1
     },
     {
-     "to": "with-drink-11",
-     "dist": 172.38,
+     "to": "robot-02",
+     "dist": 201.74,
      "natural": false,
      "join": 1
     },
     {
-     "to": "with-drink-14",
-     "dist": 181.83,
+     "to": "with-drink-09",
+     "dist": 231.29,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-00",
-     "dist": 182.67,
+     "dist": 231.54,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "with-drink-11",
+     "dist": 235.4,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "robot-00",
+     "dist": 239.48,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "twist-00",
+     "dist": 241.32,
      "natural": false,
      "join": 1
     }
@@ -4286,73 +4136,73 @@
    "edges": [
     {
      "to": "gentle-sway-02",
-     "dist": 0.0,
+     "dist": 17.05,
      "natural": true,
      "join": 1
     },
     {
      "to": "gentle-sway-10",
-     "dist": 38.64,
+     "dist": 52.53,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-00",
-     "dist": 40.06,
+     "dist": 62.66,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-03",
-     "dist": 81.86,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "robot-02",
-     "dist": 140.42,
+     "dist": 123.89,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-11",
-     "dist": 146.01,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "twist-00",
-     "dist": 146.09,
+     "dist": 168.03,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-10",
-     "dist": 149.82,
+     "dist": 196.93,
      "natural": false,
      "join": 1
     },
     {
-     "to": "robot-00",
-     "dist": 168.25,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "with-drink-00",
-     "dist": 170.84,
+     "to": "robot-02",
+     "dist": 197.67,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-09",
-     "dist": 172.26,
+     "dist": 211.54,
      "natural": false,
      "join": 1
     },
     {
-     "to": "with-drink-14",
-     "dist": 178.04,
+     "to": "with-drink-00",
+     "dist": 213.64,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "with-drink-06",
+     "dist": 234.86,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "with-drink-11",
+     "dist": 238.85,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "gentle-sway-07",
+     "dist": 241.86,
      "natural": false,
      "join": 1
     }
@@ -4370,73 +4220,73 @@
    "edges": [
     {
      "to": "gentle-sway-03",
-     "dist": 7.77,
+     "dist": 39.19,
      "natural": true,
      "join": 1
     },
     {
      "to": "gentle-sway-01",
-     "dist": 68.36,
+     "dist": 120.76,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-10",
-     "dist": 83.78,
+     "dist": 133.37,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-00",
-     "dist": 97.93,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "twist-00",
-     "dist": 137.76,
+     "dist": 159.27,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-10",
-     "dist": 142.64,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "robot-02",
-     "dist": 143.86,
+     "dist": 199.73,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-11",
-     "dist": 159.16,
+     "dist": 203.36,
      "natural": false,
      "join": 1
     },
     {
-     "to": "robot-00",
-     "dist": 159.73,
+     "to": "robot-02",
+     "dist": 209.41,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "with-drink-04",
+     "dist": 240.87,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-11",
-     "dist": 169.96,
+     "dist": 246.87,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-00",
-     "dist": 173.02,
+     "dist": 252.48,
      "natural": false,
      "join": 1
     },
     {
-     "to": "with-drink-14",
-     "dist": 186.62,
+     "to": "gentle-sway-07",
+     "dist": 262.17,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "with-drink-10",
+     "dist": 264.65,
      "natural": false,
      "join": 1
     }
@@ -4454,73 +4304,73 @@
    "edges": [
     {
      "to": "gentle-sway-04",
-     "dist": 0.0,
+     "dist": 47.27,
      "natural": true,
      "join": 1
     },
     {
      "to": "gentle-sway-09",
-     "dist": 179.79,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "party-00",
-     "dist": 204.65,
+     "dist": 215.0,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-01",
-     "dist": 211.99,
+     "dist": 253.73,
      "natural": false,
      "join": 1
     },
     {
-     "to": "party-01",
-     "dist": 215.82,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "gentle-sway-08",
-     "dist": 217.39,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "party-08",
-     "dist": 219.84,
+     "to": "party-00",
+     "dist": 256.32,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-08",
-     "dist": 220.78,
+     "dist": 264.96,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "party-08",
+     "dist": 267.57,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "party-01",
+     "dist": 268.48,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-07",
-     "dist": 221.0,
+     "dist": 270.53,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-06",
-     "dist": 234.15,
+     "dist": 276.35,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "gentle-sway-08",
+     "dist": 277.17,
      "natural": false,
      "join": 1
     },
     {
      "to": "robot-01",
-     "dist": 234.7,
+     "dist": 285.29,
      "natural": false,
      "join": 1
     },
     {
-     "to": "party-02",
-     "dist": 236.09,
+     "to": "party-03",
+     "dist": 301.93,
      "natural": false,
      "join": 1
     }
@@ -4538,73 +4388,73 @@
    "edges": [
     {
      "to": "gentle-sway-05",
-     "dist": 0.0,
+     "dist": 93.24,
      "natural": true,
      "join": 1
     },
     {
      "to": "gentle-sway-07",
-     "dist": 106.47,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "with-drink-05",
-     "dist": 161.17,
+     "dist": 219.34,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-09",
-     "dist": 173.5,
+     "dist": 257.68,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "with-drink-05",
+     "dist": 263.57,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-04",
-     "dist": 175.36,
+     "dist": 281.5,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-03",
-     "dist": 182.42,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "robot-02",
-     "dist": 198.39,
+     "dist": 282.55,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-12",
-     "dist": 199.78,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "with-drink-14",
-     "dist": 203.44,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "gentle-sway-10",
-     "dist": 206.26,
+     "dist": 289.62,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-07",
-     "dist": 206.39,
+     "dist": 289.73,
      "natural": false,
      "join": 1
     },
     {
-     "to": "gentle-sway-02",
-     "dist": 211.26,
+     "to": "gentle-sway-10",
+     "dist": 295.72,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "with-drink-06",
+     "dist": 301.47,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "with-drink-14",
+     "dist": 301.99,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "with-drink-00",
+     "dist": 302.33,
      "natural": false,
      "join": 1
     }
@@ -4622,73 +4472,73 @@
    "edges": [
     {
      "to": "gentle-sway-06",
-     "dist": 5.59,
+     "dist": 40.87,
      "natural": true,
      "join": 1
     },
     {
-     "to": "gentle-sway-07",
-     "dist": 140.38,
+     "to": "gentle-sway-10",
+     "dist": 195.45,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-04",
-     "dist": 147.05,
+     "dist": 197.99,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "gentle-sway-07",
+     "dist": 198.36,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-11",
-     "dist": 152.66,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "with-drink-05",
-     "dist": 152.75,
+     "dist": 204.21,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-03",
-     "dist": 153.56,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "gentle-sway-10",
-     "dist": 155.49,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "gentle-sway-01",
-     "dist": 165.53,
+     "dist": 211.68,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-00",
-     "dist": 166.19,
+     "dist": 212.62,
      "natural": false,
      "join": 1
     },
     {
-     "to": "with-drink-10",
-     "dist": 167.39,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "robot-02",
-     "dist": 167.63,
+     "to": "gentle-sway-01",
+     "dist": 213.41,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-02",
-     "dist": 167.65,
+     "dist": 214.09,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "with-drink-09",
+     "dist": 217.15,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "robot-02",
+     "dist": 230.49,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "with-drink-10",
+     "dist": 234.21,
      "natural": false,
      "join": 1
     }
@@ -4706,73 +4556,73 @@
    "edges": [
     {
      "to": "gentle-sway-07",
-     "dist": 0.0,
+     "dist": 35.81,
      "natural": true,
      "join": 1
     },
     {
      "to": "gentle-sway-05",
-     "dist": 106.47,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "with-drink-05",
-     "dist": 142.27,
+     "dist": 154.13,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-04",
-     "dist": 145.34,
+     "dist": 198.43,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-09",
-     "dist": 153.54,
+     "dist": 200.86,
      "natural": false,
      "join": 1
     },
     {
-     "to": "with-drink-12",
-     "dist": 160.5,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "with-drink-14",
-     "dist": 172.76,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "with-drink-03",
-     "dist": 175.9,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "robot-02",
-     "dist": 183.42,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "party-07",
-     "dist": 185.14,
+     "to": "with-drink-05",
+     "dist": 210.65,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-10",
-     "dist": 187.45,
+     "dist": 215.4,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "with-drink-03",
+     "dist": 222.8,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "with-drink-12",
+     "dist": 230.14,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "gentle-sway-02",
+     "dist": 230.36,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "robot-02",
+     "dist": 237.69,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-11",
-     "dist": 188.81,
+     "dist": 243.93,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "party-07",
+     "dist": 245.27,
      "natural": false,
      "join": 1
     }
@@ -4790,73 +4640,73 @@
    "edges": [
     {
      "to": "gentle-sway-08",
-     "dist": 0.0,
+     "dist": 35.82,
      "natural": true,
      "join": 1
     },
     {
-     "to": "party-03",
-     "dist": 92.8,
+     "to": "party-04",
+     "dist": 139.31,
      "natural": false,
      "join": 1
     },
     {
-     "to": "party-04",
-     "dist": 99.15,
+     "to": "party-03",
+     "dist": 149.36,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-05",
-     "dist": 107.04,
+     "dist": 162.19,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-06",
-     "dist": 112.86,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "party-06",
-     "dist": 119.16,
+     "dist": 178.28,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-08",
-     "dist": 122.78,
+     "dist": 199.18,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "party-06",
+     "dist": 200.37,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-02",
-     "dist": 153.21,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "party-00",
-     "dist": 156.24,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "with-drink-01",
-     "dist": 157.4,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "gentle-sway-09",
-     "dist": 161.68,
+     "dist": 211.96,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-07",
-     "dist": 162.37,
+     "dist": 212.85,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "with-drink-01",
+     "dist": 222.3,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "party-00",
+     "dist": 225.78,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "gentle-sway-09",
+     "dist": 240.88,
      "natural": false,
      "join": 1
     }
@@ -4874,73 +4724,73 @@
    "edges": [
     {
      "to": "gentle-sway-09",
-     "dist": 6.78,
+     "dist": 41.28,
      "natural": true,
      "join": 1
     },
     {
      "to": "party-00",
-     "dist": 94.15,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "party-02",
-     "dist": 128.91,
+     "dist": 124.51,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-08",
-     "dist": 130.88,
+     "dist": 162.36,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-01",
-     "dist": 143.18,
+     "dist": 173.78,
      "natural": false,
      "join": 1
     },
     {
      "to": "robot-01",
-     "dist": 148.72,
+     "dist": 182.83,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-06",
-     "dist": 157.5,
+     "dist": 188.26,
      "natural": false,
      "join": 1
     },
     {
-     "to": "party-09",
-     "dist": 168.05,
+     "to": "party-02",
+     "dist": 190.43,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-01",
-     "dist": 176.47,
+     "dist": 201.57,
      "natural": false,
      "join": 1
     },
     {
-     "to": "gentle-sway-04",
-     "dist": 181.17,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "with-drink-07",
-     "dist": 183.98,
+     "to": "party-09",
+     "dist": 213.63,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-08",
-     "dist": 184.3,
+     "dist": 216.94,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "with-drink-07",
+     "dist": 225.44,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "with-drink-02",
+     "dist": 236.23,
      "natural": false,
      "join": 1
     }
@@ -4958,73 +4808,73 @@
    "edges": [
     {
      "to": "gentle-sway-10",
-     "dist": 0.0,
+     "dist": 8.18,
      "natural": true,
      "join": 1
     },
     {
      "to": "gentle-sway-02",
-     "dist": 38.64,
+     "dist": 62.61,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-00",
-     "dist": 47.16,
+     "dist": 74.98,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-01",
-     "dist": 53.56,
+     "dist": 78.98,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-03",
-     "dist": 78.25,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "robot-02",
-     "dist": 128.55,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "twist-00",
-     "dist": 133.48,
+     "dist": 124.12,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-11",
-     "dist": 137.27,
+     "dist": 161.94,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "robot-02",
+     "dist": 181.26,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-10",
-     "dist": 145.5,
+     "dist": 191.94,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-09",
-     "dist": 157.11,
+     "dist": 193.17,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "with-drink-00",
+     "dist": 216.82,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-11",
-     "dist": 160.47,
+     "dist": 217.33,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-14",
-     "dist": 164.74,
+     "dist": 225.54,
      "natural": false,
      "join": 1
     }
@@ -5042,73 +4892,73 @@
    "edges": [
     {
      "to": "gentle-sway-11",
-     "dist": 0.0,
+     "dist": 15.53,
      "natural": true,
      "join": 1
     },
     {
      "to": "gentle-sway-12",
-     "dist": 89.09,
+     "dist": 121.44,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-16",
-     "dist": 130.28,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "gentle-sway-14",
-     "dist": 155.15,
+     "dist": 174.07,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-13",
-     "dist": 155.34,
+     "dist": 184.4,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "gentle-sway-14",
+     "dist": 195.21,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-15",
-     "dist": 161.77,
+     "dist": 236.55,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-03",
-     "dist": 211.58,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "with-drink-11",
-     "dist": 220.7,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "dancing-medium-04",
-     "dist": 224.79,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "with-drink-13",
-     "dist": 235.22,
+     "dist": 260.78,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-01",
-     "dist": 239.79,
+     "dist": 280.58,
      "natural": false,
      "join": 1
     },
     {
-     "to": "with-drink-10",
-     "dist": 240.45,
+     "to": "gentle-sway-02",
+     "dist": 287.11,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "gentle-sway-03",
+     "dist": 287.85,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "with-drink-11",
+     "dist": 287.88,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "gentle-sway-00",
+     "dist": 294.78,
      "natural": false,
      "join": 1
     }
@@ -5126,73 +4976,73 @@
    "edges": [
     {
      "to": "gentle-sway-12",
-     "dist": 8.71,
+     "dist": 21.99,
      "natural": true,
      "join": 1
     },
     {
      "to": "gentle-sway-13",
-     "dist": 124.53,
+     "dist": 153.66,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-16",
-     "dist": 141.36,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "gentle-sway-15",
-     "dist": 147.56,
+     "dist": 175.66,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-14",
-     "dist": 169.88,
+     "dist": 207.07,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "gentle-sway-15",
+     "dist": 210.59,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-03",
-     "dist": 199.88,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "with-drink-13",
-     "dist": 219.34,
+     "dist": 268.22,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-11",
-     "dist": 221.23,
+     "dist": 292.61,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-10",
-     "dist": 229.85,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "dancing-medium-04",
-     "dist": 233.68,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "party-13",
-     "dist": 240.12,
+     "dist": 297.7,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-06",
-     "dist": 248.58,
+     "dist": 316.44,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "with-drink-04",
+     "dist": 318.79,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "gentle-sway-10",
+     "dist": 318.79,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "gentle-sway-07",
+     "dist": 323.47,
      "natural": false,
      "join": 1
     }
@@ -5210,73 +5060,73 @@
    "edges": [
     {
      "to": "gentle-sway-13",
-     "dist": 0.0,
+     "dist": 49.51,
      "natural": true,
      "join": 1
     },
     {
      "to": "gentle-sway-14",
-     "dist": 104.74,
+     "dist": 150.48,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-15",
-     "dist": 105.63,
+     "dist": 178.0,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-16",
-     "dist": 119.54,
+     "dist": 178.12,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-11",
-     "dist": 155.34,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "with-drink-13",
-     "dist": 220.11,
+     "dist": 208.91,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-09",
-     "dist": 226.88,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "with-drink-11",
-     "dist": 232.83,
+     "dist": 292.11,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-07",
-     "dist": 235.79,
+     "dist": 298.16,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "with-drink-11",
+     "dist": 303.26,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "with-drink-10",
+     "dist": 312.03,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "gentle-sway-10",
+     "dist": 314.48,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-03",
-     "dist": 240.93,
+     "dist": 314.89,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-05",
-     "dist": 251.25,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "with-drink-12",
-     "dist": 252.32,
+     "dist": 325.95,
      "natural": false,
      "join": 1
     }
@@ -5294,73 +5144,73 @@
    "edges": [
     {
      "to": "gentle-sway-14",
-     "dist": 0.0,
+     "dist": 29.57,
      "natural": true,
      "join": 1
     },
     {
      "to": "gentle-sway-16",
-     "dist": 83.84,
+     "dist": 132.01,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-15",
-     "dist": 97.41,
+     "dist": 163.71,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-11",
-     "dist": 155.15,
+     "dist": 197.16,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-12",
-     "dist": 165.97,
+     "dist": 208.21,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-09",
-     "dist": 225.9,
+     "dist": 277.64,
      "natural": false,
      "join": 1
     },
     {
-     "to": "with-drink-13",
-     "dist": 227.7,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "with-drink-12",
-     "dist": 248.98,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "with-drink-11",
-     "dist": 249.0,
+     "to": "gentle-sway-10",
+     "dist": 306.25,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-10",
-     "dist": 254.69,
+     "dist": 308.61,
      "natural": false,
      "join": 1
     },
     {
-     "to": "robot-02",
-     "dist": 260.59,
+     "to": "with-drink-11",
+     "dist": 312.64,
      "natural": false,
      "join": 1
     },
     {
-     "to": "with-drink-14",
-     "dist": 261.56,
+     "to": "gentle-sway-02",
+     "dist": 313.13,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "with-drink-12",
+     "dist": 315.6,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "gentle-sway-00",
+     "dist": 318.75,
      "natural": false,
      "join": 1
     }
@@ -5378,73 +5228,73 @@
    "edges": [
     {
      "to": "gentle-sway-15",
-     "dist": 15.55,
+     "dist": 63.62,
      "natural": true,
      "join": 1
     },
     {
      "to": "gentle-sway-16",
-     "dist": 84.28,
+     "dist": 142.32,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-13",
-     "dist": 99.81,
+     "dist": 164.05,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-12",
-     "dist": 138.69,
+     "dist": 204.52,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-11",
-     "dist": 152.01,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "with-drink-13",
-     "dist": 193.76,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "with-drink-09",
-     "dist": 212.62,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "with-drink-11",
-     "dist": 220.85,
+     "dist": 227.02,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-10",
-     "dist": 228.47,
+     "dist": 292.89,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "with-drink-09",
+     "dist": 307.27,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "with-drink-11",
+     "dist": 315.14,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "gentle-sway-10",
+     "dist": 335.08,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-03",
-     "dist": 233.94,
+     "dist": 337.54,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "gentle-sway-07",
+     "dist": 341.8,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-12",
-     "dist": 236.71,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "dancing-medium-04",
-     "dist": 240.97,
+     "dist": 342.11,
      "natural": false,
      "join": 1
     }
@@ -5462,73 +5312,73 @@
    "edges": [
     {
      "to": "gentle-sway-16",
-     "dist": 0.0,
+     "dist": 19.53,
      "natural": true,
      "join": 1
     },
     {
      "to": "gentle-sway-14",
-     "dist": 83.84,
+     "dist": 117.41,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-13",
-     "dist": 119.54,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "gentle-sway-11",
-     "dist": 130.28,
+     "dist": 158.35,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-12",
-     "dist": 137.37,
+     "dist": 172.75,
      "natural": false,
      "join": 1
     },
     {
-     "to": "with-drink-13",
-     "dist": 205.62,
+     "to": "gentle-sway-11",
+     "dist": 173.35,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-09",
-     "dist": 210.07,
+     "dist": 271.1,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-10",
-     "dist": 214.8,
+     "dist": 284.81,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-11",
-     "dist": 216.53,
+     "dist": 286.16,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "gentle-sway-10",
+     "dist": 295.44,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-03",
-     "dist": 228.57,
+     "dist": 296.3,
      "natural": false,
      "join": 1
     },
     {
-     "to": "with-drink-12",
-     "dist": 234.51,
+     "to": "gentle-sway-00",
+     "dist": 306.56,
      "natural": false,
      "join": 1
     },
     {
-     "to": "robot-02",
-     "dist": 237.36,
+     "to": "gentle-sway-02",
+     "dist": 306.82,
      "natural": false,
      "join": 1
     }
@@ -5546,75 +5396,75 @@
    "edges": [
     {
      "to": "robot-01",
-     "dist": 197.47,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "party-04",
-     "dist": 201.81,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "party-00",
-     "dist": 209.29,
+     "dist": 352.48,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-06",
-     "dist": 216.76,
+     "dist": 360.52,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "party-00",
+     "dist": 364.59,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-09",
-     "dist": 219.3,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "party-02",
-     "dist": 221.46,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "party-03",
-     "dist": 221.83,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "party-09",
-     "dist": 222.42,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "gentle-sway-08",
-     "dist": 224.06,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "party-05",
-     "dist": 226.39,
+     "dist": 370.01,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-06",
-     "dist": 228.51,
+     "dist": 373.1,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "party-03",
+     "dist": 375.35,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "party-04",
+     "dist": 376.9,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-02",
-     "dist": 232.18,
+     "dist": 380.64,
      "natural": false,
      "join": 1
+    },
+    {
+     "to": "with-drink-08",
+     "dist": 383.78,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "party-05",
+     "dist": 384.97,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "gentle-sway-08",
+     "dist": 385.98,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "party-09",
+     "dist": 388.14,
+     "natural": false,
+     "join": 2
     }
    ]
   },
@@ -5630,73 +5480,73 @@
    "edges": [
     {
      "to": "party-01",
-     "dist": 0.0,
+     "dist": 54.2,
      "natural": true,
      "join": 1
     },
     {
      "to": "party-08",
-     "dist": 65.03,
+     "dist": 122.91,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-02",
-     "dist": 90.14,
+     "dist": 129.29,
      "natural": false,
      "join": 1
     },
     {
      "to": "robot-01",
-     "dist": 123.45,
+     "dist": 155.56,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-07",
-     "dist": 137.54,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "party-09",
-     "dist": 139.71,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "gentle-sway-09",
-     "dist": 141.51,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "with-drink-01",
-     "dist": 151.81,
+     "dist": 164.68,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-04",
-     "dist": 159.87,
+     "dist": 194.74,
      "natural": false,
      "join": 1
     },
     {
-     "to": "party-06",
-     "dist": 168.3,
+     "to": "with-drink-01",
+     "dist": 195.29,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "gentle-sway-09",
+     "dist": 199.75,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "party-09",
+     "dist": 200.36,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-03",
-     "dist": 172.57,
+     "dist": 212.34,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-08",
-     "dist": 188.18,
+     "dist": 223.53,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "party-06",
+     "dist": 237.56,
      "natural": false,
      "join": 1
     }
@@ -5714,73 +5564,73 @@
    "edges": [
     {
      "to": "party-02",
-     "dist": 15.05,
+     "dist": 46.66,
      "natural": true,
      "join": 1
     },
     {
      "to": "party-00",
-     "dist": 65.14,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "party-08",
-     "dist": 77.49,
+     "dist": 125.95,
      "natural": false,
      "join": 1
     },
     {
      "to": "robot-01",
-     "dist": 94.94,
+     "dist": 127.69,
      "natural": false,
      "join": 1
     },
     {
-     "to": "party-09",
-     "dist": 115.37,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "gentle-sway-09",
-     "dist": 118.55,
+     "to": "party-08",
+     "dist": 139.1,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-07",
-     "dist": 133.39,
+     "dist": 170.28,
      "natural": false,
      "join": 1
     },
     {
-     "to": "with-drink-01",
-     "dist": 134.05,
+     "to": "party-09",
+     "dist": 172.86,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-03",
-     "dist": 139.73,
+     "dist": 184.73,
      "natural": false,
      "join": 1
     },
     {
-     "to": "party-04",
-     "dist": 141.75,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "party-06",
-     "dist": 143.45,
+     "to": "gentle-sway-09",
+     "dist": 185.48,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-08",
-     "dist": 152.04,
+     "dist": 185.74,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "party-04",
+     "dist": 188.37,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "with-drink-01",
+     "dist": 188.52,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "with-drink-02",
+     "dist": 205.88,
      "natural": false,
      "join": 1
     }
@@ -5798,73 +5648,73 @@
    "edges": [
     {
      "to": "party-03",
-     "dist": 0.0,
+     "dist": 34.51,
      "natural": true,
      "join": 1
     },
     {
      "to": "party-04",
-     "dist": 65.61,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "party-06",
-     "dist": 68.43,
+     "dist": 101.47,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-05",
-     "dist": 71.06,
+     "dist": 109.95,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-08",
-     "dist": 92.8,
+     "dist": 126.6,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "party-06",
+     "dist": 138.27,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-07",
-     "dist": 130.45,
+     "dist": 167.45,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-01",
-     "dist": 133.92,
+     "dist": 185.11,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-08",
-     "dist": 140.53,
+     "dist": 198.5,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-06",
-     "dist": 150.05,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "party-08",
-     "dist": 168.39,
+     "dist": 203.42,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-00",
-     "dist": 170.59,
+     "dist": 227.81,
      "natural": false,
      "join": 1
     },
     {
-     "to": "party-01",
-     "dist": 172.57,
+     "to": "robot-01",
+     "dist": 230.99,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "party-08",
+     "dist": 231.02,
      "natural": false,
      "join": 1
     }
@@ -5882,73 +5732,73 @@
    "edges": [
     {
      "to": "party-04",
-     "dist": 13.81,
+     "dist": 44.36,
      "natural": true,
      "join": 1
     },
     {
      "to": "party-05",
-     "dist": 73.94,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "party-06",
-     "dist": 83.5,
+     "dist": 115.54,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-08",
-     "dist": 96.95,
+     "dist": 130.73,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "party-06",
+     "dist": 153.31,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-08",
-     "dist": 119.92,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "party-02",
-     "dist": 139.59,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "with-drink-01",
-     "dist": 144.01,
+     "dist": 177.79,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-07",
-     "dist": 146.67,
+     "dist": 182.18,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "party-02",
+     "dist": 183.93,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "with-drink-01",
+     "dist": 194.47,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-06",
-     "dist": 150.99,
+     "dist": 200.4,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "robot-01",
+     "dist": 212.96,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-00",
-     "dist": 162.53,
+     "dist": 217.04,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-01",
-     "dist": 167.36,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "party-08",
-     "dist": 171.22,
+     "dist": 226.86,
      "natural": false,
      "join": 1
     }
@@ -5966,73 +5816,73 @@
    "edges": [
     {
      "to": "party-05",
-     "dist": 0.0,
+     "dist": 36.13,
      "natural": true,
      "join": 1
     },
     {
-     "to": "party-06",
-     "dist": 65.02,
+     "to": "party-03",
+     "dist": 115.0,
      "natural": false,
      "join": 1
     },
     {
-     "to": "party-03",
-     "dist": 71.06,
+     "to": "party-06",
+     "dist": 140.24,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-08",
-     "dist": 107.04,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "with-drink-01",
-     "dist": 132.68,
+     "dist": 149.59,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-07",
-     "dist": 136.62,
+     "dist": 174.24,
      "natural": false,
      "join": 1
     },
     {
-     "to": "with-drink-08",
-     "dist": 145.04,
+     "to": "with-drink-01",
+     "dist": 188.65,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-02",
-     "dist": 146.77,
+     "dist": 202.49,
      "natural": false,
      "join": 1
     },
     {
-     "to": "party-09",
-     "dist": 154.71,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "gentle-sway-06",
-     "dist": 159.44,
+     "to": "with-drink-08",
+     "dist": 205.06,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-02",
-     "dist": 162.89,
+     "dist": 210.47,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "gentle-sway-06",
+     "dist": 216.94,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "party-09",
+     "dist": 224.2,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-00",
-     "dist": 164.9,
+     "dist": 231.73,
      "natural": false,
      "join": 1
     }
@@ -6050,73 +5900,73 @@
    "edges": [
     {
      "to": "party-06",
-     "dist": 11.54,
+     "dist": 75.31,
      "natural": true,
      "join": 1
     },
     {
      "to": "party-03",
-     "dist": 66.6,
+     "dist": 104.47,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-04",
-     "dist": 72.26,
+     "dist": 110.19,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-08",
-     "dist": 118.01,
+     "dist": 156.97,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-07",
-     "dist": 127.42,
+     "dist": 163.6,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-02",
-     "dist": 128.3,
+     "dist": 181.23,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-01",
-     "dist": 136.56,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "party-09",
-     "dist": 155.37,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "party-08",
-     "dist": 158.03,
+     "dist": 190.37,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-08",
-     "dist": 159.98,
+     "dist": 221.16,
      "natural": false,
      "join": 1
     },
     {
-     "to": "party-01",
-     "dist": 167.46,
+     "to": "party-09",
+     "dist": 222.16,
      "natural": false,
      "join": 1
     },
     {
-     "to": "party-00",
-     "dist": 168.81,
+     "to": "robot-01",
+     "dist": 223.98,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "party-08",
+     "dist": 225.28,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "with-drink-02",
+     "dist": 227.24,
      "natural": false,
      "join": 1
     }
@@ -6134,73 +5984,73 @@
    "edges": [
     {
      "to": "party-07",
-     "dist": 0.0,
+     "dist": 73.07,
      "natural": true,
      "join": 1
     },
     {
+     "to": "with-drink-14",
+     "dist": 195.33,
+     "natural": false,
+     "join": 1
+    },
+    {
      "to": "with-drink-09",
-     "dist": 158.28,
+     "dist": 207.7,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-12",
-     "dist": 159.83,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "with-drink-14",
-     "dist": 161.86,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "with-drink-10",
-     "dist": 174.47,
+     "dist": 216.36,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-07",
-     "dist": 185.14,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "with-drink-05",
-     "dist": 199.54,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "robot-02",
-     "dist": 200.68,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "with-drink-04",
-     "dist": 201.1,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "with-drink-13",
-     "dist": 203.4,
+     "dist": 262.92,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-05",
-     "dist": 206.39,
+     "dist": 266.35,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "with-drink-04",
+     "dist": 270.76,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "robot-02",
+     "dist": 270.99,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-11",
-     "dist": 208.44,
+     "dist": 272.1,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "with-drink-00",
+     "dist": 274.44,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "with-drink-05",
+     "dist": 278.32,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "party-12",
+     "dist": 283.6,
      "natural": false,
      "join": 1
     }
@@ -6218,73 +6068,73 @@
    "edges": [
     {
      "to": "party-08",
-     "dist": 10.16,
+     "dist": 76.04,
      "natural": true,
      "join": 1
     },
     {
-     "to": "party-01",
-     "dist": 63.83,
+     "to": "party-02",
+     "dist": 131.4,
      "natural": false,
      "join": 1
     },
     {
-     "to": "party-02",
-     "dist": 73.46,
+     "to": "party-01",
+     "dist": 136.17,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-00",
-     "dist": 74.22,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "party-09",
-     "dist": 111.85,
+     "dist": 140.4,
      "natural": false,
      "join": 1
     },
     {
      "to": "robot-01",
-     "dist": 116.4,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "gentle-sway-09",
-     "dist": 124.78,
+     "dist": 160.78,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-07",
-     "dist": 130.26,
+     "dist": 169.65,
      "natural": false,
      "join": 1
     },
     {
-     "to": "with-drink-01",
-     "dist": 142.93,
+     "to": "party-09",
+     "dist": 177.13,
      "natural": false,
      "join": 1
     },
     {
-     "to": "party-06",
-     "dist": 157.3,
+     "to": "gentle-sway-09",
+     "dist": 193.87,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-04",
-     "dist": 160.93,
+     "dist": 197.06,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "with-drink-01",
+     "dist": 200.02,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-03",
-     "dist": 166.56,
+     "dist": 215.78,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "party-05",
+     "dist": 216.04,
      "natural": false,
      "join": 1
     }
@@ -6302,73 +6152,73 @@
    "edges": [
     {
      "to": "party-09",
-     "dist": 0.0,
+     "dist": 50.68,
      "natural": true,
      "join": 1
     },
     {
      "to": "party-02",
-     "dist": 114.61,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "party-00",
-     "dist": 120.22,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "party-01",
-     "dist": 139.71,
+     "dist": 155.82,
      "natural": false,
      "join": 1
     },
     {
      "to": "robot-01",
-     "dist": 140.18,
+     "dist": 169.23,
      "natural": false,
      "join": 1
     },
     {
-     "to": "party-05",
-     "dist": 154.71,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "party-06",
-     "dist": 156.18,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "with-drink-02",
-     "dist": 165.2,
+     "to": "party-00",
+     "dist": 180.31,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-07",
-     "dist": 165.94,
+     "dist": 196.73,
      "natural": false,
      "join": 1
     },
     {
-     "to": "gentle-sway-09",
-     "dist": 169.83,
+     "to": "party-05",
+     "dist": 202.06,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "party-01",
+     "dist": 204.9,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "with-drink-02",
+     "dist": 206.24,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-04",
-     "dist": 170.1,
+     "dist": 206.47,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "party-03",
+     "dist": 225.64,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "party-06",
+     "dist": 226.7,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-01",
-     "dist": 177.74,
+     "dist": 230.34,
      "natural": false,
      "join": 1
     }
@@ -6386,73 +6236,73 @@
    "edges": [
     {
      "to": "party-10",
-     "dist": 14.78,
+     "dist": 85.95,
      "natural": true,
      "join": 1
     },
     {
      "to": "party-11",
-     "dist": 80.22,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "gentle-sway-03",
-     "dist": 133.63,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "gentle-sway-01",
-     "dist": 135.04,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "twist-00",
-     "dist": 135.43,
+     "dist": 135.11,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-10",
-     "dist": 136.97,
+     "dist": 193.94,
      "natural": false,
      "join": 1
     },
     {
-     "to": "robot-00",
-     "dist": 137.71,
+     "to": "gentle-sway-03",
+     "dist": 194.52,
      "natural": false,
      "join": 1
     },
     {
-     "to": "gentle-sway-00",
-     "dist": 138.63,
+     "to": "gentle-sway-01",
+     "dist": 197.5,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-02",
-     "dist": 142.32,
+     "dist": 201.74,
      "natural": false,
      "join": 1
     },
     {
-     "to": "robot-02",
-     "dist": 163.54,
+     "to": "gentle-sway-00",
+     "dist": 210.87,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-14",
-     "dist": 172.24,
+     "dist": 226.78,
      "natural": false,
      "join": 1
     },
     {
-     "to": "with-drink-10",
-     "dist": 179.29,
+     "to": "robot-02",
+     "dist": 234.22,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "robot-00",
+     "dist": 246.12,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "with-drink-09",
+     "dist": 255.9,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "with-drink-11",
+     "dist": 271.33,
      "natural": false,
      "join": 1
     }
@@ -6470,73 +6320,73 @@
    "edges": [
     {
      "to": "party-11",
-     "dist": 0.0,
+     "dist": 40.22,
      "natural": true,
      "join": 1
     },
     {
-     "to": "twist-00",
-     "dist": 124.95,
-     "natural": false,
-     "join": 1
-    },
-    {
      "to": "gentle-sway-10",
-     "dist": 137.27,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "robot-00",
-     "dist": 144.87,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "gentle-sway-00",
-     "dist": 145.38,
+     "dist": 175.82,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-02",
-     "dist": 146.01,
+     "dist": 190.85,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-01",
-     "dist": 149.02,
+     "dist": 195.89,
      "natural": false,
      "join": 1
     },
     {
-     "to": "gentle-sway-03",
-     "dist": 155.1,
+     "to": "gentle-sway-00",
+     "dist": 199.08,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-14",
-     "dist": 166.72,
+     "dist": 208.71,
      "natural": false,
      "join": 1
     },
     {
-     "to": "robot-02",
-     "dist": 178.84,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "with-drink-12",
-     "dist": 181.04,
+     "to": "gentle-sway-03",
+     "dist": 210.25,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-09",
-     "dist": 186.15,
+     "dist": 227.9,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "robot-02",
+     "dist": 236.56,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "robot-00",
+     "dist": 237.92,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "twist-00",
+     "dist": 245.93,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "with-drink-12",
+     "dist": 249.88,
      "natural": false,
      "join": 1
     }
@@ -6554,73 +6404,73 @@
    "edges": [
     {
      "to": "party-12",
-     "dist": 11.26,
+     "dist": 50.26,
      "natural": true,
      "join": 1
     },
     {
-     "to": "twist-00",
-     "dist": 178.02,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "with-drink-12",
-     "dist": 182.07,
-     "natural": false,
-     "join": 1
-    },
-    {
      "to": "gentle-sway-10",
-     "dist": 183.34,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "party-13",
-     "dist": 184.42,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "with-drink-14",
-     "dist": 186.59,
+     "dist": 223.83,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-09",
-     "dist": 190.51,
+     "dist": 230.8,
      "natural": false,
      "join": 1
     },
     {
-     "to": "robot-02",
-     "dist": 194.37,
+     "to": "with-drink-14",
+     "dist": 237.8,
      "natural": false,
      "join": 1
     },
     {
-     "to": "with-drink-10",
-     "dist": 195.96,
+     "to": "with-drink-12",
+     "dist": 238.49,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-01",
-     "dist": 196.36,
+     "dist": 241.19,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-00",
-     "dist": 198.39,
+     "dist": 243.56,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-02",
-     "dist": 200.64,
+     "dist": 247.57,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "party-13",
+     "dist": 252.97,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "robot-02",
+     "dist": 256.53,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "with-drink-11",
+     "dist": 257.3,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "gentle-sway-03",
+     "dist": 266.73,
      "natural": false,
      "join": 1
     }
@@ -6638,73 +6488,73 @@
    "edges": [
     {
      "to": "party-13",
-     "dist": 0.0,
+     "dist": 50.32,
      "natural": true,
      "join": 1
     },
     {
-     "to": "with-drink-10",
-     "dist": 179.63,
+     "to": "with-drink-03",
+     "dist": 251.77,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-04",
-     "dist": 185.27,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "with-drink-03",
-     "dist": 197.8,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "with-drink-05",
-     "dist": 198.39,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "with-drink-11",
-     "dist": 199.5,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "twist-00",
-     "dist": 202.92,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "with-drink-13",
-     "dist": 210.91,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "robot-02",
-     "dist": 212.66,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "with-drink-06",
-     "dist": 212.68,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "with-drink-00",
-     "dist": 215.16,
+     "dist": 252.72,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-10",
-     "dist": 215.46,
+     "dist": 256.3,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "with-drink-00",
+     "dist": 266.79,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "with-drink-11",
+     "dist": 267.01,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "robot-02",
+     "dist": 268.84,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "with-drink-10",
+     "dist": 269.24,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "gentle-sway-01",
+     "dist": 270.32,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "with-drink-05",
+     "dist": 273.17,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "gentle-sway-00",
+     "dist": 278.28,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "with-drink-06",
+     "dist": 279.84,
      "natural": false,
      "join": 1
     }
@@ -6722,73 +6572,73 @@
    "edges": [
     {
      "to": "party-14",
-     "dist": 13.82,
+     "dist": 43.63,
      "natural": true,
      "join": 1
     },
     {
-     "to": "robot-09",
-     "dist": 215.79,
-     "natural": false,
-     "join": 1
-    },
-    {
      "to": "party-03",
-     "dist": 231.01,
+     "dist": 286.75,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-00",
-     "dist": 244.29,
+     "dist": 296.4,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-01",
-     "dist": 244.42,
+     "dist": 299.69,
      "natural": false,
      "join": 1
     },
     {
-     "to": "party-02",
-     "dist": 246.9,
+     "to": "party-09",
+     "dist": 302.06,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "robot-01",
+     "dist": 304.22,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-08",
-     "dist": 247.7,
+     "dist": 308.19,
      "natural": false,
      "join": 1
     },
     {
-     "to": "party-04",
-     "dist": 248.42,
+     "to": "party-02",
+     "dist": 309.66,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-08",
-     "dist": 251.79,
+     "dist": 309.85,
      "natural": false,
      "join": 1
     },
     {
-     "to": "robot-10",
-     "dist": 251.85,
+     "to": "party-04",
+     "dist": 316.91,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-06",
-     "dist": 256.63,
+     "dist": 317.84,
      "natural": false,
      "join": 1
     },
     {
-     "to": "party-05",
-     "dist": 259.97,
+     "to": "gentle-sway-06",
+     "dist": 321.52,
      "natural": false,
      "join": 1
     }
@@ -6806,73 +6656,73 @@
    "edges": [
     {
      "to": "party-15",
-     "dist": 0.0,
+     "dist": 114.98,
      "natural": true,
      "join": 1
     },
     {
-     "to": "twist-00",
-     "dist": 170.34,
-     "natural": false,
-     "join": 1
-    },
-    {
      "to": "party-11",
-     "dist": 194.28,
+     "dist": 263.17,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-10",
-     "dist": 194.45,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "robot-00",
-     "dist": 200.12,
+     "dist": 267.52,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-12",
-     "dist": 204.98,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "gentle-sway-01",
-     "dist": 207.09,
+     "dist": 275.29,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-02",
-     "dist": 208.65,
+     "dist": 285.11,
      "natural": false,
      "join": 1
     },
     {
-     "to": "gentle-sway-03",
-     "dist": 208.71,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "gentle-sway-00",
-     "dist": 212.45,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "party-10",
-     "dist": 217.47,
+     "to": "gentle-sway-01",
+     "dist": 286.09,
      "natural": false,
      "join": 1
     },
     {
      "to": "with-drink-14",
-     "dist": 219.39,
+     "dist": 290.3,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "robot-00",
+     "dist": 292.06,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "twist-00",
+     "dist": 292.11,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "gentle-sway-03",
+     "dist": 292.72,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "with-drink-00",
+     "dist": 296.27,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "with-drink-12",
+     "dist": 296.48,
      "natural": false,
      "join": 1
     }
@@ -6890,75 +6740,75 @@
    "edges": [
     {
      "to": "robot-01",
-     "dist": 247.16,
+     "dist": 255.25,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-00",
-     "dist": 264.28,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "party-04",
-     "dist": 268.89,
-     "natural": false,
-     "join": 1
-    },
-    {
-     "to": "party-02",
-     "dist": 271.36,
+     "dist": 297.97,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-09",
-     "dist": 276.08,
+     "dist": 312.76,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "party-04",
+     "dist": 313.2,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "party-02",
+     "dist": 314.46,
      "natural": false,
      "join": 1
     },
     {
      "to": "party-01",
-     "dist": 277.56,
+     "dist": 318.77,
      "natural": false,
      "join": 1
     },
     {
-     "to": "gentle-sway-09",
-     "dist": 278.39,
+     "to": "party-03",
+     "dist": 322.33,
      "natural": false,
      "join": 1
     },
     {
      "to": "gentle-sway-08",
-     "dist": 290.6,
+     "dist": 322.92,
      "natural": false,
-     "join": 2
+     "join": 1
     },
     {
-     "to": "party-03",
-     "dist": 293.49,
+     "to": "gentle-sway-09",
+     "dist": 323.53,
      "natural": false,
-     "join": 2
-    },
-    {
-     "to": "party-05",
-     "dist": 295.55,
-     "natural": false,
-     "join": 2
-    },
-    {
-     "to": "party-06",
-     "dist": 296.58,
-     "natural": false,
-     "join": 2
+     "join": 1
     },
     {
      "to": "gentle-sway-06",
-     "dist": 299.29,
+     "dist": 328.14,
      "natural": false,
-     "join": 2
+     "join": 1
+    },
+    {
+     "to": "with-drink-07",
+     "dist": 334.9,
+     "natural": false,
+     "join": 1
+    },
+    {
+     "to": "with-drink-02",
+     "dist": 335.91,
+     "natural": false,
+     "join": 1
     }
    ]
   }

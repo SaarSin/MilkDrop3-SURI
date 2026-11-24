@@ -95,6 +95,28 @@ TEST(TestFlow_WalkerLockedStyle)
     CHECK(g.StyleHasRecordings("s.a") && !g.StyleHasRecordings("s.none"));
 }
 
+TEST(TestFlow_WalkerTopK)
+{
+    // piece 0 has 6 edges with growing distance: only the kFlowTopK closest are ever drawn, and every one of them is
+    FlowGraph g;
+    std::vector<FlowEdge> e;
+    for (int k = 1; k <= 6; k++) e.push_back({ k, 10.f * (float)k, false, 1 });
+    g.pieces.push_back(MakePiece("a-00", "a", 0, 0.3f, e));
+    for (int k = 1; k <= 6; k++) {
+        const std::string id = "b-0" + std::to_string(k);
+        g.pieces.push_back(MakePiece(id.c_str(), "b", k, 0.3f, { { 0, 10, false, 1 } }));
+    }
+    g.Finish();
+    FlowWalker w;
+    SeededRandom rng(9);
+    int hits[7] = {};
+    for (int i = 0; i < 4000; i++) hits[w.Next(g, 0, "", false, 0.3f, &rng).piece]++;
+    printf("  top-k draws: %d %d %d %d | %d %d\n", hits[1], hits[2], hits[3], hits[4], hits[5], hits[6]);
+    for (int k = 1; k <= kFlowTopK; k++) CHECK(hits[k] > 0);
+    for (int k = kFlowTopK + 1; k <= 6; k++) CHECK(hits[k] == 0);
+    CHECK(hits[1] > hits[kFlowTopK]);   // still weighted: the closest is drawn most
+}
+
 TEST(TestFlow_LoadShipped)
 {
     Registry reg;

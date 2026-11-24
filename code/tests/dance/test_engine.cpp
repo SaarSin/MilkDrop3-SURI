@@ -1174,6 +1174,65 @@ TEST(TestFlow_StaysOnSpot)
     CHECK(worstJoin <= 1.5f * p99 + 1e-6f);
 }
 
+// FineDance-style moving join: the figure does not slow down at joins. Mean joint speed in the first 2 counts after a
+// join, relative to the rest of the piece: freeze (the outgoing pose held) dips, moving keeps the pace.
+namespace {
+struct JoinPace { float ratio; int joins; int moving; };
+
+JoinPace MeasureJoinPace(bool moving, uint64_t seed, float windowCounts = 2.f)
+{
+    DanceEngine e;
+    JoinPace r{ 0.f, 0, 0 };
+    if (!Setup(&e, HumanRig(), "skeleton-30k-slim.glb")) return r;
+    FlowTuning t;
+    t.movingJoin = moving;
+    e.SetFlowTuning(t);
+    e.Start(FlowSession(seed));
+    Music mu;
+    Pose out, prev;
+    const float dt = 1.0f / 60.0f, bpm = 120.f;
+    const float joinSec = windowCounts * 60.f / bpm;
+    double nearSum = 0, insideSum = 0;
+    long nearN = 0, insideN = 0;
+    int last = -1;
+    float sinceJoin = 1e9f;
+    for (int f = 1; f <= 120 * 60; f++) {
+        e.Update(mu.Step(dt, bpm, 0.9f, 0.6f), dt, &out);
+        const int p = e.FlowRoot().piece;
+        if (p != last) {
+            if (last >= 0) { sinceJoin = 0.f; r.joins++; if (e.LastJoinMoving()) r.moving++; }
+            last = p;
+        } else {
+            sinceJoin += dt;
+        }
+        if (f > 10 * 60 && e.Status().state == DanceState::Normal && prev.local.size() == out.local.size()) {
+            double s = 0;
+            for (size_t j = 0; j < out.local.size(); j++) s += AngleBetweenDeg(prev.local[j].r, out.local[j].r);
+            if (sinceJoin < joinSec) { nearSum += s; nearN++; } else { insideSum += s; insideN++; }
+        }
+        prev = out;
+    }
+    r.ratio = (nearN && insideN && insideSum > 0) ? (float)((nearSum / nearN) / (insideSum / insideN)) : 0.f;
+    return r;
+}
+}  // namespace
+
+TEST(TestFlow_MovingJoinKeepsPace)
+{
+    const JoinPace frozen = MeasureJoinPace(false, 31);
+    const JoinPace moving = MeasureJoinPace(true, 31);
+    printf("  join pace (speed in 2 counts after a join / inside): frozen %.2f (%d joins), moving %.2f (%d joins, %d "
+           "moving)\n", frozen.ratio, frozen.joins, moving.ratio, moving.joins, moving.moving);
+    CHECK(frozen.joins >= 10 && moving.joins >= 10);
+    CHECK(frozen.moving == 0);
+    CHECK(moving.moving * 2 >= moving.joins);   // most pieces have a natural successor to keep dancing
+    CHECK(moving.ratio > frozen.ratio);
+    CHECK(moving.ratio >= 0.85f);
+    const JoinPace f05 = MeasureJoinPace(false, 31, 0.5f), m05 = MeasureJoinPace(true, 31, 0.5f);
+    printf("  join pace in the first 0.5 count: frozen %.2f, moving %.2f\n", f05.ratio, m05.ratio);
+    CHECK(m05.ratio >= f05.ratio + 0.1f);   // the frozen join stalls right after the join (~0.67 on the Rokoko pieces)
+}
+
 TEST(TestFlow_FreeRunKeepsWalking)
 {
     DanceEngine e;

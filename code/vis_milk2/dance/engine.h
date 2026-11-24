@@ -123,6 +123,8 @@ public:
     // SURI (spike, flow dance)
     const FlowGraph& Flow() const { return flow_; }
     FlowRootInfo FlowRoot() const;
+    void SetFlowTuning(const FlowTuning& t) { flowTune_ = t; }   // tests and comparisons
+    bool LastJoinMoving() const { return lastJoinMoving_; }       // the last flow join kept the outgoing piece dancing
 
 private:
     int CoreStyle() const;                       // the first style with role "core", -1
@@ -138,6 +140,9 @@ private:
     bool FlowFor(int style) const;
     bool PlanFlow(int style, bool peak, RunPlan* plan);   // false: no piece (Classic instead)
     void StartFlowRoot(int piece);                        // the root base of a new piece run (continues the last)
+    // the root base that continues piece `from` (played with the current root) into piece `to`
+    void ContinueRoot(int from, int to, float* yaw, float* x, float* z) const;
+    int NaturalNext(int piece) const;                     // the piece's natural successor edge, -1
     void UpdateFlowRoot(float dt, float bpmS);            // re-centre (per frame, allocation-free)
 
     // content and character
@@ -187,6 +192,7 @@ private:
     int flowPiece_ = -1;          // the last piece started (-1: the walk starts again)
     int flowJoin_ = 1;            // the join counts of the last PlanFlow
     float rootYaw_ = 0.f, rootX_ = 0.f, rootZ_ = 0.f;
+    bool lastJoinMoving_ = false;
 };
 
 } // namespace dance
