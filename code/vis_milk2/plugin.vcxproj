@@ -222,6 +222,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "$(RepoRoot)tools\stage-mode
       <LanguageStandard>stdcpp17</LanguageStandard>
       <ForceConformanceInForLoopScope>true</ForceConformanceInForLoopScope>
     </ClCompile>
+    <ClCompile Include="dance\flow.cpp">
+      <LanguageStandard>stdcpp17</LanguageStandard>
+      <ForceConformanceInForLoopScope>true</ForceConformanceInForLoopScope>
+    </ClCompile>
     <ClCompile Include="dance\pose.cpp">
       <LanguageStandard>stdcpp17</LanguageStandard>
       <ForceConformanceInForLoopScope>true</ForceConformanceInForLoopScope>
@@ -295,6 +299,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "$(RepoRoot)tools\stage-mode
     <ClInclude Include="dance\music.h" />
     <ClInclude Include="dance\musical_clock.h" />
     <ClInclude Include="dance\planner.h" />
+    <ClInclude Include="dance\flow.h" />
     <ClInclude Include="dance\pose.h" />
     <ClInclude Include="dance\quat.h" />
     <ClInclude Include="dance\rig.h" />

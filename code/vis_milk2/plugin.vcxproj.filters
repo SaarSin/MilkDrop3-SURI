@@ -202,6 +202,9 @@
     <ClCompile Include="dance\planner.cpp">
       <Filter>dance</Filter>
     </ClCompile>
+    <ClCompile Include="dance\flow.cpp">
+      <Filter>dance</Filter>
+    </ClCompile>
     <ClCompile Include="dance\pose.cpp">
       <Filter>dance</Filter>
     </ClCompile>
@@ -327,6 +330,9 @@
       <Filter>dance</Filter>
     </ClInclude>
     <ClInclude Include="dance\planner.h">
+      <Filter>dance</Filter>
+    </ClInclude>
+    <ClInclude Include="dance\flow.h">
       <Filter>dance</Filter>
     </ClInclude>
     <ClInclude Include="dance\pose.h">
