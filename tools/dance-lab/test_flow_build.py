@@ -76,5 +76,69 @@ class FeatureTests(unittest.TestCase):
         self.assertAlmostEqual(f["start_e"][0, 1], 0.0, places=6)
 
 
+def piece(slug, index, start=0.0, end=0.0, foot0=0, foot1=0, energy=1.0):
+    s = np.zeros((J, 3))
+    e = np.zeros((J, 3))
+    s[1, 0] = start      # Spine pitch: the pose distance between pieces is |end(A) - start(B)| on the Spine
+    e[1, 0] = end
+    return {"id": "%s-%02d" % (slug, index), "slug": slug, "index": index, "start_e": s, "end_e": e,
+            "hips_y0": 0.0, "hips_y1": 0.0, "foot0": foot0, "foot1": foot1, "heading_deg": 0.0, "energy_raw": energy}
+
+
+class GraphTests(unittest.TestCase):
+    def test_graph_natural_edge_always(self):
+        ps = [piece("a", 0, 0, 80), piece("a", 1, -80, 40), piece("a", 2, 160, 0)]
+        kept, rep = fb.build_graph(ps, min_out=1)
+        ids = {p["id"]: p for p in kept}
+        e01 = [e for e in ids["a-00"]["edges"] if e["to"] == "a-01"]
+        e12 = [e for e in ids["a-01"]["edges"] if e["to"] == "a-02"]
+        self.assertTrue(e01 and e01[0]["natural"] and e01[0]["join"] == 1)
+        self.assertTrue(e12 and e12[0]["natural"])
+
+    def test_graph_respects_foot(self):
+        ps = [piece("a", 0, 0, 0, foot1=0), piece("b", 0, 0, 0, foot0=1, foot1=1), piece("c", 0, 0, 0, foot0=0)]
+        kept, _ = fb.build_graph(ps, min_out=1)
+        a = next(p for p in kept if p["id"] == "a-00")
+        self.assertNotIn("b-00", [e["to"] for e in a["edges"]])
+        self.assertIn("c-00", [e["to"] for e in a["edges"]])
+
+    def test_graph_drops_island(self):
+        # x-00 starts on the right foot and nobody ends on it; it is the first piece of its recording: no way in
+        ps = [piece("a", 0, 0, 5), piece("a", 1, 5, 0), piece("b", 0, 0, 5), piece("b", 1, 5, 0),
+              piece("x", 0, 0, 0, foot0=1, foot1=0)]
+        kept, rep = fb.build_graph(ps, min_out=1)
+        self.assertNotIn("x-00", [p["id"] for p in kept])
+        self.assertIn("x-00", rep["dropped"])
+        for p in kept:
+            for e in p["edges"]:
+                self.assertIn(e["to"], [q["id"] for q in kept])
+
+    def test_graph_join_classes(self):
+        ps = [piece("a", i, 10.0 * i, 10.0 * i + 3) for i in range(6)]
+        kept, rep = fb.build_graph(ps, min_out=2)
+        joins = {e["join"] for p in kept for e in p["edges"]}
+        self.assertTrue(joins <= {1, 2})
+        for p in kept:
+            self.assertGreaterEqual(len(p["edges"]), 1)
+            self.assertLessEqual(len(p["edges"]), 12)
+
+    def test_graph_json_shape(self):
+        ps = [piece("a", 0, 0, 0, energy=1.0), piece("a", 1, 0, 0, energy=3.0), piece("b", 0, 0, 0, energy=2.0)]
+        kept, _ = fb.build_graph(ps, min_out=1)
+        g = fb.graph_json(kept, {"house.style": ["a"]}, 4)
+        self.assertEqual(g["schemaVersion"], "flow-1")
+        self.assertEqual(g["pieceCounts"], 4)
+        self.assertEqual(g["styles"], {"house.style": ["a"]})
+        en = [p["energy"] for p in g["pieces"]]
+        self.assertAlmostEqual(min(en), 0.0)
+        self.assertAlmostEqual(max(en), 1.0)
+        p0 = g["pieces"][0]
+        for k in ("id", "motion", "recording", "index", "energy", "foot0", "foot1", "headingDeg", "edges"):
+            self.assertIn(k, p0)
+        self.assertEqual(p0["motion"], "flow." + p0["id"])
+        for e in p0["edges"]:
+            self.assertEqual(set(e), {"to", "dist", "natural", "join"})
+
+
 if __name__ == "__main__":
     unittest.main()

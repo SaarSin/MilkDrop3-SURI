@@ -1039,6 +1039,7 @@ void CheckIndexComplete(const std::filesystem::path& root, const ContentIndex& i
         std::string rel = rp.generic_u8string();
         if (++total > kMaxFiles) { tooMany = true; break; }
         if (rel == "index.json") continue;
+        if (rel.rfind("flow/", 0) == 0) continue;   // SURI (spike): the flow graph has its own loader (flow.h)
         found.push_back(rel);
     }
     if (ec) {

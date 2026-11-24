@@ -80,3 +80,178 @@ def features(E, T, ankle_y, keys):
         "heading_deg": float(_wrap(E[-1, 0, 1] - E[0, 0, 1])),
         "energy_raw": energy,
     }
+
+
+HIPS_DY_MAX = 0.03   # H: the largest Hips height step a join may hide
+
+
+def build_graph(pieces, min_out=3, max_out=12):
+    """Join graph over pieces (dicts with id, slug, index + features). Edge = {to, dist, natural, join}. The natural
+    successor (same slug, index + 1) always joins (1 count). A cross edge needs the same weight foot and a Hips height
+    step <= HIPS_DY_MAX; join 1 up to t1, join 2 up to 1.5 t1, where t1 rises from the 20th percentile of the cross
+    distances (step 5) until every piece has min_out edges or t1 reaches the 60th percentile. At most max_out edges per
+    piece (natural first, then the closest). Pieces with no way in or out are dropped until stable.
+    Returns (kept pieces with an "edges" list, report)."""
+    n = len(pieces)
+    nat = {}
+    by_key = {(p["slug"], p["index"]): i for i, p in enumerate(pieces)}
+    for i, p in enumerate(pieces):
+        j = by_key.get((p["slug"], p["index"] + 1))
+        if j is not None:
+            nat[i] = j
+    cross = []
+    for i, a in enumerate(pieces):
+        for j, b in enumerate(pieces):
+            if i == j or nat.get(i) == j:
+                continue
+            if a["foot1"] != b["foot0"] or abs(a["hips_y1"] - b["hips_y0"]) > HIPS_DY_MAX:
+                continue
+            cross.append((i, j, pose_distance(a["end_e"], b["start_e"], JOINT_W)))
+    D = np.array([c[2] for c in cross]) if cross else np.zeros(0)
+    t1 = 0.0
+    if len(D):
+        for pct in range(20, 61, 5):
+            t1 = float(np.percentile(D, pct))
+            deg = np.zeros(n, int)
+            for i in nat:
+                deg[i] += 1
+            for i, j, d in cross:
+                if d <= t1:
+                    deg[i] += 1
+            if deg.min() >= min_out:
+                break
+    edges = {i: [] for i in range(n)}
+    for i, j in nat.items():
+        edges[i].append({"to": j, "dist": pose_distance(pieces[i]["end_e"], pieces[j]["start_e"], JOINT_W),
+                         "natural": True, "join": 1})
+    for i, j, d in cross:
+        if d <= t1:
+            edges[i].append({"to": j, "dist": d, "natural": False, "join": 1})
+        elif d <= 1.5 * t1:
+            edges[i].append({"to": j, "dist": d, "natural": False, "join": 2})
+    for i in edges:
+        edges[i].sort(key=lambda e: (not e["natural"], e["dist"]))
+        del edges[i][max_out:]
+    alive = set(range(n))
+    while True:
+        has_in = {e["to"] for i in alive for e in edges[i] if e["to"] in alive}
+        dead = {i for i in alive if i not in has_in or not any(e["to"] in alive for e in edges[i])}
+        if not dead:
+            break
+        alive -= dead
+    kept = []
+    for i in sorted(alive):
+        p = dict(pieces[i])
+        p["edges"] = [dict(e, to=pieces[e["to"]]["id"]) for e in edges[i] if e["to"] in alive]
+        kept.append(p)
+    outs = [len(p["edges"]) for p in kept] or [0]
+    j1 = [e["dist"] for p in kept for e in p["edges"] if e["join"] == 1]
+    j2 = [e["dist"] for p in kept for e in p["edges"] if e["join"] == 2]
+    rep = {"pieces": n, "kept": len(kept), "t1": t1,
+           "edges_min": min(outs), "edges_median": float(np.median(outs)), "edges_max": max(outs),
+           "worst_join1": max(j1) if j1 else 0.0, "worst_join2": max(j2) if j2 else 0.0,
+           "join2_edges": len(j2), "dropped": [pieces[i]["id"] for i in range(n) if i not in alive]}
+    return kept, rep
+
+
+def graph_json(pieces, style_map, piece_counts):
+    """The engine's flow/graph.json (schema flow-1); energy normalised 0..1 over the given pieces."""
+    en = np.array([p["energy_raw"] for p in pieces], float)
+    lo, hi = (float(en.min()), float(en.max())) if len(en) else (0.0, 1.0)
+    span = hi - lo if hi > lo else 1.0
+    out = []
+    for p, e in zip(pieces, en):
+        out.append({"id": p["id"], "motion": "flow." + p["id"], "recording": p["slug"], "index": int(p["index"]),
+                    "energy": round(float((e - lo) / span), 4), "foot0": int(p["foot0"]), "foot1": int(p["foot1"]),
+                    "headingDeg": round(float(p["heading_deg"]), 2),
+                    "edges": [{"to": x["to"], "dist": round(float(x["dist"]), 2), "natural": bool(x["natural"]),
+                               "join": int(x["join"])} for x in p["edges"]]})
+    return {"schemaVersion": "flow-1", "pieceCounts": int(piece_counts), "pieces": out,
+            "styles": {k: list(v) for k, v in style_map.items()}}
+
+
+NS = "flow"
+
+
+def recording_pieces(c, ret, chain, neu, rig, piece_counts):
+    """Pieces of one loaded recording (rokoko_to_content.load_recordings clip): per piece the motion data (keys E, T)
+    and its features."""
+    bpm = c["tm"]["bpm"]
+    per = rk.FPS * 60.0 / bpm
+    keys = piece_keys(piece_counts)
+    hb = neu.worldP[chain.bone[0]]
+    P = ret.fk(c["W"], c["hips"])
+    ank = np.stack([P[rig.g["index"][rk.PFX + n]][:, 1] for n in ("LeftFoot", "RightFoot")], -1) / neu.H
+    out = []
+    for n, (f0, _) in enumerate(cut_pieces(len(c["W"]), c["phase"], bpm, rk.FPS, piece_counts)):
+        ff = np.clip(np.round(f0 + keys * per).astype(int), 0, len(c["W"]) - 1)
+        _, E, _ = chain.solve(c["W"][ff][:, c["canon"]])
+        H = c["hips"][ff]
+        T = np.zeros((len(keys), 3))
+        T[:, 0] = (H[:, 0] - H[0, 0]) / neu.H
+        T[:, 2] = (H[:, 2] - H[0, 2]) / neu.H
+        T[:, 1] = (H[:, 1] - hb[1]) / neu.H
+        T = np.round(np.clip(T, -rk.RAW_MAX_H, rk.RAW_MAX_H), 4)
+        p = {"id": "%s-%02d" % (c["slug"], n), "slug": c["slug"], "index": n, "E": E, "T": T, "keys": keys,
+             "bpm": bpm}
+        p.update(features(E, T, ank[ff], keys))
+        out.append(p)
+    return out
+
+
+def write_content(repo, pieces, graph, piece_counts):
+    dance = os.path.join(repo, "content", "dance")
+    mdir = os.path.join(dance, "motions", NS)
+    import shutil
+    shutil.rmtree(mdir, ignore_errors=True)
+    os.makedirs(mdir)
+    os.makedirs(os.path.join(dance, "flow"), exist_ok=True)
+    rels = []
+    for p in pieces:
+        text = rk.motion_json("%s.%s" % (NS, p["id"]), ["flow", "mocap", p["slug"], "full-body"], p["E"], p["T"],
+                              p["keys"], dur=piece_counts)
+        text = text.replace('  "loop": true,', '  "loop": false,')
+        rel = "motions/%s/%s.json" % (NS, p["id"])
+        with open(os.path.join(dance, rel), "w", encoding="utf-8", newline="\n") as f:
+            f.write(text)
+        rels.append(rel)
+    import json
+    with open(os.path.join(dance, "flow", "graph.json"), "w", encoding="utf-8", newline="\n") as f:
+        f.write(json.dumps(graph, indent=1) + "\n")
+    old_ns = rk.NS
+    rk.NS = NS
+    try:
+        rk.write_index(os.path.join(dance, "index.json"), {"motions": rels})
+    finally:
+        rk.NS = old_ns
+
+
+def main():
+    import argparse
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--src", required=True)
+    ap.add_argument("--repo", required=True)
+    ap.add_argument("--piece-counts", type=int, default=4, choices=[4, 8])
+    ap.add_argument("--write", action="store_true")
+    a = ap.parse_args()
+    clips, ret, chain, neu, rig = rk.load_recordings(a.src, a.repo)
+    pieces = []
+    for c in clips:
+        ps = recording_pieces(c, ret, chain, neu, rig, a.piece_counts)
+        print("  %-16s %5.1f BPM: %d pieces of %d counts" % (c["slug"], c["tm"]["bpm"], len(ps), a.piece_counts))
+        pieces += ps
+    kept, rep = build_graph(pieces)
+    print("\nflow graph: %(pieces)d pieces, %(kept)d kept; t1 %(t1).1f; edges per piece min %(edges_min)d median "
+          "%(edges_median).1f max %(edges_max)d; worst join-1 %(worst_join1).1f, join-2 %(worst_join2).1f "
+          "(%(join2_edges)d join-2 edges)" % rep)
+    print("dropped: %s" % (", ".join(rep["dropped"]) or "none"))
+    en = np.array([p["energy_raw"] for p in kept])
+    print("energy (deg/count): min %.1f median %.1f max %.1f" % (en.min(), np.median(en), en.max()))
+    if a.write:
+        graph = graph_json(kept, rk.STYLE_MAP, a.piece_counts)
+        write_content(a.repo, kept, graph, a.piece_counts)
+        print("wrote %d piece motions, flow/graph.json and index.json" % len(kept))
+
+
+if __name__ == "__main__":
+    main()
