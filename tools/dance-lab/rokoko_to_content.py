@@ -1342,27 +1342,20 @@ def write_full(a, clips, ret, chain, neu):
         len(add["motions"]), len(add["phrases"]), len(STYLE_MAP)))
 
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--src", required=True)
-    ap.add_argument("--repo", required=True)
-    ap.add_argument("--preview", help="write the raw-replay preview into this folder")
-    ap.add_argument("--write", action="store_true", help="write the content files and the index")
-    ap.add_argument("--full", action="store_true",
-                    help="with --write: each whole dance as one looping motion (the raw retarget, no feet or speed "
-                         "fixes; tag mocap), one phrase per dance, instead of the 8-count segments")
-    a = ap.parse_args()
-    glb = os.path.join(a.repo, "content", "models", "skeleton", "skeleton-30k-slim.glb")
+def load_recordings(src, repo):
+    """Reads and retargets the SOURCES recordings (FBX in `src`) onto our model in `repo`: the whole clips, before any
+    looping or cutting. Returns (clips, ret, chain, neu, rig); clips = dicts with fn, slug, label, W, hips, tm, phase,
+    body, canon (as main() used them). Prints the per-clip summary."""
+    glb = os.path.join(repo, "content", "models", "skeleton", "skeleton-30k-slim.glb")
     rig = OurRig(glb)
     neu = Neutral(rig, glb)
     chain = Chain(rig, neu)
-    tunings = {"post-default": (720.0, 0.09), "post-loose": (3600.0, 0.03)}
     print("our model: HeadTop_End height %.4f, rest toe %.4f, hips rest %s; neutral Idle_02 %s, H = %.4f" % (
         rig.height, rig.rest_toe, np.round(rig.hips_rest, 4), neu.clip, neu.H))
     clips = []
     ret = None
     for fn, slug, label in SOURCES:
-        clip = load_clip(os.path.join(a.src, fn))
+        clip = load_clip(os.path.join(src, fn))
         if ret is None:
             ret = Retarget(rig, clip)
             print("retarget: %d bones (%d body); arm corrections (our A-pose -> their T-pose): %s" % (
@@ -1407,6 +1400,22 @@ def main():
                   tm["bpm"], tm["raw"], 2.0 ** tm["octaves"], tm["conf"], *tm["hips"], *tm["energy"], *tm["alt"],
                   phase, depth))
         clips.append(dict(fn=fn, slug=slug, label=label, W=W, hips=hips, tm=tm, phase=phase, body=body, canon=canon))
+    return clips, ret, chain, neu, rig
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--src", required=True)
+    ap.add_argument("--repo", required=True)
+    ap.add_argument("--preview", help="write the raw-replay preview into this folder")
+    ap.add_argument("--write", action="store_true", help="write the content files and the index")
+    ap.add_argument("--full", action="store_true",
+                    help="with --write: each whole dance as one looping motion (the raw retarget, no feet or speed "
+                         "fixes; tag mocap), one phrase per dance, instead of the 8-count segments")
+    a = ap.parse_args()
+    glb = os.path.join(a.repo, "content", "models", "skeleton", "skeleton-30k-slim.glb")
+    tunings = {"post-default": (720.0, 0.09), "post-loose": (3600.0, 0.03)}
+    clips, ret, chain, neu, rig = load_recordings(a.src, a.repo)
 
     # ---------------- raw preview
     if a.preview:
