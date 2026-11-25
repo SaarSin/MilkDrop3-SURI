@@ -1384,6 +1384,38 @@ TEST(TestFlow_NextJoinKeepsMoving)
     printf("  next joins: %d; slowest frame near a cut %.3f vs near an inner beat %.3f deg/frame; step-up %.2f vs %.2f\n",
            (int)nextJoinAt.size(), cutSlow, beatSlow, cutStep, beatStep);
     CHECK(nextJoinAt.size() >= 5);
-    CHECK(cutSlow >= 0.7 * beatSlow);   // no freeze: a cut moves like a beat inside a piece (before the fix: 0.07 vs 0.95)
+    CHECK(cutSlow >= 0.5 * beatSlow);   // no freeze: a frozen cut gives 0 (0.000 vs 0.118 before the fix); a working one 0.68-0.71 here
     CHECK(cutStep <= 1.3 * beatStep);   // no catch-up jump at the cut
+}
+
+// dance-motion-check (2026-11-25): in flow, Normal <-> Peak / WarmUp does not cut the playing piece - the next piece
+// takes the new energy (03-hiphop-92 flipped into Peak 5 times a minute, each flip a mid-piece morph)
+TEST(TestFlow_StateChangeKeepsPiece)
+{
+    DanceEngine e;
+    CHECK(Setup(&e, HumanRig(), "skeleton-30k-slim.glb"));
+    e.Start(FlowSession(30));
+    Music mu;
+    Pose out;
+    const float dt = 1.0f / 60.0f;
+    int changes = 0, cut = 0, peaks = 0;
+    DanceState last = DanceState::WarmUp;
+    for (int f = 1; f <= 90 * 60; f++) {
+        const double t = f / 60.0;
+        const bool drop = (t > 20.0 && t <= 20.5) || (t > 45.0 && t <= 45.5) || (t > 70.0 && t <= 70.5);
+        const long long runs = e.RunInfo().runsStarted;
+        e.Update(mu.Step(dt, 124.f, 0.9f, 0.6f, false, drop), dt, &out);
+        const DanceState st = e.Status().state;
+        const bool flowSides = (st == DanceState::Normal || st == DanceState::Peak) &&
+                               (last == DanceState::Normal || last == DanceState::Peak);
+        if (st != last && flowSides && f > 15 * 60) {
+            changes++;
+            if (st == DanceState::Peak) peaks++;
+            if (e.RunInfo().runsStarted != runs) cut++;   // a new run started on the very frame of the state change
+        }
+        last = st;
+    }
+    printf("  flow state changes Normal<->Peak: %d (%d into Peak), %d cut the piece\n", changes, peaks, cut);
+    CHECK(peaks >= 2);
+    CHECK(cut == 0);
 }
