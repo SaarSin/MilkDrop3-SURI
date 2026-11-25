@@ -31,7 +31,7 @@ FlowPiece MakePiece(const char* id, const char* rec, int index, float energy, st
 FlowGraph SmallGraph()
 {
     FlowGraph g;
-    g.pieces.push_back(MakePiece("a-00", "a", 0, 0.3f, { { 1, 10, true, 1 }, { 3, 20, false, 1 }, { 4, 25, false, 2 } }));
+    g.pieces.push_back(MakePiece("a-00", "a", 0, 0.3f, { { 1, 10, true, 1 }, { 3, 12, false, 1 }, { 4, 25, false, 2 } }));   // b-00: a close jump (no far jump while a-01 is there)
     g.pieces.push_back(MakePiece("a-01", "a", 1, 0.3f, { { 2, 10, true, 1 }, { 0, 20, false, 1 } }));
     g.pieces.push_back(MakePiece("a-02", "a", 2, 0.3f, { { 0, 15, false, 1 }, { 3, 15, false, 1 } }));
     g.pieces.push_back(MakePiece("b-00", "b", 0, 0.3f, { { 4, 10, true, 1 }, { 0, 20, false, 1 } }));
@@ -153,4 +153,30 @@ TEST(TestFlow_NoGraphFallsBack)
     CHECK(LoadFlowGraph(dst, reg, &g, &d));
     CHECK(g.Empty());
     fs::remove_all(dst, ec);
+}
+
+// dance-motion-check (2026-11-25): a JUMP (non-natural edge) is drawn only when its join is no farther than the
+// graph's typical join (distScale) while the natural successor is there - far jumps morphed (peak ~2x)
+TEST(TestFlow_WalkerNoFarJumpWhileNaturalExists)
+{
+    FlowGraph g;
+    g.pieces.push_back(MakePiece("a-00", "a", 0, 0.3f, { { 1, 10, true, 1 }, { 2, 12, false, 1 }, { 3, 80, false, 1 } }));
+    g.pieces.push_back(MakePiece("a-01", "a", 1, 0.3f, { { 0, 15, false, 1 } }));
+    g.pieces.push_back(MakePiece("b-00", "b", 0, 0.3f, { { 0, 15, false, 1 } }));
+    g.pieces.push_back(MakePiece("c-00", "c", 0, 0.3f, { { 0, 80, false, 1 } }));   // only a far way out: still allowed
+    g.Finish();
+    int far = 0, close = 0, fromC = 0;
+    for (int i = 0; i < 500; i++) {
+        FlowWalker w;
+        SeededRandom rng(700 + i);
+        const int p = w.Next(g, 0, "", false, 0.3f, &rng).piece;
+        if (p == 3) far++;
+        if (p == 2) close++;
+        if (w.Next(g, 3, "", false, 0.3f, &rng).piece == 0) fromC++;
+    }
+    printf("  distScale %.1f: far jump %d, close jump %d of 500; a piece with only a far edge takes it %d of 500\n",
+           g.distScale, far, close, fromC);
+    CHECK(far == 0);
+    CHECK(close > 0);
+    CHECK(fromC == 500);
 }

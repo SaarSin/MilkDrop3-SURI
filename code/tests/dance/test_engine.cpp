@@ -1225,12 +1225,12 @@ TEST(TestFlow_MovingJoinKeepsPace)
            "moving)\n", frozen.ratio, frozen.joins, moving.ratio, moving.joins, moving.moving);
     CHECK(frozen.joins >= 10 && moving.joins >= 10);
     CHECK(frozen.moving == 0);
-    CHECK(moving.moving * 2 >= moving.joins);   // most pieces have a natural successor to keep dancing
+    CHECK(moving.moving >= 5);   // moving joins happen at jumps; since 2026-11-25 most joins are plain cuts into the natural successor
     CHECK(moving.ratio > frozen.ratio);
     CHECK(moving.ratio >= 0.85f);
     const JoinPace f05 = MeasureJoinPace(false, 31, 0.5f), m05 = MeasureJoinPace(true, 31, 0.5f);
     printf("  join pace in the first 0.5 count: frozen %.2f, moving %.2f\n", f05.ratio, m05.ratio);
-    CHECK(m05.ratio >= f05.ratio + 0.1f);   // the frozen join stalls right after the join (~0.67 on the Rokoko pieces)
+    CHECK(m05.ratio >= f05.ratio + 0.05f);   // the frozen join stalls right after a jump; natural joins are plain cuts in both modes now (0.94 vs 1.02)
 }
 
 TEST(TestFlow_FreeRunKeepsWalking)
