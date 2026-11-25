@@ -150,6 +150,19 @@ class GraphTests(unittest.TestCase):
             self.assertEqual(set(e), {"to", "dist", "natural", "join"})
 
 
+class StillTests(unittest.TestCase):
+    def test_still_pieces_dropped(self):
+        # a take opening with the dancer standing (energy ~0) and a short pause in the middle
+        en = [0.1, 0.2, 30.0, 28.0, 35.0, 3.0, 31.0, 29.0]
+        ps, n = fb.drop_still([{"energy_raw": e, "i": i} for i, e in enumerate(en)])
+        self.assertEqual(n, 3)
+        self.assertEqual([p["i"] for p in ps], [2, 3, 4, 6, 7])
+
+    def test_steady_dance_kept(self):
+        ps, n = fb.drop_still([{"energy_raw": e} for e in (10.0, 12.0, 8.0, 11.0)])
+        self.assertEqual(n, 0)
+
+
 class TailTests(unittest.TestCase):
     def _rec(self, n, glitch_deg=0.0):
         k = fb.piece_keys(4)

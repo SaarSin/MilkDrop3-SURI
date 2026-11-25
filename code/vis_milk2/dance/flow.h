@@ -83,6 +83,9 @@ const int kFlowTopK = 4;
 const float kFlowJumpMaxScale = 1.0f;
 // p17-flow-tempo: the walker's tempo match width (log ratio): x1.16 speed scores 0.37, x1.35 scores ~0.01
 const float kFlowTempoWidth = 0.15f;
+// the walker's energy match width (was 0.25): narrower made the walk leave a recording for a calmer piece at
+// almost every join (08 music run: 17 of 39 joins were jumps)
+const float kFlowEnergyWidth = 0.5f;
 
 class FlowWalker {
 public:

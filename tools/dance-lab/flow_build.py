@@ -298,6 +298,21 @@ def drop_glitchy_tail(pieces):
     return pieces, ""
 
 
+STILL_RATIO = 0.2      # a piece moving less than this x its recording's median energy is the dancer standing still
+
+
+def drop_still(pieces):
+    """One recording's pieces (with "energy_raw"): drops the pieces where the dancer barely moves - less than
+    STILL_RATIO x the recording's median energy (FineDance takes open with the dancer standing still for several
+    counts; the calm energy target walked straight into them: a 7-s stop in the 08 music run). Returns
+    (pieces, number dropped)."""
+    if len(pieces) < 3:
+        return pieces, 0
+    med = float(np.median([p["energy_raw"] for p in pieces]))
+    keep = [p for p in pieces if p["energy_raw"] >= STILL_RATIO * med]
+    return keep, len(pieces) - len(keep)
+
+
 def main():
     import argparse
     ap = argparse.ArgumentParser()
@@ -311,8 +326,10 @@ def main():
     for c in clips:
         ps = recording_pieces(c, ret, chain, neu, rig, a.piece_counts)
         ps, why = drop_glitchy_tail(ps)
-        print("  %-16s %5.1f BPM: %d pieces of %d counts%s" % (c["slug"], c["tm"]["bpm"], len(ps), a.piece_counts,
-                                                              ("; last piece dropped: " + why) if why else ""))
+        ps, still = drop_still(ps)
+        print("  %-16s %5.1f BPM: %d pieces of %d counts%s%s" % (c["slug"], c["tm"]["bpm"], len(ps), a.piece_counts,
+                                                                ("; last piece dropped: " + why) if why else "",
+                                                                ("; %d still pieces dropped" % still) if still else ""))
         pieces += ps
     kept, rep = build_graph(pieces)
     print("\nflow graph: %(pieces)d pieces, %(kept)d kept; t1 %(t1).1f; edges per piece min %(edges_min)d median "

@@ -95,6 +95,24 @@ TEST(TestFlow_WalkerLockedStyle)
     CHECK(g.StyleHasRecordings("s.a") && !g.StyleHasRecordings("s.none"));
 }
 
+// p17-flow-tempo: a walk outside the (unlocked) style with no edge back into it re-enters the style (2-count join);
+// with an edge back it may take it even when far
+TEST(TestFlow_WalkerReturnsToStyle)
+{
+    const FlowGraph g = SmallGraph();
+    FlowWalker w;
+    SeededRandom rng(17);
+    for (int i = 0; i < 50; i++) {
+        const FlowPick p = w.Next(g, 4, "s.a", false, 0.3f, &rng);   // b-01: its only edge goes to b-00
+        CHECK(g.pieces[p.piece].recording == "a");
+        CHECK(p.joinCounts == 2);
+    }
+    int back = 0;
+    for (int i = 0; i < 200; i++) if (g.pieces[w.Next(g, 3, "s.a", false, 0.3f, &rng).piece].recording == "a") back++;
+    printf("  b-00 -> back into s.a in %d of 200\n", back);   // b-00 has an edge to a-00
+    CHECK(back > 0);
+}
+
 TEST(TestFlow_WalkerTopK)
 {
     // piece 0 has 6 edges with growing distance: only the kFlowTopK closest are ever drawn, and every one of them is

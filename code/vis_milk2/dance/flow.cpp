@@ -150,6 +150,10 @@ FlowPick FlowWalker::Next(const FlowGraph& g, int current, const std::string& st
     bool hasNatural = false;
     if (!fromAny)
         for (const FlowEdge& e : g.pieces[current].edges) if (e.natural) { hasNatural = true; break; }
+    // p17-flow-tempo: a walk that is outside the style (it started before a style was chosen, or the style changed)
+    // may jump back into the style even far - else the natural successor kept it in a hip-hop take for a whole
+    // chill-out song (04 music run)
+    const bool outOfStyle = !fromAny && styleHas && !g.InStyle(current, styleId);
     auto target = [&](int k) { return fromAny ? k : g.pieces[current].edges[k].to; };
     auto score = [&](int k) -> double {
         const int t = target(k);
@@ -157,18 +161,31 @@ FlowPick FlowWalker::Next(const FlowGraph& g, int current, const std::string& st
         double s = 1.0;
         if (!fromAny) {
             const FlowEdge& e = g.pieces[current].edges[k];
-            if (hasNatural && !e.natural && e.dist > kFlowJumpMaxScale * g.distScale) return 0.0;
+            if (hasNatural && !e.natural && e.dist > kFlowJumpMaxScale * g.distScale &&
+                !(outOfStyle && g.InStyle(e.to, styleId))) return 0.0;
             s *= std::exp(-(double)e.dist / (double)g.distScale) * (e.natural ? 1.5 : 1.0);
         }
-        const double de = ((double)p.energy - (double)energyTarget) / 0.25;
+        const double de = ((double)p.energy - (double)energyTarget) / (double)kFlowEnergyWidth;
         s *= std::exp(-de * de);
         if (musicBpm > 0.f && p.bpm > 0.f) {
             const double r = std::log((double)musicBpm / (double)p.bpm) / (double)kFlowTempoWidth;
             s *= std::exp(-r * r);
         }
-        if (!g.InStyle(t, styleId)) s *= (styleLocked || (fromAny && styleHas)) ? 0.0 : 0.3;   // a start is in the style
+        // a start is in the style; from inside the style, leaving it is rare (0.05; was 0.3 - a chill-out song walked
+        // into hip-hop takes); from outside, staying outside keeps 0.3 (the way back is preferred)
+        if (!g.InStyle(t, styleId)) s *= (styleLocked || (fromAny && styleHas)) ? 0.0 : (outOfStyle ? 0.3 : 0.05);
         return s * Novelty(t);
     };
+    // p17-flow-tempo: outside the style with no edge back into it: re-enter the style (a piece of it, 2-count join),
+    // as a locked style does below
+    if (outOfStyle) {
+        bool anyIn = false;
+        for (const FlowEdge& e : g.pieces[current].edges) if (g.InStyle(e.to, styleId)) { anyIn = true; break; }
+        if (!anyIn) {
+            const FlowPick p = Next(g, -1, styleId, true, energyTarget, rng, musicBpm);
+            return { p.piece, 2 };
+        }
+    }
     // FineDance-style draw: only the kFlowTopK best-scoring edges take part (a weak edge is never drawn; the draw
     // among the best keeps the variety). A start (fromAny) draws over every piece of the style.
     if (!fromAny) {

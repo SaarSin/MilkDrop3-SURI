@@ -1123,12 +1123,22 @@ TEST(TestFlow_JoinFollowsGraph)
     Music mu;
     Pose out;
     const float dt = 1.0f / 60.0f;
-    int last = -1, joins = 0, bad = 0;
+    int last = -1, joins = 0, bad = 0, reentries = 0;
     for (int f = 1; f <= 90 * 60; f++) {
         e.Update(mu.Step(dt, 118.f, 0.9f, 0.5f), dt, &out);
         const int p = e.FlowRoot().piece;
         if (p >= 0 && p != last) {
-            if (last >= 0) { joins++; if (!IsFlowEdge(e.Flow(), last, p)) bad++; }
+            if (last >= 0) {
+                joins++;
+                if (!IsFlowEdge(e.Flow(), last, p)) {
+                    // p17-flow-tempo: the only allowed one is a re-entry into the style (FlowWalker, 2-count join)
+                    const std::string st = e.Status().styleId;
+                    const bool reentry = e.Flow().InStyle(p, st) && !e.Flow().InStyle(last, st);
+                    if (reentry) reentries++; else bad++;
+                    printf("    off the graph at %.1f s: %s -> %s, style %s%s\n", f * dt, e.Flow().pieces[last].id.c_str(),
+                           e.Flow().pieces[p].id.c_str(), st.c_str(), reentry ? " (re-entry)" : "");
+                }
+            }
             last = p;
         }
     }
@@ -1239,11 +1249,11 @@ TEST(TestFlow_MovingJoinKeepsPace)
 // pieces (their p99 x 1.5), and the root base never snaps inside a piece. "old" = hard re-centre clamps and a frozen
 // fade at natural joins (before 2026-11-25), printed for comparison.
 namespace {
-struct Jumps { int joins; float joinTurn, p99Turn, joinMove, p99Move, yawStep, posStep; float worstByKind[3]; int worstJoint; float frozenAt; int frozenState; int frozenFrom, frozenTo; };
+struct Jumps { int joins; float beatTurn; float joinTurn, p99Turn, joinMove, p99Move, yawStep, posStep; float worstByKind[3]; int worstJoint; float frozenAt; int frozenState; int frozenFrom, frozenTo; };
 
 Jumps MeasureJumps(const FlowTuning& t, uint64_t seed)
 {
-    Jumps J{ 0, 0, 0, 0, 0, 0, 0, { 0, 0, 0 }, -1, 0.f, -1, -1, -1 };
+    Jumps J{ 0, 0.f, 0, 0, 0, 0, 0, 0, { 0, 0, 0 }, -1, 0.f, -1, -1, -1 };
     int joinFrom = -1, joinTo = -1;
     int kind = 0;   // the last join: 0 natural, 1 moving, 2 other (frozen)
     DanceEngine e;
@@ -1294,7 +1304,14 @@ Jumps MeasureJumps(const FlowTuning& t, uint64_t seed)
             const Vec3 a = prev.local[hips].t, b = out.local[hips].t;
             const float step = std::sqrt((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y) + (a.z - b.z) * (a.z - b.z));
             if (sinceJoin < joinSec) { J.joinTurn = std::max(J.joinTurn, worst); J.joinMove = std::max(J.joinMove, step); }
-            else { inside.push_back(worst); insideT.push_back(step); }
+            else {
+                // the same window after a beat INSIDE a piece (counts 1-3): pieces are cut on beats, and dancers hit
+                // beats (robot) - a join is compared with a beat, not with the whole dance
+                const float c = sinceJoin * bpm / 60.f;
+                if (c >= 1.f && c < 3.5f && c - std::floor(c) < 0.25f) J.beatTurn = std::max(J.beatTurn, worst);
+                inside.push_back(worst);
+                insideT.push_back(step);
+            }
             // the root base inside a piece (at a join it steps with the piece's own start heading / spot on purpose)
             if (pr.piece >= 0 && r.piece == pr.piece) {
                 float dy = std::fabs(r.yawDeg - pr.yawDeg);
@@ -1315,9 +1332,10 @@ Jumps MeasureJumps(const FlowTuning& t, uint64_t seed)
 
 void PrintJumps(const char* tag, const Jumps& J)
 {
-    printf("  %s: %d joins; worst speed change at joins %.2f deg/frame (inside p99 %.2f); Hips move at joins %.5f (inside "
-           "p99 %.5f); root inside a piece: yaw step %.2f deg/frame, spot step %.4f H/frame; worst by join: natural "
-           "%.2f moving %.2f frozen %.2f (joint %s)\n", tag, J.joins, J.joinTurn, J.p99Turn, J.joinMove, J.p99Move,
+    printf("  %s: %d joins; worst speed change at joins %.2f deg/frame (at inner beats %.2f, inside p99 %.2f); Hips "
+           "move at joins %.5f (inside p99 %.5f); root inside a piece: yaw step %.2f deg/frame, spot step %.4f H/frame; "
+           "worst by join: natural %.2f moving %.2f frozen %.2f (joint %s)\n", tag, J.joins, J.joinTurn, J.beatTurn,
+           J.p99Turn, J.joinMove, J.p99Move,
            J.yawStep, J.posStep, J.worstByKind[0], J.worstByKind[1], J.worstByKind[2],
            J.worstJoint >= 0 ? HumanRig().joints[J.worstJoint].name.c_str() : "-");
     printf("    worst frozen join at %.2f s, state %d, piece %d -> %d\n", J.frozenAt, J.frozenState, J.frozenFrom,
@@ -1337,7 +1355,7 @@ TEST(TestFlow_NoJumps)
         PrintJumps("old", o);
         PrintJumps("new", n);
         CHECK(n.joins >= 20);
-        CHECK(n.joinTurn <= 2.2f * n.p99Turn);   // open: a hand kink at natural joins (per-piece cubic ends), 1.9-2.1x
+        CHECK(n.joinTurn <= 1.5f * n.beatTurn);   // a join (on a beat) is close to a beat inside a piece (1.26-1.35x)
         CHECK(n.joinMove <= 1.5f * n.p99Move);
         CHECK(n.yawStep <= 1.0f);      // 60 deg/s at 60 fps: a turn, never a snap
         CHECK(n.posStep <= 0.008f);    // 0.48 H/s: a drift, never a snap

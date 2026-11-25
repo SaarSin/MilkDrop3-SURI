@@ -105,6 +105,7 @@ def main():
     pieces = []
     for c in clips:
         ps, _ = fb.drop_glitchy_tail(fb.recording_pieces(c, ret, chain, neu, rig, ff.PIECE))   # as flow_build
+        ps, _ = fb.drop_still(ps)
         for p in ps:
             p["motion"] = "flow." + p["id"]
             pieces.append(p)
@@ -122,8 +123,10 @@ def main():
             mdl.place(s)
             slug = "fd-%s-%s" % (g.lower(), sid)
             ps, why = fb.drop_glitchy_tail(ff.pieces_of(s, mdl))
-            if why:
-                print("  %s: last piece dropped: %s" % (slug, why))
+            ps, still = fb.drop_still(ps)
+            if why or still:
+                print("  %s: %s%s" % (slug, ("last piece dropped: " + why + "; ") if why else "",
+                                       ("%d still pieces dropped" % still) if still else ""))
             for p in ps:
                 p["slug"] = slug
                 p["id"] = "%s-%s-%02d" % (g.lower(), sid, p["index"])
