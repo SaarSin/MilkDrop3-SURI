@@ -8,8 +8,9 @@ It then writes two 16-count phrases and one style per source and adds them to co
 the Euler clamping (each component to +-180, spec 4.4 after suri/p17-free-facing) and a fidelity check (the motions composed by the engine's
 rules in Python, against the raw retarget).
 
-AIST Dance DB / AIST++ data must not be redistributed: the generated content is derived from it. Commit it locally
-only; never push it until AIST grants permission.
+Licence: the AIST++ annotations are licensed by Google LLC under CC BY 4.0, so the generated content may be shipped
+with attribution (see content/PROVENANCE.md). Only the motion data is used: no video, image or music from the AIST
+Dance Video Database.
 
 Usage (python -I):
   aistpp_to_content.py --motions <aistpp/motions> --repo <worktree> [--write] [--loose-only]

@@ -7,9 +7,9 @@
 | `gPO_sFM_cAll_d10_mPO1_ch02` (Pop, 90 BPM) | `aistpop.style` (80–100 BPM) | `aistpop.hit-1..3` | `aistpop.hits-a` (hit-1, hit-2), `aistpop.hits-b` (hit-3, hit-1) |
 | `gHO_sFM_cAll_d19_mHO5_ch06` (House, 135 BPM) | `aisthouse.style` (125–140 BPM) | `aisthouse.groove-1..3` | `aisthouse.grooves-a` (1, 2), `aisthouse.grooves-b` (3, 1) |
 
-**Licence:** AIST Dance DB / AIST++ data must not be redistributed, and these motions are derived from it. The
-branch is committed locally only. Do not push or merge it until AIST grants permission. Preview output goes outside
-the repo.
+**Licence:** these motions are derived from the AIST++ annotations, which Google LLC licenses under CC BY 4.0. They
+may be shipped with attribution; the credit is in `content/PROVENANCE.md`. Only the motion data is used: no video,
+image or music from the AIST Dance Video Database. Preview output goes outside the repo.
 
 ## Run
 
