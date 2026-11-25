@@ -273,6 +273,31 @@ def write_content(repo, pieces, graph, piece_counts):
         rk.NS = old_ns
 
 
+TAIL_KEYS = 4          # the last half count of a recording (KEY_STEP 0.125)
+TAIL_RATIO = 1.5       # a joint stepping this much over its own p99.5 there is an end-of-take glitch
+
+
+def drop_glitchy_tail(pieces):
+    """One recording's pieces (in order, with "E" keys): drops the last piece when, in its last TAIL_KEYS keys, some
+    joint steps more than TAIL_RATIO x that joint's p99.5 step over the rest of the recording - a capture glitch at
+    the end of the take (with-drink's left knee turned 37 deg in one key, ~5x anything else it does). Returns
+    (pieces, reason or "")."""
+    if len(pieces) < 2:
+        return pieces, ""
+    steps = []
+    for p in pieces:
+        R = rk.from_euler(np.asarray(p["E"], float))
+        steps.append(rk.angle_deg(np.swapaxes(R[:-1], -1, -2) @ R[1:]))   # (K-1, J)
+    s = np.concatenate(steps)
+    body, tail = s[:-TAIL_KEYS], s[-TAIL_KEYS:]
+    ref = np.maximum(np.percentile(body, 99.5, axis=0), 1.0)
+    ratio = tail.max(axis=0) / ref
+    j = int(np.argmax(ratio))
+    if ratio[j] > TAIL_RATIO:
+        return pieces[:-1], "%s %.0f deg in one key (%.1f x its p99.5)" % (JOINTS[j], tail[:, j].max(), ratio[j])
+    return pieces, ""
+
+
 def main():
     import argparse
     ap = argparse.ArgumentParser()
@@ -285,7 +310,9 @@ def main():
     pieces = []
     for c in clips:
         ps = recording_pieces(c, ret, chain, neu, rig, a.piece_counts)
-        print("  %-16s %5.1f BPM: %d pieces of %d counts" % (c["slug"], c["tm"]["bpm"], len(ps), a.piece_counts))
+        ps, why = drop_glitchy_tail(ps)
+        print("  %-16s %5.1f BPM: %d pieces of %d counts%s" % (c["slug"], c["tm"]["bpm"], len(ps), a.piece_counts,
+                                                              ("; last piece dropped: " + why) if why else ""))
         pieces += ps
     kept, rep = build_graph(pieces)
     print("\nflow graph: %(pieces)d pieces, %(kept)d kept; t1 %(t1).1f; edges per piece min %(edges_min)d median "

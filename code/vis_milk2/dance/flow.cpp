@@ -144,6 +144,11 @@ FlowPick FlowWalker::Next(const FlowGraph& g, int current, const std::string& st
     const int count = fromAny ? n : (int)g.pieces[current].edges.size();
     if (count == 0) return { -1, 1 };
     const bool styleHas = g.StyleHasRecordings(styleId);
+    // dance-motion-check (2026-11-25): while the natural successor is there, a jump must be a close join (no farther
+    // than kFlowJumpMaxScale x the graph's typical join) - far jumps morphed the limbs (peak ~2x)
+    bool hasNatural = false;
+    if (!fromAny)
+        for (const FlowEdge& e : g.pieces[current].edges) if (e.natural) { hasNatural = true; break; }
     auto target = [&](int k) { return fromAny ? k : g.pieces[current].edges[k].to; };
     auto score = [&](int k) -> double {
         const int t = target(k);
@@ -151,6 +156,7 @@ FlowPick FlowWalker::Next(const FlowGraph& g, int current, const std::string& st
         double s = 1.0;
         if (!fromAny) {
             const FlowEdge& e = g.pieces[current].edges[k];
+            if (hasNatural && !e.natural && e.dist > kFlowJumpMaxScale * g.distScale) return 0.0;
             s *= std::exp(-(double)e.dist / (double)g.distScale) * (e.natural ? 1.5 : 1.0);
         }
         const double de = ((double)p.energy - (double)energyTarget) / 0.25;

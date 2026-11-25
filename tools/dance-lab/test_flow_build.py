@@ -150,6 +150,30 @@ class GraphTests(unittest.TestCase):
             self.assertEqual(set(e), {"to", "dist", "natural", "join"})
 
 
+class TailTests(unittest.TestCase):
+    def _rec(self, n, glitch_deg=0.0):
+        k = fb.piece_keys(4)
+        out = []
+        knee = fb.JOINTS.index("LeftLowerLeg")
+        for i in range(n):
+            E = np.zeros((len(k), J, 3))
+            E[:, knee, 0] = 20.0 * np.sin((i * 4 + k) * 1.3)      # a steady swing, ~3 deg per key
+            if i == n - 1 and glitch_deg:
+                E[-1, knee, 0] = E[-2, knee, 0] + glitch_deg   # one key at the very end jumps
+            out.append({"E": E})
+        return out
+
+    def test_glitchy_tail_dropped(self):
+        ps, why = fb.drop_glitchy_tail(self._rec(6, glitch_deg=37.0))
+        self.assertEqual(len(ps), 5)
+        self.assertIn("LeftLowerLeg", why)
+
+    def test_clean_tail_kept(self):
+        ps, why = fb.drop_glitchy_tail(self._rec(6))
+        self.assertEqual(len(ps), 6)
+        self.assertEqual(why, "")
+
+
 class VelocityTests(unittest.TestCase):
     def test_rotvec_deg(self):
         R = fb.rk.from_euler(np.array([[0.0, 0.0, 0.0], [30.0, 0.0, 0.0], [0.0, -45.0, 0.0]]))

@@ -74,6 +74,8 @@ struct FlowPick { int piece; int joinCounts; };
 
 // The walker draws the next piece only among this many best-scoring edges (FineDance draws among candidates).
 const int kFlowTopK = 4;
+// dance-motion-check (2026-11-25): with the natural successor available, a jump needs dist <= this x distScale
+const float kFlowJumpMaxScale = 1.0f;
 
 class FlowWalker {
 public:

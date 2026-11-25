@@ -104,7 +104,8 @@ def main():
     clips, ret, chain, neu, rig = rk.load_recordings(a.rokoko, a.dest)
     pieces = []
     for c in clips:
-        for p in fb.recording_pieces(c, ret, chain, neu, rig, ff.PIECE):
+        ps, _ = fb.drop_glitchy_tail(fb.recording_pieces(c, ret, chain, neu, rig, ff.PIECE))   # as flow_build
+        for p in ps:
             p["motion"] = "flow." + p["id"]
             pieces.append(p)
     n_rk = len(pieces)
@@ -120,7 +121,10 @@ def main():
             s = ff.load_seq(a.root, sid)
             mdl.place(s)
             slug = "fd-%s-%s" % (g.lower(), sid)
-            for p in ff.pieces_of(s, mdl):
+            ps, why = fb.drop_glitchy_tail(ff.pieces_of(s, mdl))
+            if why:
+                print("  %s: last piece dropped: %s" % (slug, why))
+            for p in ps:
                 p["slug"] = slug
                 p["id"] = "%s-%s-%02d" % (g.lower(), sid, p["index"])
                 p["motion"] = "finedance." + p["id"]

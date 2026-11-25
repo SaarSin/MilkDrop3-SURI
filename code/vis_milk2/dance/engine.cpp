@@ -380,7 +380,11 @@ void DanceEngine::StartRun(const RunPlan& plan, PlanSource src, double startBeat
 int DanceEngine::UpdateRun(int which, float dt, ActiveLayer* layers)
 {
     const float bpmS = clock_.SmoothedBpm();
-    const float lead = TrackLeadCounts((float)reg_.tuning.smoothingSec, bpmS, runs_[which].CountRate());
+    // dance-motion-check (2026-11-25): no lead for flow pieces - a piece is not a loop, so the lead clamped its last
+    // key for a frame and skipped the next piece's first frame (a catch-up step ~3x at every cut); the smoothing lag
+    // it compensates is one frame (smoothingSec 0.03)
+    const float lead = runs_[which].FlowPiece() >= 0 ? 0.f
+                     : TrackLeadCounts((float)reg_.tuning.smoothingSec, bpmS, runs_[which].CountRate());
     return runs_[which].Update(clock_.BeatPosition(), nowSec_, dt, bpmS, lead, layers);
 }
 
@@ -416,8 +420,14 @@ void DanceEngine::Update(const MusicSnapshot& m, float dtSec, Pose* out)
 
     UpdateFlowRoot(dt, bpmS);   // SURI (spike): the playing piece's re-centre
 
-    // 3. a state change interrupts the run at once
-    if (sc.changed) {
+    // 3. a state change interrupts the run at once - except in flow between the walking states (WarmUp, Normal, Peak):
+    // the playing piece finishes and the next one takes the new state's energy (dance-motion-check 2026-11-25: on
+    // 03-hiphop-92 the false Peak flips cut a piece mid-way 5 times a minute, each a morph). Silence still cuts.
+    const bool walking = [](DanceState s) { return s == DanceState::WarmUp || s == DanceState::Normal || s == DanceState::Peak; }(st);
+    const bool keepPiece = sc.changed && walking && runs_[in_].FlowPiece() >= 0 && lockedPhrase_ < 0 &&
+                           FlowFor(lockedStyle_ >= 0 ? lockedStyle_ : style_);
+    const bool interrupt = sc.changed && !keepPiece;
+    if (interrupt) {
         RunPlan plan;
         const PlanSource src = PlanFor(st, st == DanceState::Normal, &plan);
         const double rate = (double)(plan.phrase >= 0 ? SafeRate(plan.countRate) : 1.f);
@@ -450,7 +460,7 @@ void DanceEngine::Update(const MusicSnapshot& m, float dtSec, Pose* out)
     int nIn = 0;
     int nOut = 0;
     bool outDone = false;
-    if (!sc.changed && runs_[in_].AtEnd(beat, nowSec_)) {
+    if (!interrupt && runs_[in_].AtEnd(beat, nowSec_)) {
         const double endBeat = runs_[in_].EndBeat(nowSec_);
         RunPlan plan;
         const PlanSource src = PlanFor(st, false, &plan);
@@ -503,6 +513,8 @@ void DanceEngine::Update(const MusicSnapshot& m, float dtSec, Pose* out)
                 nIn = UpdateRun(in_, dt, layersIn_);
                 lastJoinMoving_ = true;
             } else {
+            // (merge 2026-11-25: the plain cut into the natural successor from suri/p17-flow-joins 6bd580b is the
+            // `natural` branch above - FlowTuning::seamlessNatural)
             if (plan.flowPiece >= 0) {
                 // SURI (spike): a flow join fades from the frozen pose (the end of the last piece, which the next one
                 // starts near) over the edge's join counts - no minimum fade, and the ended piece does not wrap
