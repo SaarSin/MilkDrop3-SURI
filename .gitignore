@@ -5,3 +5,7 @@ third_party/d3dx/
 .vs/
 *.user
 .superpowers/
+
+# Session handoff notes (local only)
+handoffs/
+/handoff.md
