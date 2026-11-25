@@ -143,6 +143,7 @@ private:
     // the root base that continues piece `from` (played with the current root) into piece `to`
     void ContinueRoot(int from, int to, float* yaw, float* x, float* z) const;
     int NaturalNext(int piece) const;                     // the piece's natural successor edge, -1
+    float PieceRate() const { return flowTune_.halfTime ? 0.5f : 1.f; }   // piece counts per beat
     void UpdateFlowRoot(float dt, float bpmS);            // re-centre (per frame, allocation-free)
 
     // content and character

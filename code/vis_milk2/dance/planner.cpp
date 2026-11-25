@@ -133,7 +133,17 @@ bool PickPhrase(const Registry& reg, const BoundCharacter& bc, int style, const 
 float StyleScore(const Style& s, float bpmS, float energy, float confidence)
 {
     const float conf = confidence >= s.minConfidence ? 1.0f : 0.5f;
-    return PhraseBpmFit(s, bpmS).value * EnergyFit(energy, s.energyTarget, s.energyWidth) * conf;
+    // SURI (spike, p17-flow-tempo): tempo first. The ranges overlap (Chillout 60-100, Hip-Hop 70-110, ...): within its
+    // range a style scores higher the closer the tempo is to the range's centre (1 at the centre, 0.6 at the edge),
+    // and loudness is only a tie-breaker (EnergyFit^0.1) - loud chill-out read as Hip-Hop, loud House as Trance.
+    const BpmFit fit = PhraseBpmFit(s, bpmS);
+    float centre = 1.0f;
+    if (bpmS > 0.0f && s.bpmMax > s.bpmMin) {
+        const float c = 0.5f * (s.bpmMin + s.bpmMax), h = 0.5f * (s.bpmMax - s.bpmMin);
+        centre = 1.0f - 0.4f * std::min(1.0f, std::fabs(bpmS * fit.countRate - c) / h);
+    }
+    const float loud = std::pow(EnergyFit(energy, s.energyTarget, s.energyWidth), 0.1f);
+    return fit.value * centre * loud * conf;
 }
 
 bool ShouldSwitchStyle(float sBest, float sCurrent, double countsInStyle, double secondsInStyle, const Tuning& t)

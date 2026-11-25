@@ -51,7 +51,8 @@ public:
     void StartSafe(int motion, double startBeat, double nowSec);
     // SURI (spike, flow dance): one piece - the motion as a one-layer primary run of lengthCounts counts, plays = 1,
     // countRate = 1, no minimum hold (minRunSec does not apply). Allocates nothing.
-    void StartPiece(int piece, int motion, int lengthCounts, double startBeat, double nowSec);
+    // countRate: piece counts per beat (0.5 = half time; p17-flow-tempo)
+    void StartPiece(int piece, int motion, int lengthCounts, double startBeat, double nowSec, float countRate = 1.f);
     // The root base its layers carry (ActiveLayer::root); cleared by every Start.
     void SetRoot(float yawDeg, float x, float z);
     // A piece run's natural successor (motion -1: none) with the root base it continues on. The track layer is

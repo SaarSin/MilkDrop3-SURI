@@ -246,11 +246,15 @@ bool DanceEngine::PlanFlow(int style, bool peak, RunPlan* plan)
     const bool has = style >= 0 && style < (int)reg_.styles.size() && flow_.StyleHasRecordings(reg_.styles[style].id);
     const std::string& id = has ? reg_.styles[style].id : kAny;
     const float target = (peak ? flowTune_.energyPeak : flowTune_.energyCalm) + energy_ * flowTune_.energyMusic;
-    const FlowPick pick = walker_.Next(flow_, flowPiece_, id, lockedStyle_ >= 0, target, &rng_);
+    // p17-flow-tempo: pieces recorded near the tempo a piece count plays at (half the music tempo in half time)
+    const float rate = PieceRate();
+    const float bpm = clock_.SmoothedBpm();
+    const FlowPick pick = walker_.Next(flow_, flowPiece_, id, lockedStyle_ >= 0, target, &rng_,
+                                       (std::isfinite(bpm) && bpm > 1.f) ? bpm * rate : 0.f);
     if (pick.piece < 0 || flow_.pieces[pick.piece].motion < 0) return false;
     plan->phrase = -1;
     plan->safeMotion = -1;
-    plan->countRate = 1.f;
+    plan->countRate = rate;
     plan->plays = 1;
     plan->flowPiece = pick.piece;
     flowJoin_ = pick.joinCounts;
@@ -307,7 +311,7 @@ void DanceEngine::UpdateFlowRoot(float dt, float bpmS)
     if (piece < 0 || piece >= (int)flow_.pieces.size()) return;
     const FlowPiece& q = flow_.pieces[piece];
     const float bpm = (std::isfinite(bpmS) && bpmS > 1.f) ? bpmS : 120.f;
-    const float tau = flowTune_.recentreCounts * 60.f / bpm;
+    const float tau = flowTune_.recentreCounts * 60.f / (bpm * PieceRate());
     const float k = tau > 0.f ? std::exp(-dt / tau) : 0.f;
     rootX_ *= k;
     rootZ_ *= k;
@@ -365,7 +369,7 @@ void DanceEngine::StartRun(const RunPlan& plan, PlanSource src, double startBeat
     if (plan.flowPiece >= 0 && plan.flowPiece < (int)flow_.pieces.size()) {
         StartFlowRoot(plan.flowPiece);
         runs_[in_].StartPiece(plan.flowPiece, flow_.pieces[plan.flowPiece].motion, flow_.pieceCounts, startBeat,
-                              GridStartSec(startBeat));
+                              GridStartSec(startBeat), PieceRate());
         runs_[in_].SetRoot(rootYaw_, rootX_, rootZ_);
     } else {
         flowPiece_ = -1;   // any other run: the walk starts again afterwards
@@ -499,14 +503,14 @@ void DanceEngine::Update(const MusicSnapshot& m, float dtSec, Pose* out)
             } else if (cont >= 0 && cont != plan.flowPiece && flow_.pieces[cont].motion >= 0) {
                 const float bpm = (std::isfinite(bpmS) && bpmS > 1.f) ? bpmS : 120.f;
                 const float counts = std::max((float)flowJoin_, flowTune_.movingJoinCounts);
-                const float sec = std::max(counts * 60.f / bpm, 0.1f);
+                const float sec = std::max(counts * 60.f / (bpm * PieceRate()), 0.1f);
                 float cy, cx, cz;
                 ContinueRoot(cur.FlowPiece(), cont, &cy, &cx, &cz);
                 fade_.Start(sec);
                 StartRun(plan, src, endBeat, false);
                 const int out = 1 - in_;
                 runs_[out].StartPiece(cont, flow_.pieces[cont].motion, flow_.pieceCounts, endBeat,
-                                      GridStartSec(endBeat));
+                                      GridStartSec(endBeat), PieceRate());
                 runs_[out].SetRoot(cy, cx, cz);
                 runs_[out].SetFadingOut();
                 nOut = UpdateRun(out, dt, layersOut_);
@@ -519,7 +523,7 @@ void DanceEngine::Update(const MusicSnapshot& m, float dtSec, Pose* out)
                 // SURI (spike): a flow join fades from the frozen pose (the end of the last piece, which the next one
                 // starts near) over the edge's join counts - no minimum fade, and the ended piece does not wrap
                 const float bpm = (std::isfinite(bpmS) && bpmS > 1.f) ? bpmS : 120.f;
-                float sec = (float)flowJoin_ * 60.f / bpm;
+                float sec = (float)flowJoin_ * 60.f / (bpm * PieceRate());
                 if (sec < 0.1f) sec = 0.1f;
                 // the source coasts to rest instead of stopping dead (a recording's last piece has no continuation)
                 if (flowTune_.coastSec > 0.f) fade_.RetargetCoasting(visible_, prevVisible_, lastDt_, sec, flowTune_.coastSec);

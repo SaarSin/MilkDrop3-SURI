@@ -74,6 +74,7 @@ bool LoadFlowGraph(const std::filesystem::path& root, const Registry& reg, FlowG
             p.foot0 = pj.value("foot0", 0);
             p.foot1 = pj.value("foot1", 0);
             p.headingDeg = pj.value("headingDeg", 0.f);
+            p.bpm = pj.value("bpm", 0.f);
             if (p.motion >= 0)
                 for (const Track& t : reg.motions[p.motion].tracks) {
                     if (t.joint != Joint::Hips || t.keyframes.empty()) continue;
@@ -136,7 +137,7 @@ float FlowWalker::Novelty(int piece) const
 }
 
 FlowPick FlowWalker::Next(const FlowGraph& g, int current, const std::string& styleId, bool styleLocked,
-                          float energyTarget, SeededRandom* rng) const
+                          float energyTarget, SeededRandom* rng, float musicBpm) const
 {
     const int n = (int)g.pieces.size();
     if (n == 0) return { -1, 1 };
@@ -161,6 +162,10 @@ FlowPick FlowWalker::Next(const FlowGraph& g, int current, const std::string& st
         }
         const double de = ((double)p.energy - (double)energyTarget) / 0.25;
         s *= std::exp(-de * de);
+        if (musicBpm > 0.f && p.bpm > 0.f) {
+            const double r = std::log((double)musicBpm / (double)p.bpm) / (double)kFlowTempoWidth;
+            s *= std::exp(-r * r);
+        }
         if (!g.InStyle(t, styleId)) s *= (styleLocked || (fromAny && styleHas)) ? 0.0 : 0.3;   // a start is in the style
         return s * Novelty(t);
     };
@@ -198,7 +203,7 @@ FlowPick FlowWalker::Next(const FlowGraph& g, int current, const std::string& st
     for (int k = 0; k < count; k++) sum += score(k);
     if (!(sum > 0.0) && !fromAny && styleLocked && styleHas) {
         // every edge leaves the locked style: back into it - a piece of the style, joined over 2 counts
-        const FlowPick p = Next(g, -1, styleId, true, energyTarget, rng);
+        const FlowPick p = Next(g, -1, styleId, true, energyTarget, rng, musicBpm);
         return { p.piece, 2 };
     }
     if (!(sum > 0.0)) {

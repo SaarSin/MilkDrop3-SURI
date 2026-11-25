@@ -139,9 +139,10 @@ void RunPlayer::StartSafe(int motion, double startBeat, double nowSec)
     AddLayer(motion, false, 1.f, LayerRegionMask(*reg_, reg_->motions[motion], safeLayer_), 0.f, (float)length_, false);
 }
 
-void RunPlayer::StartPiece(int piece, int motion, int lengthCounts, double startBeat, double nowSec)
+void RunPlayer::StartPiece(int piece, int motion, int lengthCounts, double startBeat, double nowSec, float countRate)
 {
     Clear(startBeat, nowSec);
+    countRate_ = (std::isfinite(countRate) && countRate > 0.f) ? countRate : 1.f;
     if (!reg_ || motion < 0 || motion >= (int)reg_->motions.size()) return;
     piece_ = piece;
     length_ = lengthCounts >= 1 ? lengthCounts : 4;

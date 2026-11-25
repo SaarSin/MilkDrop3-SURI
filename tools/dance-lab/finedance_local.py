@@ -78,7 +78,7 @@ def graph_json(kept, styles):
     for p, e in zip(kept, en):
         out.append({"id": p["id"], "motion": p["motion"], "recording": p["slug"], "index": int(p["index"]),
                     "energy": round(float((e - lo) / span), 4), "foot0": int(p["foot0"]), "foot1": int(p["foot1"]),
-                    "headingDeg": round(float(p["heading_deg"]), 2),
+                    "headingDeg": round(float(p["heading_deg"]), 2), "bpm": round(float(p.get("bpm", 0.0)), 1),
                     "edges": [_edge(x) for x in p["edges"]]})
     return {"schemaVersion": "flow-1", "pieceCounts": ff.PIECE, "pieces": out, "styles": styles}
 

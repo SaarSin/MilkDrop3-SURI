@@ -24,6 +24,7 @@ struct FlowPiece {
     float energy = 0;          // 0..1 over the graph
     int foot0 = 0, foot1 = 0;  // weight foot at start / end (0 left, 1 right)
     float headingDeg = 0;      // Hips yaw end - start
+    float bpm = 0;             // the recording's tempo at this piece (graph "bpm"; 0 = unknown)
     std::vector<FlowEdge> edges;
     // from the motion's Hips tracks (LoadFlowGraph): yaw (deg) at the first and last key, translation x/z (H) at the
     // last key (the piece starts at x = z = 0)
@@ -32,8 +33,9 @@ struct FlowPiece {
 
 // Flow-mode tuning (spike: constants, not in tuning.json yet)
 struct FlowTuning {
-    float energyCalm = 0.3f;      // the walker's energy target in Normal
-    float energyPeak = 0.6f;      // ... in Peak
+    // p17-flow-tempo: calmer targets (a calm club dancer; the FineDance pieces are energetic) - were 0.3 / 0.6
+    float energyCalm = 0.15f;     // the walker's energy target in Normal
+    float energyPeak = 0.4f;      // ... in Peak
     float energyMusic = 0.15f;    // music energy (0..1) moves the target by at most this much
     float recentreCounts = 16.f;  // time constant of the pull back to the stage centre and to the camera
     float radiusH = 0.25f;        // the root offset is pulled back inside this radius (figure heights)
@@ -53,6 +55,9 @@ struct FlowTuning {
     // a join with no continuation (a recording's last piece) fades from a source that coasts to rest with this time
     // constant (s) instead of a frozen pose that stops every joint in one frame; 0 = the old freeze
     float coastSec = 0.12f;
+    // p17-flow-tempo: half time - a piece's count lasts two beats (each move over two beats, calmer); the walker then
+    // matches pieces to half the music tempo
+    bool halfTime = false;
 };
 
 struct FlowGraph {
@@ -76,6 +81,8 @@ struct FlowPick { int piece; int joinCounts; };
 const int kFlowTopK = 4;
 // dance-motion-check (2026-11-25): with the natural successor available, a jump needs dist <= this x distScale
 const float kFlowJumpMaxScale = 1.0f;
+// p17-flow-tempo: the walker's tempo match width (log ratio): x1.16 speed scores 0.37, x1.35 scores ~0.01
+const float kFlowTempoWidth = 0.15f;
 
 class FlowWalker {
 public:
@@ -85,9 +92,11 @@ public:
     // pref = 1 for the style's recordings ("" = all), else 0.3, or 0 when styleLocked (if every edge then scores 0,
     // the closest edge is taken); novelty = 0.05 within 16 counts of its last play, 0.5 within 32, else 1.
     // The draw is weighted by score among the kFlowTopK best edges only (a start draws over every piece).
+    // musicBpm > 0 (the tempo a piece count plays at): * exp(-(ln(musicBpm / piece bpm) / kFlowTempoWidth)^2) - a
+    // piece recorded near the music's tempo plays at its own speed (p17-flow-tempo).
     // Allocation-free. A piece without edges gives {-1, 1}.
     FlowPick Next(const FlowGraph& g, int current, const std::string& styleId, bool styleLocked, float energyTarget,
-                  SeededRandom* rng) const;
+                  SeededRandom* rng, float musicBpm = 0.f) const;
     // A piece has finished playing for `counts` counts: earlier plays age by that much.
     void Played(int piece, float counts);
 private:
