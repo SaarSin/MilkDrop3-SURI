@@ -104,6 +104,10 @@ if ($Package -or $StageOnly) {
     # untracked or unlicensed .glb can never be packaged by accident; a new character is a one-line edit there.
     Copy-Item -LiteralPath (Join-Path $root 'content\MODELS-LICENSE.md') -Destination $stage
     Copy-Item -LiteralPath (Join-Path $root 'content\dance') -Destination (Join-Path $m2 'dance') -Recurse
+    # content\dance\local is local-only dance content (git-ignored, licences that forbid redistribution): never packaged
+    $danceLocal = Join-Path $m2 'dance\local'
+    if (Test-Path -LiteralPath $danceLocal) { Remove-Item -LiteralPath $danceLocal -Recurse -Force }
+    if (Test-Path -LiteralPath $danceLocal) { throw "dance\local could not be removed from the package stage" }
     & (Join-Path $root 'tools\stage-models.ps1') -Dest (Join-Path $m2 'models') | Out-Null
     $presetsSrc = Join-Path $root 'content\presets'
     if ($PresetSet -eq 'Curated') {

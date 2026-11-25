@@ -36,12 +36,23 @@ struct FlowTuning {
     float energyPeak = 0.6f;      // ... in Peak
     float energyMusic = 0.15f;    // music energy (0..1) moves the target by at most this much
     float recentreCounts = 16.f;  // time constant of the pull back to the stage centre and to the camera
-    float radiusH = 0.25f;        // the root offset never leaves this radius (figure heights)
-    float headingMaxDeg = 45.f;   // the root heading never turns further from the camera than this
+    float radiusH = 0.25f;        // the root offset is pulled back inside this radius (figure heights)
+    float headingMaxDeg = 45.f;   // the root heading is pulled back inside this angle from the camera
+    // softLimits: past radiusH / headingMaxDeg the root is pulled back at most this fast instead of being clamped
+    // (a clamp snaps the figure, e.g. when the next piece's heading differs); false = the old hard clamps
+    bool softLimits = true;
+    float limitPullHPerSec = 0.35f;
+    float limitTurnDegPerSec = 45.f;
     // FineDance-style join: the outgoing piece keeps dancing its recording (its natural successor) while it fades
     // out, instead of fading from a frozen pose (which slows the figure ~30 % at every join); at least this long
     bool movingJoin = true;
     float movingJoinCounts = 2.f;
+    // a natural join (the next piece is the recording's own continuation) plays on with no fade at all - the poses
+    // are the same frame of the recording; false = the old fade from the frozen pose
+    bool seamlessNatural = true;
+    // a join with no continuation (a recording's last piece) fades from a source that coasts to rest with this time
+    // constant (s) instead of a frozen pose that stops every joint in one frame; 0 = the old freeze
+    float coastSec = 0.12f;
 };
 
 struct FlowGraph {

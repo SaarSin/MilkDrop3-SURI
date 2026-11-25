@@ -17,6 +17,7 @@
 #include "dance/planner.h"
 #include "dance/rig.h"
 #include <stddef.h>
+#include <vector>
 
 namespace dance {
 
@@ -53,6 +54,10 @@ public:
     void StartPiece(int piece, int motion, int lengthCounts, double startBeat, double nowSec);
     // The root base its layers carry (ActiveLayer::root); cleared by every Start.
     void SetRoot(float yawDeg, float x, float z);
+    // A piece run's natural successor (motion -1: none) with the root base it continues on. The track layer is
+    // sampled a little ahead of the clock (the smoothing lead); past the piece's end it samples this motion instead
+    // of holding the last key, so a natural join does not hold and then skip ahead. Cleared by every Start.
+    void SetNext(int motion, float yawDeg, float x, float z);
 
     // Continues the current run past its end instead of starting the same phrase again: adds `plays` whole phrases
     // (< 1 counts as 1) to the run end and measures a new minimum hold from boundarySec (the time of the boundary just
@@ -142,6 +147,8 @@ private:
     int piece_;                // StartPiece: the flow piece, else -1
     bool root_;
     float rootYaw_, rootX_, rootZ_;
+    int nextMotion_ = -1;      // SetNext
+    float nextYaw_ = 0.f, nextX_ = 0.f, nextZ_ = 0.f;
 };
 
 // 8.5: the length of a fade into a phrase, in seconds: crossfadeCounts * 60 / bpmS, clamped to f.minSec..f.maxSec.
@@ -175,6 +182,12 @@ public:
     // restarts the timing as Start does. visible may be Frozen() itself.
     void Retarget(const Pose& visible, float seconds);
 
+    // SURI (spike, flow): a retarget whose source does not stop dead: each joint keeps the motion it had (visible
+    // vs prev, dtPrev apart) and coasts to rest with time constant tauSec (the frozen pose moves on by
+    // vel * tau * (1 - exp(-t / tau))). A freeze stopped every joint in one frame - a visible jump at a join with no
+    // continuation. Size mismatch or a bad dtPrev: as Retarget. Allocation-free.
+    void RetargetCoasting(const Pose& visible, const Pose& prev, float dtPrev, float seconds, float tauSec);
+
     // Adds dtSec (NaN, Inf or <= 0: nothing). The fade ends (Active() false, FromFrozen() false) once the elapsed
     // time reaches its length.
     void Advance(float dtSec);
@@ -192,6 +205,11 @@ private:
     float seconds_;
     double elapsed_;
     bool active_, fromFrozen_;
+    // RetargetCoasting: the pose at the retarget, each joint's angular velocity (axis * rad/s) and translation velocity
+    Pose base_;
+    std::vector<Vec3> velR_, velT_;
+    bool coast_ = false;
+    float coastTau_ = 0.f;
 };
 
 } // namespace dance

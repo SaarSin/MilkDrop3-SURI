@@ -183,6 +183,8 @@ private:
     ActiveLayer layersIn_[kMaxComposeLayers];
     ActiveLayer layersOut_[kMaxComposeLayers];
     Pose rawIn_, rawOut_, blend_, visible_;
+    Pose prevVisible_;                           // SURI (spike, flow): the visible pose one frame earlier
+    float lastDt_ = 0.f;                         // ... and the frame time between them
 
     // SURI (spike, flow dance)
     FlowGraph flow_;

@@ -38,10 +38,12 @@ void FlowGraph::Finish()
 
 bool LoadFlowGraph(const std::filesystem::path& root, const Registry& reg, FlowGraph* out, Diagnostics* d)
 {
-    const char* kFile = "flow/graph.json";
-    *out = FlowGraph{};
+    // local-only content (content/dance/local, git-ignored, never packaged) replaces the shipped graph when present
     std::error_code ec;
-    if (!std::filesystem::exists(root / "flow" / "graph.json", ec)) return true;
+    const bool local = LocalContentEnabled() && std::filesystem::is_regular_file(root / "local" / "flow" / "graph.json", ec);
+    const std::string kFile = local ? "local/flow/graph.json" : "flow/graph.json";
+    *out = FlowGraph{};
+    if (!local && !std::filesystem::exists(root / "flow" / "graph.json", ec)) return true;
     std::string text;
     if (!ReadContentFile(root, kFile, &text, d)) return false;
     json j;

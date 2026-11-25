@@ -58,6 +58,8 @@ void RunPlayer::Clear(double startBeat, double nowSec)
     piece_ = -1;
     root_ = false;
     rootYaw_ = rootX_ = rootZ_ = 0.f;
+    nextMotion_ = -1;
+    nextYaw_ = nextX_ = nextZ_ = 0.f;
 }
 
 bool RunPlayer::AddLayer(int motion, bool accent, float weight, unsigned regionMask, float start, float end,
@@ -152,6 +154,14 @@ void RunPlayer::SetRoot(float yawDeg, float x, float z)
     rootYaw_ = std::isfinite(yawDeg) ? yawDeg : 0.f;
     rootX_ = std::isfinite(x) ? x : 0.f;
     rootZ_ = std::isfinite(z) ? z : 0.f;
+}
+
+void RunPlayer::SetNext(int motion, float yawDeg, float x, float z)
+{
+    nextMotion_ = (reg_ && motion >= 0 && motion < (int)reg_->motions.size()) ? motion : -1;
+    nextYaw_ = std::isfinite(yawDeg) ? yawDeg : 0.f;
+    nextX_ = std::isfinite(x) ? x : 0.f;
+    nextZ_ = std::isfinite(z) ? z : 0.f;
 }
 
 void RunPlayer::Extend(int plays, double boundarySec)
@@ -262,6 +272,14 @@ int RunPlayer::Update(double beatPosition, double nowSec, float dtSec, float bpm
             a.rootYawDeg = rootYaw_;
             a.rootX = rootX_;
             a.rootZ = rootZ_;
+            // SURI (spike, flow): past a piece's end (the lead) its natural successor goes on, from its own root
+            if (piece_ >= 0 && nextMotion_ >= 0 && !s.clip && count >= len) {
+                a.motion = nextMotion_;
+                a.count = count - len;
+                a.rootYawDeg = nextYaw_;
+                a.rootX = nextX_;
+                a.rootZ = nextZ_;
+            }
         }
         k++;   // rule 9: one layer per slot at most (rule 6), so k <= nSlots_ <= kMaxComposeLayers
     }
@@ -323,6 +341,10 @@ void Crossfade::Bind(int jointCount)
 {
     const JointPose identity = { { 0, 0, 0 }, { 0, 0, 0, 1 }, { 1, 1, 1 } };
     frozen_.local.assign(jointCount > 0 ? (size_t)jointCount : 0u, identity);
+    base_.local.assign(frozen_.local.size(), identity);
+    velR_.assign(frozen_.local.size(), Vec3{ 0, 0, 0 });
+    velT_.assign(frozen_.local.size(), Vec3{ 0, 0, 0 });
+    coast_ = false;
     seconds_ = 0;
     elapsed_ = 0;
     active_ = fromFrozen_ = false;
@@ -343,8 +365,37 @@ void Crossfade::Begin(float seconds, bool fromFrozen)
 
 void Crossfade::Start(float seconds) { Begin(seconds, false); }
 
+void Crossfade::RetargetCoasting(const Pose& visible, const Pose& prev, float dtPrev, float seconds, float tauSec)
+{
+    const size_t n = frozen_.local.size();
+    if (visible.local.size() != n || prev.local.size() != n || &visible == &frozen_ || !Finite(dtPrev) ||
+        dtPrev <= 1e-4f || !Finite(tauSec) || tauSec <= 0.f) {
+        Retarget(visible, seconds);
+        return;
+    }
+    const float kMaxRadPerSec = 25.f;   // a glitch between the two poses must not fling the source
+    for (size_t j = 0; j < n; j++) {
+        const JointPose& a = prev.local[j];
+        const JointPose& b = visible.local[j];
+        base_.local[j] = b;
+        frozen_.local[j] = b;
+        Quat d = Normalize(Mul(Conjugate(a.r), b.r));   // b = a * d: the local turn over dtPrev
+        if (d.w < 0.f) { d.x = -d.x; d.y = -d.y; d.z = -d.z; d.w = -d.w; }
+        const float s = std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z);
+        const float ang = 2.f * std::atan2(s, d.w);
+        float w = ang / dtPrev;
+        if (w > kMaxRadPerSec) w = kMaxRadPerSec;
+        velR_[j] = s > 1e-7f ? Vec3{ d.x / s * w, d.y / s * w, d.z / s * w } : Vec3{ 0, 0, 0 };
+        velT_[j] = Vec3{ (b.t.x - a.t.x) / dtPrev, (b.t.y - a.t.y) / dtPrev, (b.t.z - a.t.z) / dtPrev };
+    }
+    Begin(seconds, true);
+    coast_ = active_;
+    coastTau_ = tauSec;
+}
+
 void Crossfade::Retarget(const Pose& visible, float seconds)
 {
+    coast_ = false;
     if (visible.local.size() != frozen_.local.size()) { Begin(seconds, fromFrozen_); return; }
     if (&visible != &frozen_)
         for (size_t j = 0; j < frozen_.local.size(); j++) frozen_.local[j] = visible.local[j];
@@ -355,7 +406,20 @@ void Crossfade::Advance(float dtSec)
 {
     if (!active_ || !Finite(dtSec) || dtSec <= 0.f) return;
     elapsed_ += (double)dtSec;
-    if (elapsed_ >= (double)seconds_) { active_ = fromFrozen_ = false; }
+    if (elapsed_ >= (double)seconds_) { active_ = fromFrozen_ = false; coast_ = false; return; }
+    if (coast_ && fromFrozen_) {
+        // the source coasts: it moves on by vel * tau * (1 - exp(-t / tau)) from the retarget pose
+        const float tau = coastTau_;
+        const float k = tau * (1.f - std::exp(-(float)elapsed_ / tau));
+        for (size_t j = 0; j < frozen_.local.size(); j++) {
+            const Vec3& v = velR_[j];
+            const float w = std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
+            const JointPose& b = base_.local[j];
+            JointPose& f = frozen_.local[j];
+            f.r = w > 1e-7f ? Normalize(Mul(b.r, FromAxisAngle(Vec3{ v.x / w, v.y / w, v.z / w }, w * k))) : b.r;
+            f.t = Vec3{ b.t.x + velT_[j].x * k, b.t.y + velT_[j].y * k, b.t.z + velT_[j].z * k };
+        }
+    }
 }
 
 float Crossfade::Weight() const

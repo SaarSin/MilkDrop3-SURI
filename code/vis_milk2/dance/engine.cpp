@@ -110,6 +110,7 @@ CompatibilityReport DanceEngine::RegisterCharacter(const RigModel& rig, const Ch
     rawOut_ = bc_.neutral;
     blend_ = bc_.neutral;
     visible_ = bc_.neutral;
+    prevVisible_ = bc_.neutral;
     runs_[0].Bind(rig, reg_, bc_);
     runs_[1].Bind(rig, reg_, bc_);
     composer_.Bind(rig, bc_, reg_.tuning);
@@ -270,7 +271,8 @@ void DanceEngine::ContinueRoot(int from, int to, float* yaw, float* x, float* z)
     float nx = rootX_ + c * p.endX + s * p.endZ;
     float nz = rootZ_ - s * p.endX + c * p.endZ;
     const float r = std::sqrt(nx * nx + nz * nz);
-    if (r > flowTune_.radiusH) { nx *= flowTune_.radiusH / r; nz *= flowTune_.radiusH / r; }
+    // soft limits: no clamp at a join (UpdateFlowRoot pulls back gently); the hard clamp snapped the figure
+    if (!flowTune_.softLimits && r > flowTune_.radiusH) { nx *= flowTune_.radiusH / r; nz *= flowTune_.radiusH / r; }
     *yaw = WrapDeg(rootYaw_ + p.endYawDeg - q.startYawDeg);
     *x = nx;
     *z = nz;
@@ -310,14 +312,33 @@ void DanceEngine::UpdateFlowRoot(float dt, float bpmS)
     rootX_ *= k;
     rootZ_ *= k;
     const float r = std::sqrt(rootX_ * rootX_ + rootZ_ * rootZ_);
-    if (r > flowTune_.radiusH) { rootX_ *= flowTune_.radiusH / r; rootZ_ *= flowTune_.radiusH / r; }
-    // the heading: the piece's middle heading pulled toward the camera
+    if (r > flowTune_.radiusH) {
+        // outside the radius: back toward it, at most limitPullHPerSec (soft) or at once (hard clamp)
+        const float to = flowTune_.softLimits ? std::max(flowTune_.radiusH, r - flowTune_.limitPullHPerSec * dt)
+                                              : flowTune_.radiusH;
+        rootX_ *= to / r;
+        rootZ_ *= to / r;
+    }
+    // the heading: the piece's middle heading pulled toward the camera; past headingMaxDeg back toward it, at most
+    // limitTurnDegPerSec (soft) or at once (hard clamp - it snapped when the next piece's heading differed)
     const float mid = 0.5f * (q.startYawDeg + q.endYawDeg);
     float h = WrapDeg(rootYaw_ + mid) * k;
-    if (h > flowTune_.headingMaxDeg) h = flowTune_.headingMaxDeg;
-    if (h < -flowTune_.headingMaxDeg) h = -flowTune_.headingMaxDeg;
+    const float lim = flowTune_.headingMaxDeg;
+    if (std::fabs(h) > lim) {
+        const float sign = h > 0.f ? 1.f : -1.f;
+        h = flowTune_.softLimits ? sign * std::max(lim, std::fabs(h) - flowTune_.limitTurnDegPerSec * dt) : sign * lim;
+    }
     rootYaw_ = WrapDeg(h - mid);
     runs_[in_].SetRoot(rootYaw_, rootX_, rootZ_);
+    // the natural successor goes on past the piece's end (the smoothing lead samples ahead), from its own root
+    const int nat = flowTune_.seamlessNatural ? NaturalNext(piece) : -1;
+    if (nat >= 0 && flow_.pieces[nat].motion >= 0) {
+        float ny, nx, nz;
+        ContinueRoot(piece, nat, &ny, &nx, &nz);
+        runs_[in_].SetNext(flow_.pieces[nat].motion, ny, nx, nz);
+    } else {
+        runs_[in_].SetNext(-1, 0.f, 0.f, 0.f);
+    }
 }
 
 FlowRootInfo DanceEngine::FlowRoot() const
@@ -458,7 +479,14 @@ void DanceEngine::Update(const MusicSnapshot& m, float dtSec, Pose* out)
             const int cont = (plan.flowPiece >= 0 && flowTune_.movingJoin && !fade_.Active() && cur.FlowPiece() >= 0)
                                  ? NaturalNext(cur.FlowPiece()) : -1;
             lastJoinMoving_ = false;
-            if (cont >= 0 && cont != plan.flowPiece && flow_.pieces[cont].motion >= 0) {
+            // a natural join: the next piece is the recording's own continuation (the same frame) - it plays on with
+            // no fade at all (a fade from the frozen pose stalled the figure at every second join)
+            const bool natural = plan.flowPiece >= 0 && flowTune_.seamlessNatural && !fade_.Active() &&
+                                 cur.FlowPiece() >= 0 && NaturalNext(cur.FlowPiece()) == plan.flowPiece;
+            if (natural) {
+                StartRun(plan, src, endBeat, false);
+                nIn = UpdateRun(in_, dt, layersIn_);
+            } else if (cont >= 0 && cont != plan.flowPiece && flow_.pieces[cont].motion >= 0) {
                 const float bpm = (std::isfinite(bpmS) && bpmS > 1.f) ? bpmS : 120.f;
                 const float counts = std::max((float)flowJoin_, flowTune_.movingJoinCounts);
                 const float sec = std::max(counts * 60.f / bpm, 0.1f);
@@ -481,7 +509,9 @@ void DanceEngine::Update(const MusicSnapshot& m, float dtSec, Pose* out)
                 const float bpm = (std::isfinite(bpmS) && bpmS > 1.f) ? bpmS : 120.f;
                 float sec = (float)flowJoin_ * 60.f / bpm;
                 if (sec < 0.1f) sec = 0.1f;
-                fade_.Retarget(visible_, sec);
+                // the source coasts to rest instead of stopping dead (a recording's last piece has no continuation)
+                if (flowTune_.coastSec > 0.f) fade_.RetargetCoasting(visible_, prevVisible_, lastDt_, sec, flowTune_.coastSec);
+                else fade_.Retarget(visible_, sec);
             } else {
             const float counts = plan.phrase >= 0 ? reg_.phrases[plan.phrase].crossfadeCounts : kSafeCrossfadeCounts;
             const float sec = CrossfadeSeconds(counts, bpmS, reg_.tuning.fade);   // fixed from now on (13.3)
@@ -513,6 +543,9 @@ void DanceEngine::Update(const MusicSnapshot& m, float dtSec, Pose* out)
         raw = &blend_;
     }
     lastRawBlended_ = raw == &blend_;
+    if (prevVisible_.local.size() == visible_.local.size())   // SURI (spike, flow): for a coasting retarget
+        for (size_t j = 0; j < visible_.local.size(); j++) prevVisible_.local[j] = visible_.local[j];
+    lastDt_ = dt;
     composer_.PostProcess(*raw, dt, &visible_);
     fade_.Advance(dt);
 

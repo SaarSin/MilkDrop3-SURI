@@ -137,4 +137,9 @@ bool LoadCharacterFile(const std::filesystem::path& file, Character* out, Diagno
 // On any error: returns false, *out untouched. Lists stay in index order (= content order, 4.1).
 bool LoadContent(const std::filesystem::path& root, Registry* out, Diagnostics* d);
 
+// SURI (spike): whether LoadContent / LoadFlowGraph read the local-only content (<root>/local, git-ignored, never
+// packaged). On by default (MilkDrop, previews); the unit tests turn it off so they test the shipped content only.
+void SetLocalContentEnabled(bool on);
+bool LocalContentEnabled();
+
 }  // namespace dance

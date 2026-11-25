@@ -1170,7 +1170,8 @@ TEST(TestFlow_StaysOnSpot)
     std::sort(inside.begin(), inside.end());
     const float p99 = inside.empty() ? 0.f : inside[(size_t)(inside.size() * 0.99)];
     printf("  flow root radius max %.3f H; Hips step at joins max %.5f, inside p99 %.5f (model units/frame)\n", worstR, worstJoin, p99);
-    CHECK(worstR <= FlowTuning{}.radiusH + 1e-3f);
+    // soft limits (2026-11-25): past the radius the root is pulled back gradually (no snap), so it may overshoot a bit
+    CHECK(worstR <= FlowTuning{}.radiusH + 0.3f);   // a travelling piece may carry it past; never off the stage
     CHECK(worstJoin <= 1.5f * p99 + 1e-6f);
 }
 
@@ -1225,12 +1226,123 @@ TEST(TestFlow_MovingJoinKeepsPace)
            "moving)\n", frozen.ratio, frozen.joins, moving.ratio, moving.joins, moving.moving);
     CHECK(frozen.joins >= 10 && moving.joins >= 10);
     CHECK(frozen.moving == 0);
-    CHECK(moving.moving * 2 >= moving.joins);   // most pieces have a natural successor to keep dancing
+    CHECK(moving.moving >= 10);   // cross joins keep the outgoing piece dancing (natural joins play on seamlessly)
     CHECK(moving.ratio > frozen.ratio);
     CHECK(moving.ratio >= 0.85f);
     const JoinPace f05 = MeasureJoinPace(false, 31, 0.5f), m05 = MeasureJoinPace(true, 31, 0.5f);
     printf("  join pace in the first 0.5 count: frozen %.2f, moving %.2f\n", f05.ratio, m05.ratio);
     CHECK(m05.ratio >= f05.ratio + 0.1f);   // the frozen join stalls right after the join (~0.67 on the Rokoko pieces)
+}
+
+// No jumps: the worst per-frame joint turn and Hips move right after a join (0.25 count) are no bigger than inside the
+// pieces (their p99 x 1.5), and the root base never snaps inside a piece. "old" = hard re-centre clamps and a frozen
+// fade at natural joins (before 2026-11-25), printed for comparison.
+namespace {
+struct Jumps { int joins; float joinTurn, p99Turn, joinMove, p99Move, yawStep, posStep; float worstByKind[3]; int worstJoint; float frozenAt; int frozenState; int frozenFrom, frozenTo; };
+
+Jumps MeasureJumps(const FlowTuning& t, uint64_t seed)
+{
+    Jumps J{ 0, 0, 0, 0, 0, 0, 0, { 0, 0, 0 }, -1, 0.f, -1, -1, -1 };
+    int joinFrom = -1, joinTo = -1;
+    int kind = 0;   // the last join: 0 natural, 1 moving, 2 other (frozen)
+    DanceEngine e;
+    if (!Setup(&e, HumanRig(), "skeleton-30k-slim.glb")) return J;
+    e.SetFlowTuning(t);
+    e.Start(FlowSession(seed));
+    Music mu;
+    Pose out, prev;
+    const float dt = 1.0f / 60.0f, bpm = 120.f;
+    const float joinSec = 0.25f * 60.f / bpm;
+    const int hips = HipsJoint(HumanRig());
+    std::vector<float> inside, insideT, lastTurn;
+    int last = -1;
+    float sinceJoin = 1e9f;
+    FlowRootInfo pr{ -1, 0, 0, 0 };
+    for (int f = 1; f <= 120 * 60; f++) {
+        e.Update(mu.Step(dt, bpm, 0.9f, 0.6f), dt, &out);
+        const FlowRootInfo r = e.FlowRoot();
+        if (r.piece != last) {
+            if (last >= 0) {
+                sinceJoin = 0.f; J.joins++;
+                kind = 2;
+                for (const FlowEdge& fe : e.Flow().pieces[last].edges) if (fe.to == r.piece && fe.natural) kind = 0;
+                if (kind != 0 && e.LastJoinMoving()) kind = 1;
+                joinFrom = last; joinTo = r.piece;
+            }
+            last = r.piece;
+        } else sinceJoin += dt;
+        const bool measure = f > 10 * 60 && e.Status().state == DanceState::Normal && hips >= 0 &&
+                             prev.local.size() == out.local.size();
+        if (!measure) lastTurn.clear();
+        if (measure) {
+            // a jump = a sudden change of a joint's speed (deg/frame now vs the frame before), not a fast move
+            float worst = 0;
+            int wj = -1;
+            if (lastTurn.size() != out.local.size()) lastTurn.assign(out.local.size(), -1.f);
+            for (size_t j = 0; j < out.local.size(); j++) {
+                const float turn = AngleBetweenDeg(prev.local[j].r, out.local[j].r);
+                const float a = lastTurn[j] >= 0.f ? std::fabs(turn - lastTurn[j]) : 0.f;
+                lastTurn[j] = turn;
+                if (a > worst) { worst = a; wj = (int)j; }
+            }
+            if (sinceJoin < 0.25f * 60.f / bpm && worst > J.worstByKind[kind]) {
+                J.worstByKind[kind] = worst;
+                if (kind == 2) { J.frozenAt = f * dt; J.frozenState = (int)e.Status().state; J.frozenFrom = joinFrom; J.frozenTo = joinTo; }
+            }
+            if (sinceJoin < 0.25f * 60.f / bpm && worst > J.joinTurn) J.worstJoint = wj;
+            const Vec3 a = prev.local[hips].t, b = out.local[hips].t;
+            const float step = std::sqrt((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y) + (a.z - b.z) * (a.z - b.z));
+            if (sinceJoin < joinSec) { J.joinTurn = std::max(J.joinTurn, worst); J.joinMove = std::max(J.joinMove, step); }
+            else { inside.push_back(worst); insideT.push_back(step); }
+            // the root base inside a piece (at a join it steps with the piece's own start heading / spot on purpose)
+            if (pr.piece >= 0 && r.piece == pr.piece) {
+                float dy = std::fabs(r.yawDeg - pr.yawDeg);
+                if (dy > 180.f) dy = 360.f - dy;
+                J.yawStep = std::max(J.yawStep, dy);
+                J.posStep = std::max(J.posStep, std::sqrt((r.x - pr.x) * (r.x - pr.x) + (r.z - pr.z) * (r.z - pr.z)));
+            }
+        }
+        pr = r;
+        prev = out;
+    }
+    std::sort(inside.begin(), inside.end());
+    std::sort(insideT.begin(), insideT.end());
+    J.p99Turn = inside.empty() ? 0.f : inside[(size_t)(inside.size() * 0.99)];
+    J.p99Move = insideT.empty() ? 0.f : insideT[(size_t)(insideT.size() * 0.99)];
+    return J;
+}
+
+void PrintJumps(const char* tag, const Jumps& J)
+{
+    printf("  %s: %d joins; worst speed change at joins %.2f deg/frame (inside p99 %.2f); Hips move at joins %.5f (inside "
+           "p99 %.5f); root inside a piece: yaw step %.2f deg/frame, spot step %.4f H/frame; worst by join: natural "
+           "%.2f moving %.2f frozen %.2f (joint %s)\n", tag, J.joins, J.joinTurn, J.p99Turn, J.joinMove, J.p99Move,
+           J.yawStep, J.posStep, J.worstByKind[0], J.worstByKind[1], J.worstByKind[2],
+           J.worstJoint >= 0 ? HumanRig().joints[J.worstJoint].name.c_str() : "-");
+    printf("    worst frozen join at %.2f s, state %d, piece %d -> %d\n", J.frozenAt, J.frozenState, J.frozenFrom,
+           J.frozenTo);
+}
+}  // namespace
+
+TEST(TestFlow_NoJumps)
+{
+    FlowTuning oldT;
+    oldT.softLimits = false;
+    oldT.seamlessNatural = false;
+    oldT.coastSec = 0.f;
+    int worse = 0;
+    for (uint64_t seed : { 41ull, 42ull, 43ull }) {
+        const Jumps o = MeasureJumps(oldT, seed), n = MeasureJumps(FlowTuning{}, seed);
+        PrintJumps("old", o);
+        PrintJumps("new", n);
+        CHECK(n.joins >= 20);
+        CHECK(n.joinTurn <= 1.5f * n.p99Turn);
+        CHECK(n.joinMove <= 1.5f * n.p99Move);
+        CHECK(n.yawStep <= 1.0f);      // 60 deg/s at 60 fps: a turn, never a snap
+        CHECK(n.posStep <= 0.008f);    // 0.48 H/s: a drift, never a snap
+        if (n.joinTurn > o.joinTurn + 1e-3f) worse++;
+    }
+    CHECK(worse == 0);
 }
 
 TEST(TestFlow_FreeRunKeepsWalking)

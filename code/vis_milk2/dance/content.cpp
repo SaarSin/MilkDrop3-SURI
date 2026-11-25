@@ -1040,6 +1040,8 @@ void CheckIndexComplete(const std::filesystem::path& root, const ContentIndex& i
         if (++total > kMaxFiles) { tooMany = true; break; }
         if (rel == "index.json") continue;
         if (rel.rfind("flow/", 0) == 0) continue;   // SURI (spike): the flow graph has its own loader (flow.h)
+        // SURI (spike): local-only content is listed by local/index.json (when enabled) - never "unlisted" here
+        if (rel.rfind("local/", 0) == 0) continue;
         found.push_back(rel);
     }
     if (ec) {
