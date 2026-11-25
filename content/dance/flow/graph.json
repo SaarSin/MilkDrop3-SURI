@@ -6482,6 +6482,9 @@
   "chillout.style": [
    "gentle-sway",
    "with-drink"
+  ],
+  "trance.style": [
+   "party"
   ]
  }
 }

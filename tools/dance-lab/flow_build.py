@@ -298,6 +298,10 @@ def drop_glitchy_tail(pieces):
     return pieces, ""
 
 
+# the flow styles: the Rokoko map plus Trance (the fastest take) - a song read as Trance (128-140 BPM) walked with no
+# style at all (08 music run: 14 recording changes a minute)
+FLOW_STYLE_MAP = dict(rk.STYLE_MAP, **{"trance.style": ["party"]})
+
 STILL_RATIO = 0.2      # a piece moving less than this x its recording's median energy is the dancer standing still
 
 
@@ -309,8 +313,26 @@ def drop_still(pieces):
     if len(pieces) < 3:
         return pieces, 0
     med = float(np.median([p["energy_raw"] for p in pieces]))
-    keep = [p for p in pieces if p["energy_raw"] >= STILL_RATIO * med]
+    # a hold: one whole count inside the piece where the body nearly stops (jazz holds of 1-2 s stopped the figure in
+    # the 02 / 13 music runs) - the count's joint-weighted speed under HOLD_RATIO x the recording's median energy
+    keep = [p for p in pieces if p["energy_raw"] >= STILL_RATIO * med and not _has_hold(p, HOLD_RATIO * med)]
     return keep, len(pieces) - len(keep)
+
+
+HOLD_RATIO = 0.15
+
+
+def _has_hold(p, floor):
+    if "E" not in p:
+        return False
+    R = rk.from_euler(np.asarray(p["E"], float))
+    step = rk.angle_deg(np.swapaxes(R[:-1], -1, -2) @ R[1:]) / KEY_STEP          # (K-1, J) deg per count
+    speed = (step @ JOINT_W) / np.sum(JOINT_W)                                     # (K-1,)
+    per = int(round(1.0 / KEY_STEP))                                               # keys per count
+    if len(speed) < per:
+        return False
+    win = np.convolve(speed, np.ones(per) / per, mode="valid")
+    return float(win.min()) < floor
 
 
 def main():
@@ -339,7 +361,7 @@ def main():
     en = np.array([p["energy_raw"] for p in kept])
     print("energy (deg/count): min %.1f median %.1f max %.1f" % (en.min(), np.median(en), en.max()))
     if a.write:
-        graph = graph_json(kept, rk.STYLE_MAP, a.piece_counts)
+        graph = graph_json(kept, FLOW_STYLE_MAP, a.piece_counts)
         write_content(a.repo, kept, graph, a.piece_counts)
         print("wrote %d piece motions, flow/graph.json and index.json" % len(kept))
 

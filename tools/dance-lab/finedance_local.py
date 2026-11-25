@@ -28,7 +28,7 @@ import rokoko_to_content as rk  # noqa: E402
 # FineDance genre -> the engine's music styles (Rokoko keeps rk.STYLE_MAP)
 GENRE_STYLES = {
     "Hiphop": ["hiphop.style"],
-    "Popping": ["hiphop.style", "house.style"],
+    "Popping": ["hiphop.style", "house.style", "trance.style"],
     "Jazz": ["house.style", "deephouse.style", "chillout.style"],
 }
 NOTE = """Local-only dance content (never commit, never package).
@@ -116,7 +116,7 @@ def main():
     labels = {f[:-5]: json.load(open(os.path.join(a.root, "label_json", f), encoding="utf-8"))
               for f in os.listdir(os.path.join(a.root, "label_json"))}
     have = {f[:-4] for f in os.listdir(os.path.join(a.root, "motion"))}
-    styles = {k: list(v) for k, v in rk.STYLE_MAP.items()}
+    styles = {k: list(v) for k, v in fb.FLOW_STYLE_MAP.items()}
     for g in a.genres:
         for sid in sorted(k for k, v in labels.items() if v.get("style2") == g and k in have)[:a.max_seqs]:
             s = ff.load_seq(a.root, sid)

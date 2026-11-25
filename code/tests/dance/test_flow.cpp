@@ -153,7 +153,8 @@ TEST(TestFlow_LoadShipped)
         CHECK(!p.edges.empty());
         for (const FlowEdge& e : p.edges) CHECK(e.to >= 0 && e.to < (int)g.pieces.size() && (e.joinCounts == 1 || e.joinCounts == 2));
     }
-    CHECK(g.StyleHasRecordings("house.style") && g.StyleHasRecordings("chillout.style") && !g.StyleHasRecordings("trance.style"));
+    // p17-flow-tempo: Trance has a recording too (party) - a song read as Trance walked with no style at all
+    CHECK(g.StyleHasRecordings("house.style") && g.StyleHasRecordings("chillout.style") && g.StyleHasRecordings("trance.style"));
 }
 
 TEST(TestFlow_NoGraphFallsBack)

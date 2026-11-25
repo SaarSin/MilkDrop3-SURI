@@ -86,14 +86,17 @@ const float kFlowTempoWidth = 0.15f;
 // the walker's energy match width (was 0.25): narrower made the walk leave a recording for a calmer piece at
 // almost every join (08 music run: 17 of 39 joins were jumps)
 const float kFlowEnergyWidth = 0.5f;
+// the natural successor's bonus (was 1.5): a dance stays longer in one recording (08 music run: 15 recording changes
+// in 69 s, each a change of move)
+const float kFlowNaturalBonus = 3.0f;
 
 class FlowWalker {
 public:
     void Reset();
     // The next piece after `current` (-1: any piece of the style). Score per candidate:
-    // exp(-dist / distScale) * (natural ? 1.5 : 1) * exp(-((energy - target) / 0.25)^2) * pref * novelty;
+    // exp(-dist / distScale) * (natural ? kFlowNaturalBonus : 1) * exp(-((energy - target) / kFlowEnergyWidth)^2) * pref * novelty;
     // pref = 1 for the style's recordings ("" = all), else 0.3, or 0 when styleLocked (if every edge then scores 0,
-    // the closest edge is taken); novelty = 0.05 within 16 counts of its last play, 0.5 within 32, else 1.
+    // the closest edge is taken); novelty = 0.02 within 16 counts of its last play, 0.5 within 32, else 1.
     // The draw is weighted by score among the kFlowTopK best edges only (a start draws over every piece).
     // musicBpm > 0 (the tempo a piece count plays at): * exp(-(ln(musicBpm / piece bpm) / kFlowTempoWidth)^2) - a
     // piece recorded near the music's tempo plays at its own speed (p17-flow-tempo).

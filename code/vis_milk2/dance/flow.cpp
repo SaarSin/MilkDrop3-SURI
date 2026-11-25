@@ -133,7 +133,7 @@ float FlowWalker::Novelty(int piece) const
 {
     float best = 1e9f;
     for (int i = 0; i < kRing; i++) if (piece_[i] == piece) best = std::min(best, age_[i]);
-    return best < 16.f ? 0.05f : (best < 32.f ? 0.5f : 1.f);
+    return best < 16.f ? 0.02f : (best < 32.f ? 0.5f : 1.f);   // 0.02 (was 0.05) against the natural bonus 3
 }
 
 FlowPick FlowWalker::Next(const FlowGraph& g, int current, const std::string& styleId, bool styleLocked,
@@ -163,7 +163,7 @@ FlowPick FlowWalker::Next(const FlowGraph& g, int current, const std::string& st
             const FlowEdge& e = g.pieces[current].edges[k];
             if (hasNatural && !e.natural && e.dist > kFlowJumpMaxScale * g.distScale &&
                 !(outOfStyle && g.InStyle(e.to, styleId))) return 0.0;
-            s *= std::exp(-(double)e.dist / (double)g.distScale) * (e.natural ? 1.5 : 1.0);
+            s *= std::exp(-(double)e.dist / (double)g.distScale) * (e.natural ? (double)kFlowNaturalBonus : 1.0);
         }
         const double de = ((double)p.energy - (double)energyTarget) / (double)kFlowEnergyWidth;
         s *= std::exp(-de * de);
