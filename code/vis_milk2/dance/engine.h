@@ -196,6 +196,7 @@ private:
     int flowJoin_ = 1;            // the join counts of the last PlanFlow
     float rootYaw_ = 0.f, rootX_ = 0.f, rootZ_ = 0.f;
     bool lastJoinMoving_ = false;
+    bool styleProvisional_ = false;   // p17-flow-tempo: the style was chosen before the clock locked
 };
 
 } // namespace dance

@@ -149,6 +149,7 @@ void DanceEngine::Start(const SessionConfig& s)
     flowOn_ = s.flow && !flow_.Empty();
     walker_.Reset();
     flowPiece_ = -1;
+    styleProvisional_ = false;
     rootYaw_ = rootX_ = rootZ_ = 0.f;
 
     // the first run: WarmUp (the state machine's start state) at beat 0, faded in from the neutral pose
@@ -215,8 +216,15 @@ PlanSource DanceEngine::PlanFor(DanceState st, bool returning, RunPlan* plan)
     else if (returning || style_ < 0)                                 // 12: keep it if still valid, else no hysteresis
         next = (style_ >= 0 && StyleHasUsablePhrase(style_))
              ? style_ : ChooseStyle(reg_, -1, 0, 0, bpmS, energy_, confidence_, t);
+    else if (styleProvisional_ && clock_.Mode() == TimingMode::Locked)
+        next = ChooseStyle(reg_, -1, 0, 0, bpmS, energy_, confidence_, t);   // p17-flow-tempo: chosen again once locked
     else next = ChooseStyle(reg_, style_, countsInStyle_, secondsInStyle_, bpmS, energy_, confidence_, t);
     if (next != style_) { style_ = next; countsInStyle_ = secondsInStyle_ = 0; }
+    // p17-flow-tempo: a style chosen before the clock locked rests on a start-up tempo (04 chill-out at 80 read 86-90
+    // for ~20 s, nearer Hip-Hop's centre) - it is chosen again, without hysteresis, at the first plan after the lock
+    if (lockedStyle_ >= 0) styleProvisional_ = false;
+    else if (clock_.Mode() == TimingMode::Locked) styleProvisional_ = false;
+    else if (next != -1 && (styleProvisional_ || countsInStyle_ == 0)) styleProvisional_ = true;
     // a locked dance: the phrase itself, at the style's count rate (an unusable one falls back to the style's pool)
     if (lockedPhrase_ >= 0 && lockedPhrase_ < (int)reg_.phrases.size() && lockedPhrase_ < (int)bc_.phraseUsable.size()
         && bc_.phraseUsable[lockedPhrase_]) {
