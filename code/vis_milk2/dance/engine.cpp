@@ -359,7 +359,11 @@ void DanceEngine::StartRun(const RunPlan& plan, PlanSource src, double startBeat
 int DanceEngine::UpdateRun(int which, float dt, ActiveLayer* layers)
 {
     const float bpmS = clock_.SmoothedBpm();
-    const float lead = TrackLeadCounts((float)reg_.tuning.smoothingSec, bpmS, runs_[which].CountRate());
+    // dance-motion-check (2026-11-25): no lead for flow pieces - a piece is not a loop, so the lead clamped its last
+    // key for a frame and skipped the next piece's first frame (a catch-up step ~3x at every cut); the smoothing lag
+    // it compensates is one frame (smoothingSec 0.03)
+    const float lead = runs_[which].FlowPiece() >= 0 ? 0.f
+                     : TrackLeadCounts((float)reg_.tuning.smoothingSec, bpmS, runs_[which].CountRate());
     return runs_[which].Update(clock_.BeatPosition(), nowSec_, dt, bpmS, lead, layers);
 }
 
@@ -475,7 +479,14 @@ void DanceEngine::Update(const MusicSnapshot& m, float dtSec, Pose* out)
                 nIn = UpdateRun(in_, dt, layersIn_);
                 lastJoinMoving_ = true;
             } else {
-            if (plan.flowPiece >= 0) {
+            // dance-motion-check (2026-11-25): the next piece of the same recording continues the ended one frame
+            // for frame - a plain cut. A fade here started from the frozen pose and froze the figure at every such
+            // join (speed 0.00 x median measured).
+            const bool seamless = plan.flowPiece >= 0 && cur.FlowPiece() >= 0 &&
+                                  plan.flowPiece == NaturalNext(cur.FlowPiece());
+            if (seamless) {
+                // no fade: the incoming piece starts where the ended one stopped
+            } else if (plan.flowPiece >= 0) {
                 // SURI (spike): a flow join fades from the frozen pose (the end of the last piece, which the next one
                 // starts near) over the edge's join counts - no minimum fade, and the ended piece does not wrap
                 const float bpm = (std::isfinite(bpmS) && bpmS > 1.f) ? bpmS : 120.f;

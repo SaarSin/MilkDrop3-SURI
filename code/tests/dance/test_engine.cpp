@@ -1325,3 +1325,65 @@ TEST(TestFlow_AutoNeverClassic)
     printf("  auto flow at 140 BPM (style %s): %d Normal frames, %d Classic\n", e.Status().styleId, normal, classic);
     CHECK(normal > 30 * 60 && classic == 0);
 }
+
+// dance-motion-check (2026-11-25): a join into the natural successor (the same recording's next piece) must not
+// freeze - the figure keeps moving through it (the measured preview showed speed 0.00-0.08 x median at every such join)
+TEST(TestFlow_NextJoinKeepsMoving)
+{
+    DanceEngine e;
+    CHECK(Setup(&e, HumanRig(), "skeleton-30k-slim.glb"));
+    e.Start(FlowSession(29));
+    Music mu;
+    Pose out, prev;
+    const float dt = 1.0f / 60.0f;
+    std::vector<float> speed;          // mean joint turn per frame (deg) in Normal
+    std::vector<int> nextJoinAt;       // indices into speed where a natural-successor piece starts
+    int lastPiece = -1;
+    long long runs = -1;
+    for (int f = 1; f <= 90 * 60; f++) {
+        e.Update(mu.Step(dt, 124.f, 0.9f, 0.6f), dt, &out);
+        const bool normal = e.Status().state == DanceState::Normal;
+        if (f > 1 && normal) {
+            float sum = 0;
+            for (size_t j = 0; j < out.local.size(); j++) sum += AngleBetweenDeg(out.local[j].r, prev.local[j].r);
+            speed.push_back(sum / (float)out.local.size());
+            const int p = e.FlowRoot().piece;
+            if (e.RunInfo().runsStarted != runs && p >= 0 && lastPiece >= 0) {
+                const FlowPiece& a = e.Flow().pieces[lastPiece];
+                const FlowPiece& b = e.Flow().pieces[p];
+                if (a.recording == b.recording && b.index == a.index + 1) nextJoinAt.push_back((int)speed.size() - 1);
+            }
+            if (p >= 0) lastPiece = p;
+        }
+        runs = e.RunInfo().runsStarted;
+        prev = out;
+    }
+    // Pieces are cut on beats and dancers slow on a beat, so a cut is compared with the beats INSIDE pieces (no cut):
+    // the same measures around frame i, at the join and at count 1, 2, 3 of the same piece.
+    const float perCount = 60.f * 60.f / 124.f;   // frames per count at 60 fps, 124 BPM
+    auto slowest = [&](int i) { float m = 1e9f; for (int k = std::max(0, i - 2); k <= i + 2 && k < (int)speed.size(); k++) m = std::min(m, speed[k]); return m; };
+    auto stepUp = [&](int i) {   // biggest step right after i / largest of the 4 steps before
+        float before = 1e-3f, after = 0.f;
+        for (int k = std::max(0, i - 4); k < i; k++) before = std::max(before, speed[k]);
+        for (int k = i; k < i + 2 && k < (int)speed.size(); k++) after = std::max(after, speed[k]);
+        return after / before;
+    };
+    double cutSlow = 0, beatSlow = 0, cutStep = 0, beatStep = 0;
+    int nb = 0;
+    for (int i : nextJoinAt) {
+        cutSlow += slowest(i); cutStep += stepUp(i);
+        for (int b = 1; b <= 3; b++) {
+            const int j = i + (int)std::lround(b * perCount);
+            if (j + 3 >= (int)speed.size()) continue;
+            beatSlow += slowest(j); beatStep += stepUp(j); nb++;
+        }
+    }
+    const double nc = (double)std::max<size_t>(1, nextJoinAt.size());
+    cutSlow /= nc; cutStep /= nc;
+    if (nb) { beatSlow /= nb; beatStep /= nb; }
+    printf("  next joins: %d; slowest frame near a cut %.3f vs near an inner beat %.3f deg/frame; step-up %.2f vs %.2f\n",
+           (int)nextJoinAt.size(), cutSlow, beatSlow, cutStep, beatStep);
+    CHECK(nextJoinAt.size() >= 5);
+    CHECK(cutSlow >= 0.7 * beatSlow);   // no freeze: a cut moves like a beat inside a piece (before the fix: 0.07 vs 0.95)
+    CHECK(cutStep <= 1.3 * beatStep);   // no catch-up jump at the cut
+}
