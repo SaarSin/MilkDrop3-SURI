@@ -31,6 +31,16 @@ class CutTests(unittest.TestCase):
         self.assertEqual(k[0], 0)
         self.assertEqual(k[-1], 4)
 
+    def test_natural_pieces_share_the_boundary_frame(self):
+        # the last key of piece n is the first key of piece n + 1 (same source frame) at awkward tempos / phases
+        k = fb.piece_keys(4)
+        for bpm in (97.3, 111.1, 127.5, 133.0):
+            for phase in (0.013, 0.21, 0.377):
+                for n in range(12):
+                    a = fb.piece_frames(phase, bpm, 30.0, 4, n, k)
+                    b = fb.piece_frames(phase, bpm, 30.0, 4, n + 1, k)
+                    self.assertEqual(a[-1], b[0], "bpm %s phase %s piece %d" % (bpm, phase, n))
+
 
 class DistanceTests(unittest.TestCase):
     def test_pose_distance_zero_and_yaw(self):

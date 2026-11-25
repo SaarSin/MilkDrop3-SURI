@@ -38,6 +38,15 @@ def cut_pieces(n_frames, phase_sec, bpm, fps, piece_counts):
         b += piece_counts
 
 
+def piece_frames(phase_sec, bpm, fps, piece_counts, n, keys):
+    """Source frame of each key of piece n, from the EXACT beat-grid start (not cut_pieces' rounded frame): the last
+    key of piece n is then the same frame as the first key of piece n + 1. A rounded start put them up to a frame
+    apart - a visible jump of up to ~10 deg at natural joins."""
+    per = fps * 60.0 / bpm
+    f_exact = phase_sec * fps + n * piece_counts * per
+    return np.round(f_exact + np.asarray(keys, float) * per).astype(int)
+
+
 def piece_keys(piece_counts, key_step=KEY_STEP):
     n = int(round(piece_counts / key_step))
     return np.round(np.arange(n + 1) * key_step, 6)
@@ -221,8 +230,8 @@ def recording_pieces(c, ret, chain, neu, rig, piece_counts):
     P = ret.fk(c["W"], c["hips"])
     ank = np.stack([P[rig.g["index"][rk.PFX + n]][:, 1] for n in ("LeftFoot", "RightFoot")], -1) / neu.H
     out = []
-    for n, (f0, _) in enumerate(cut_pieces(len(c["W"]), c["phase"], bpm, rk.FPS, piece_counts)):
-        ff = np.clip(np.round(f0 + keys * per).astype(int), 0, len(c["W"]) - 1)
+    for n, _ in enumerate(cut_pieces(len(c["W"]), c["phase"], bpm, rk.FPS, piece_counts)):
+        ff = np.clip(piece_frames(c["phase"], bpm, rk.FPS, piece_counts, n, keys), 0, len(c["W"]) - 1)
         _, E, _ = chain.solve(c["W"][ff][:, c["canon"]])
         H = c["hips"][ff]
         T = np.zeros((len(keys), 3))
