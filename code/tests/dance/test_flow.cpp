@@ -135,6 +135,34 @@ TEST(TestFlow_WalkerTopK)
     CHECK(hits[1] > hits[kFlowTopK]);   // still weighted: the closest is drawn most
 }
 
+// user 2026-11-26 (08 music run, a recording every ~4 s): no jump out of a recording before kFlowMinStayCounts while it
+// goes on; after that a close jump may be drawn again
+TEST(TestFlow_WalkerMinStay)
+{
+    FlowGraph g;
+    for (int i = 0; i < 8; i++) {
+        const std::string id = "a-0" + std::to_string(i);
+        std::vector<FlowEdge> e;
+        if (i < 7) e.push_back({ i + 1, 10, true, 1 });
+        e.push_back({ 8, 10, false, 1 });   // b-00: as close as the natural successor
+        g.pieces.push_back(MakePiece(id.c_str(), "a", i, 0.3f, e));
+    }
+    g.pieces.push_back(MakePiece("b-00", "b", 0, 0.3f, { { 0, 10, false, 1 } }));
+    g.Finish();
+    int early = 0, late = 0;
+    for (int i = 0; i < 300; i++) {
+        FlowWalker w;
+        SeededRandom rng(900 + i);
+        w.Played(0, 4.f);                                       // 4 counts in "a"
+        if (w.Next(g, 0, "", false, 0.3f, &rng).piece == 8) early++;
+        for (int k = 1; k <= 4; k++) w.Played(k, 4.f);          // 20 counts in "a"
+        if (w.Next(g, 4, "", false, 0.3f, &rng).piece == 8) late++;
+    }
+    printf("  min stay: jump after 4 counts %d, after 20 counts %d of 300\n", early, late);
+    CHECK(early == 0);
+    CHECK(late > 0);
+}
+
 TEST(TestFlow_LoadShipped)
 {
     Registry reg;
@@ -188,6 +216,7 @@ TEST(TestFlow_WalkerNoFarJumpWhileNaturalExists)
     for (int i = 0; i < 500; i++) {
         FlowWalker w;
         SeededRandom rng(700 + i);
+        for (int k = 0; k < 4; k++) w.Played(0, 4.f);   // past the minimum stay in "a" (TestFlow_WalkerMinStay)
         const int p = w.Next(g, 0, "", false, 0.3f, &rng).piece;
         if (p == 3) far++;
         if (p == 2) close++;

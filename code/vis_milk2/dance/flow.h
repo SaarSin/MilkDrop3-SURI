@@ -89,6 +89,10 @@ const float kFlowEnergyWidth = 0.5f;
 // the natural successor's bonus (was 1.5): a dance stays longer in one recording (08 music run: 15 recording changes
 // in 69 s, each a change of move)
 const float kFlowNaturalBonus = 3.0f;
+// p17-flow-tempo (user 2026-11-26, 08 music run "changes too often"): a recording plays at least this many counts
+// before the walk may jump out of it while its natural successor is there (popping takes are close to each other:
+// a third of the joins jumped, a recording every ~4 s)
+const float kFlowMinStayCounts = 16.f;
 
 class FlowWalker {
 public:
@@ -111,6 +115,8 @@ private:
     float age_[kRing] = {};
     int head_ = 0;
     float Novelty(int piece) const;
+    // counts played in a row in `current`'s recording (the newest plays in the ring)
+    float StayCounts(const FlowGraph& g, int current) const;
 };
 
 }  // namespace dance

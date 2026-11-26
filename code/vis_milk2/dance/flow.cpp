@@ -136,6 +136,21 @@ float FlowWalker::Novelty(int piece) const
     return best < 16.f ? 0.02f : (best < 32.f ? 0.5f : 1.f);   // 0.02 (was 0.05) against the natural bonus 3
 }
 
+float FlowWalker::StayCounts(const FlowGraph& g, int current) const
+{
+    const int n = (int)g.pieces.size();
+    if (current < 0 || current >= n) return 0.f;
+    // newest first: the plays in a row of current's recording
+    const std::string& rec = g.pieces[current].recording;
+    int k = 0;
+    for (int s = 1; s <= kRing; s++) {
+        const int p = piece_[(head_ - s + kRing) % kRing];
+        if (p < 0 || p >= n || g.pieces[p].recording != rec) break;
+        k++;
+    }
+    return (float)k * (float)g.pieceCounts;
+}
+
 FlowPick FlowWalker::Next(const FlowGraph& g, int current, const std::string& styleId, bool styleLocked,
                           float energyTarget, SeededRandom* rng, float musicBpm) const
 {
@@ -148,12 +163,17 @@ FlowPick FlowWalker::Next(const FlowGraph& g, int current, const std::string& st
     // dance-motion-check (2026-11-25): while the natural successor is there, a jump must be a close join (no farther
     // than kFlowJumpMaxScale x the graph's typical join) - far jumps morphed the limbs (peak ~2x)
     bool hasNatural = false;
+    int naturalTo = -1;
     if (!fromAny)
-        for (const FlowEdge& e : g.pieces[current].edges) if (e.natural) { hasNatural = true; break; }
+        for (const FlowEdge& e : g.pieces[current].edges) if (e.natural) { hasNatural = true; naturalTo = e.to; break; }
     // p17-flow-tempo: a walk that is outside the style (it started before a style was chosen, or the style changed)
     // may jump back into the style even far - else the natural successor kept it in a hip-hop take for a whole
     // chill-out song (04 music run)
     const bool outOfStyle = !fromAny && styleHas && !g.InStyle(current, styleId);
+    // p17-flow-tempo (user 2026-11-26): no jump out of a recording before kFlowMinStayCounts while it goes on
+    // (a successor played lately - the walk came round in a loop - does not hold it: novelty lets it leave)
+    const bool mustStay = hasNatural && !outOfStyle && Novelty(naturalTo) >= 1.f &&
+                          StayCounts(g, current) < kFlowMinStayCounts;
     auto target = [&](int k) { return fromAny ? k : g.pieces[current].edges[k].to; };
     auto score = [&](int k) -> double {
         const int t = target(k);
@@ -161,6 +181,7 @@ FlowPick FlowWalker::Next(const FlowGraph& g, int current, const std::string& st
         double s = 1.0;
         if (!fromAny) {
             const FlowEdge& e = g.pieces[current].edges[k];
+            if (mustStay && !e.natural) return 0.0;
             if (hasNatural && !e.natural && e.dist > kFlowJumpMaxScale * g.distScale &&
                 !(outOfStyle && g.InStyle(e.to, styleId))) return 0.0;
             s *= std::exp(-(double)e.dist / (double)g.distScale) * (e.natural ? (double)kFlowNaturalBonus : 1.0);
