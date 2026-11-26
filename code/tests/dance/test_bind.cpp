@@ -5,9 +5,11 @@
 #include "../mini_test.h"
 #include "dance/bind.h"
 #include "dance/content_json.h"
+#include "dance/motion.h"
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <limits>
 #include <filesystem>
 #include <fstream>
@@ -291,6 +293,55 @@ TEST(TestBind_NeutralOffsets)
     float restY = Mat4TransformPoint(restG[2], { 0, 0, 0 }).y;
     float neutY = Mat4TransformPoint(neutG[2], { 0, 0, 0 }).y;
     CHECK(neutY < restY - 0.1f);
+}
+
+// user 2026-11-26: "the figure leans to its right instead of facing me" - Idle_02 frame 0 (the neutral pose) stands
+// turned: hips -23, chest -12 degrees. The neutral keeps the clip's stance but faces the camera like the rest pose.
+static float YawDeg(const Mat4& g)
+{
+    const Vec3 f = Mat4TransformDir(g, { 0, 0, 1 });
+    return std::atan2(f.x, f.z) * 57.29578f;
+}
+
+TEST(TestBind_NeutralClipFacesFront)
+{
+    RigModel rig = LoadFixtureRig();
+    Character c = MixamoDescriptor(rig);
+    CHECK(c.neutralClip == "Idle_02");
+    BoundCharacter bc;
+    Registry reg;
+    BindCharacter(rig, c, reg, &bc);
+    std::vector<Mat4> restG(rig.joints.size()), neutG(rig.joints.size());
+    ComputeGlobals(rig, bc.order, RestPose(rig), &restG);
+    ComputeGlobals(rig, bc.order, bc.neutral, &neutG);
+    for (Joint jt : { Joint::Hips, Joint::Chest, Joint::Head }) {
+        const int k = bc.modelJoint[(int)jt];
+        CHECK(k >= 0);
+        if (k < 0) continue;
+        float d = YawDeg(neutG[k]) - YawDeg(restG[k]);
+        while (d > 180.f) d -= 360.f;
+        while (d < -180.f) d += 360.f;
+        printf("  neutral facing %s: %.1f deg\n", JointName(jt), d);
+        CHECK(std::fabs(d) < 3.f);
+    }
+    // the stance is kept: joints off the hips-to-head chain stay exactly as the clip has them (some away from rest)
+    Pose clip = RestPose(rig);
+    int ci = -1;
+    for (int i = 0; i < (int)rig.clips.size(); i++) if (rig.clips[i].name == "Idle_02") ci = i;
+    CHECK(ci >= 0);
+    if (ci < 0) return;
+    SampleClip(rig, ci, 0.0, &clip);
+    const Pose rest = RestPose(rig);
+    int posed = 0;
+    for (int jt = 0; jt < (int)Joint::Count; jt++) {
+        const int k = bc.modelJoint[jt];
+        if (k < 0 || jt == (int)Joint::Hips || jt == (int)Joint::Spine || jt == (int)Joint::Chest ||
+            jt == (int)Joint::Neck || jt == (int)Joint::Head) continue;
+        CHECK(AngleBetweenDeg(bc.neutral.local[k].r, clip.local[k].r) < 0.01f);
+        if (AngleBetweenDeg(clip.local[k].r, rest.local[k].r) > 1.f) posed++;
+    }
+    // (the fixture's Idle_02 leaves the limbs at rest; TestBind_NeutralFromClip checks the shipped model's posed limbs)
+    printf("  neutral: %d limb joints posed by the clip\n", posed);
 }
 
 static int CountPrefix(const std::vector<std::string>& v, const std::string& prefix)
