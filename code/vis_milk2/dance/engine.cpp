@@ -406,6 +406,18 @@ void DanceEngine::OutputNeutral(Pose* out) const
     const size_t n = bc_.neutral.local.size();
     if (out->local.size() != n) out->local.resize(n);
     for (size_t j = 0; j < n; j++) out->local[j] = bc_.neutral.local[j];
+    ApplyFacing(out);
+}
+
+void DanceEngine::ApplyFacing(Pose* out) const
+{
+    // user 2026-11-26: the whole figure turns so the neutral's chest faces the camera (BoundCharacter::facing) - a rigid
+    // turn of the output only, so feet, fades and every captured motion stay as they were
+    const int h = bc_.facingJoint;
+    if (!out || h < 0 || h >= (int)out->local.size()) return;
+    JointPose& jp = out->local[h];
+    jp.r = Normalize(Mul(bc_.facing, jp.r));
+    jp.t = Rotate(bc_.facing, jp.t);
 }
 
 void DanceEngine::Update(const MusicSnapshot& m, float dtSec, Pose* out)
@@ -577,6 +589,7 @@ void DanceEngine::Update(const MusicSnapshot& m, float dtSec, Pose* out)
         const size_t n = visible_.local.size();
         if (out->local.size() != n) out->local.resize(n);
         for (size_t j = 0; j < n; j++) out->local[j] = visible_.local[j];
+        ApplyFacing(out);
     }
 }
 

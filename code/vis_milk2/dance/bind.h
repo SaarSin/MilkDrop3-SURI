@@ -51,6 +51,12 @@ struct BoundCharacter {
     std::vector<int> motionClip;                    // per registry motion: model clip index, or -1
     std::vector<bool> motionUsable, phraseUsable;   // per registry motion / phrase
     int safeMotion = -1;                            // 13.2 step 3, resolved at bind time (FindSafeMotion); -1 = none
+    // user 2026-11-26: a turned neutral clip (Idle_02: chest -12 deg) - the engine's output turns the whole figure by
+    // `facing` at `facingJoint` (the hips: rotation and position, in the hips' parent frame) so the chest faces the
+    // camera; the neutral and every motion stay as captured. Identity (w = 1) / -1 = no turn. facingDeg: for reports.
+    Quat facing{ 0.f, 0.f, 0.f, 1.f };
+    float facingDeg = 0.f;
+    int facingJoint = -1;
     BoundCharacter();
 };
 

@@ -507,7 +507,7 @@ TEST(TestEngine_DoubleStateChangeNoJump)
             retargetFrames++;
             if (!SamePose(e.LastRaw(), prevOut, 1e-5f)) retargetContinuous = false;
         }
-        prevOut = out; hasPrev = true; prevFading = s.fading; prevRuns = r.runsStarted;
+        prevOut = e.Visible(); hasPrev = true; prevFading = s.fading; prevRuns = r.runsStarted;   // before the facing turn
         if (fadeAt < 0 && t > 10 && s.state == DanceState::Normal && s.fading && !r.byStateChange && !r.fadeFromFrozen) {
             fadeAt = t;
             printf("  run-end fade of %.2f s at %.2f s\n", r.fadeSeconds, t);

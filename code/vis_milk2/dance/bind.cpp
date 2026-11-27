@@ -102,39 +102,41 @@ void SetBone(Character* c, Joint j, const std::string& bone)
 }
 
 // user 2026-11-26 ("the figure leans to its right, not facing me"): a neutral clip may stand turned - Idle_02 frame 0
-// has the hips at -23 and the chest at -12 degrees of yaw - and every dance plays on top of the neutral. Each joint
-// from the hips up to the head keeps its clip swing (lean, bend) but loses its twist about the vertical (relative to
-// its rest rotation), so the body faces the camera like the rest pose. The vertical is taken in each joint's parent
-// frame; removing a parent's yaw turns the child's parent frame about the vertical only, so one globals pass will do.
-void FaceNeutralForward(const RigModel& rig, const std::vector<int>& order, int hips, int head, Pose* neutral)
+// has the hips at -23 and the chest at -12 degrees of yaw - and every dance plays on top of the neutral. The neutral
+// itself is left as it is (captured steps were made on it: straightening the hips inside the skeleton moved their kicks
+// below the floor); instead the whole figure turns as one body at the output, about the vertical of the hips' parent,
+// so that the chest faces the camera as in the rest pose. Sets bc->facing and bc->facingJoint (identity / -1: none).
+void ComputeFacing(const RigModel& rig, BoundCharacter* bc)
 {
+    bc->facing = QuatIdentity();
+    bc->facingDeg = 0.f;
+    bc->facingJoint = -1;
     const int n = (int)rig.joints.size();
-    if (hips < 0 || head < 0 || hips >= n || head >= n || (int)neutral->local.size() < n) return;
-    std::vector<int> chain;
-    for (int j = head; j >= 0; j = rig.joints[j].parent) {
-        chain.push_back(j);
-        if (j == hips) break;
-    }
-    if (chain.empty() || chain.back() != hips) return;   // the head is not under the hips: leave the neutral alone
-    std::vector<Mat4> g(n, Mat4Identity());
-    ComputeGlobals(rig, order, *neutral, &g);
-    for (int j : chain) {
-        const int p = rig.joints[j].parent;
-        const Mat4& pg = (p >= 0) ? g[p] : rig.rootAncestors;
-        float inv[9];
-        if (!Mat3Inverse(pg, inv)) continue;
-        Vec3 up{ inv[1], inv[4], inv[7] };   // inverse * (0, 1, 0)
-        const float len = std::sqrt(up.x * up.x + up.y * up.y + up.z * up.z);
-        if (!(len > 1e-6f)) continue;
-        up = { up.x / len, up.y / len, up.z / len };
-        const Quat rest = rig.joints[j].restR;
-        const Quat d = Mul(neutral->local[j].r, Conjugate(rest));   // the clip's rotation away from rest, parent frame
-        const float a = d.x * up.x + d.y * up.y + d.z * up.z;
-        const Quat twist = Normalize(Quat{ up.x * a, up.y * a, up.z * a, d.w });
-        const Quat swing = Mul(Conjugate(twist), d);   // d = twist * swing: dropping the twist turns about the vertical
-
-        neutral->local[j].r = Normalize(Mul(swing, rest));
-    }
+    const int hips = bc->modelJoint[(int)Joint::Hips];
+    const int chest = bc->modelJoint[(int)Joint::Chest];
+    if (hips < 0 || chest < 0 || hips >= n || chest >= n || (int)bc->neutral.local.size() < n) return;
+    std::vector<Mat4> gn(n, Mat4Identity()), gr(n, Mat4Identity());
+    ComputeGlobals(rig, bc->order, bc->neutral, &gn);
+    ComputeGlobals(rig, bc->order, RestPose(rig), &gr);
+    auto yaw = [](const Mat4& g) {
+        const Vec3 f = Mat4TransformDir(g, { 0, 0, 1 });
+        return std::atan2(f.x, f.z);
+    };
+    float d = yaw(gn[chest]) - yaw(gr[chest]);
+    while (d > 3.14159265f) d -= 6.2831853f;
+    while (d < -3.14159265f) d += 6.2831853f;
+    if (!std::isfinite(d) || std::fabs(d) < 0.0087f) return;   // under half a degree: nothing to turn
+    const int p = rig.joints[hips].parent;
+    const Mat4& pg = (p >= 0) ? gn[p] : rig.rootAncestors;
+    float inv[9];
+    if (!Mat3Inverse(pg, inv)) return;
+    Vec3 up{ inv[1], inv[4], inv[7] };   // the world vertical in the hips' parent frame
+    const float len = std::sqrt(up.x * up.x + up.y * up.y + up.z * up.z);
+    if (!(len > 1e-6f)) return;
+    up = { up.x / len, up.y / len, up.z / len };
+    bc->facing = FromAxisAngle(up, -d);
+    bc->facingDeg = -d * 57.29578f;
+    bc->facingJoint = hips;
 }
 
 }  // namespace
@@ -313,8 +315,7 @@ CompatibilityReport BindCharacter(const RigModel& rig, const Character& desc, co
         const int nci = FindClipByName(rig, desc.neutralClip);   // a missing clip is skipped: only some rigs have it
         if (nci >= 0) {
             SampleClip(rig, nci, (double)desc.neutralTime, &bc.neutral);
-            FaceNeutralForward(rig, bc.order, bc.modelJoint[(int)Joint::Hips], bc.modelJoint[(int)Joint::Head],
-                               &bc.neutral);
+
         }
     }
     std::vector<int> badNeutral = SanitizeNeutral(rig, &bc.neutral);   // before the offsets: they read the parents
@@ -438,6 +439,7 @@ CompatibilityReport BindCharacter(const RigModel& rig, const Character& desc, co
     else rep.status = "OK";
 
     bc.safeMotion = FindSafeMotion(reg, desc, bc.motionUsable);
+    ComputeFacing(rig, &bc);   // the neutral's chest toward the camera (the output turn; the neutral stays as it is)
 
     if (out) *out = bc;
     return rep;
