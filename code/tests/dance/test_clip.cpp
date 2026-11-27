@@ -8,6 +8,7 @@
 #include "dance/motion.h"
 #include "figure/figure_model.h"
 #include <cmath>
+#include <cstdio>
 #include <filesystem>
 #include <string>
 
@@ -217,14 +218,58 @@ TEST(TestBind_NeutralFromClip)
         const JointPose& a = bc.neutral.local[i];
         const JointPose& b = want.local[i];
         CHECK(Near(a.t.x, b.t.x, 1e-5f) && Near(a.t.y, b.t.y, 1e-5f) && Near(a.t.z, b.t.z, 1e-5f));
-        // the hips-to-head chain loses its yaw (FaceNeutralForward, test TestBind_NeutralClipFacesFront); the rest is the clip
-        const std::string& nm = rig.joints[i].name;
-        const bool chain = nm == "mixamorig:Hips" || nm == "mixamorig:Spine" || nm == "mixamorig:Spine1" ||
-                           nm == "mixamorig:Spine2" || nm == "mixamorig:Neck" || nm == "mixamorig:Head";
-        if (chain) CHECK(AngleBetweenDeg(a.r, b.r) < 30.f);
-        else CHECK(Near(a.r.x, b.r.x, 1e-5f) && Near(a.r.y, b.r.y, 1e-5f) && Near(a.r.z, b.r.z, 1e-5f) && Near(a.r.w, b.r.w, 1e-5f));
+        CHECK(Near(a.r.x, b.r.x, 1e-5f) && Near(a.r.y, b.r.y, 1e-5f) && Near(a.r.z, b.r.z, 1e-5f) && Near(a.r.w, b.r.w, 1e-5f));
         CHECK(Near(a.s.x, b.s.x, 1e-5f) && Near(a.s.y, b.s.y, 1e-5f) && Near(a.s.z, b.s.z, 1e-5f));
         if (AngleBetweenDeg(b.r, rest.local[i].r) > 0.1f) differsFromRest = true;
     }
     CHECK(differsFromRest);
+}
+
+// user 2026-11-26: "the figure leans to its right instead of facing me" - Idle_02 frame 0 (the neutral pose) stands
+// turned (chest -12 degrees). The neutral stays exactly the clip's (captured steps rest on it); the output turns the
+// whole figure at the hips (BoundCharacter::facing) so the chest faces the camera like the rest pose.
+static float YawDeg(const Mat4& g)
+{
+    const Vec3 f = Mat4TransformDir(g, { 0, 0, 1 });
+    return std::atan2(f.x, f.z) * 57.29578f;
+}
+
+TEST(TestBind_NeutralClipFacesFront)
+{
+    RigModel rig;
+    CHECK(LoadShippedRig(&rig));
+    if (rig.joints.empty()) return;
+    Character c = MixamoDescriptor(rig);
+    CHECK(c.neutralClip == "Idle_02");
+    BoundCharacter bc;
+    Registry reg;
+    BindCharacter(rig, c, reg, &bc);
+    // the neutral is the clip's sample, untouched
+    Pose clip = RestPose(rig);
+    const int ci = ClipIndex(rig, "Idle_02");
+    CHECK(ci >= 0);
+    if (ci < 0) return;
+    SampleClip(rig, ci, 0.0, &clip);
+    for (size_t k = 0; k < rig.joints.size(); k++) CHECK(AngleBetweenDeg(bc.neutral.local[k].r, clip.local[k].r) < 0.01f);
+    // the output turn: at the hips, and with it the chest faces front
+    const int hips = bc.modelJoint[(int)Joint::Hips], chest = bc.modelJoint[(int)Joint::Chest];
+    CHECK(bc.facingJoint == hips && hips >= 0 && chest >= 0);
+    if (hips < 0 || chest < 0) return;
+    Pose turned = bc.neutral;
+    turned.local[hips].r = Normalize(Mul(bc.facing, turned.local[hips].r));
+    turned.local[hips].t = Rotate(bc.facing, turned.local[hips].t);
+    std::vector<Mat4> restG(rig.joints.size()), before(rig.joints.size()), after(rig.joints.size());
+    ComputeGlobals(rig, bc.order, RestPose(rig), &restG);
+    ComputeGlobals(rig, bc.order, bc.neutral, &before);
+    ComputeGlobals(rig, bc.order, turned, &after);
+    float d0 = YawDeg(before[chest]) - YawDeg(restG[chest]), d1 = YawDeg(after[chest]) - YawDeg(restG[chest]);
+    printf("  neutral chest facing %.1f deg, after the output turn %.1f deg (turn %.1f)\n", d0, d1, bc.facingDeg);
+    CHECK(std::fabs(d0) > 5.f);   // Idle_02 stands turned
+    CHECK(std::fabs(d1) < 1.f);
+    // a rigid turn: the feet keep their height
+    const int foot = bc.modelJoint[(int)Joint::LeftFoot];
+    if (foot >= 0) {
+        const float y0 = Mat4TransformPoint(before[foot], { 0, 0, 0 }).y, y1 = Mat4TransformPoint(after[foot], { 0, 0, 0 }).y;
+        CHECK(std::fabs(y0 - y1) < 1e-4f);
+    }
 }

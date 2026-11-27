@@ -120,6 +120,7 @@ public:
     // Tests: the pose of the last Update before PostProcess (the fade blend when a fade was active, else the incoming
     // run's composed pose). On a retarget frame it equals the previous visible pose (T7).
     const Pose& LastRaw() const;
+    const Pose& Visible() const { return visible_; }   // the last output before the facing turn (tests)
     // SURI (spike, flow dance)
     const FlowGraph& Flow() const { return flow_; }
     FlowRootInfo FlowRoot() const;
@@ -135,6 +136,7 @@ private:
     double GridStartSec(double startBeat) const; // the time the clock passed startBeat (minRunSec starts there)
     int UpdateRun(int which, float dt, ActiveLayer* layers);
     void OutputNeutral(Pose* out) const;
+    void ApplyFacing(Pose* out) const;   // the rigid output turn (BoundCharacter::facing)
     // SURI (spike, flow dance): flow plays for this style (-1 = none yet: any piece); a style without recordings
     // (trance) plays Classic
     bool FlowFor(int style) const;
