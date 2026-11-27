@@ -1227,7 +1227,7 @@ def main():
             for pid, m1, m2 in ((pa, ids[0], ids[1]), (pb, ids[2], ids[0]), (pc, ids[1], ids[2])):
                 rel = "phrases/%s/%s.json" % (src["ns"], pid.split(".")[1])
                 with open(os.path.join(dance, rel), "w", encoding="utf-8", newline="\n") as f:
-                    f.write(phrase_json(pid, m1, m2, ["aist", src["genre"]]))
+                    f.write(phrase_json(pid, m1, m2, ["aist", "mocap", src["genre"]]))
                 add["phrases"].append(rel)
             rel = "styles/%s.json" % src["ns"]
             with open(os.path.join(dance, rel), "w", encoding="utf-8", newline="\n") as f:
