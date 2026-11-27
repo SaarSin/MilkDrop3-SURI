@@ -172,6 +172,15 @@ pose before the turn (for tests).
 next beat with a crossfade. A pool entry with `"menuOnly": true` is listed in the dance menu and plays when locked, but
 the planner never draws it and it does not count as a usable phrase of its style (the single recorded steps).
 
+**A style chosen without a beat** (the clock held or free-running, for example while it glides up to the tempo at the
+start of a song) is chosen again, without hysteresis, at the first plan once the clock follows a beat (soft or
+locked), before the rule that keeps the style on a return to `Normal` (`styleWithoutBeat_`). A style chosen in soft
+mode is still chosen again once the clock locks (`styleProvisional_`).
+
+**Replaying a MilkDrop session:** `unit_tests.exe --dance-trace <figure-trace.csv> <out.json> <log.csv> <label> <seed>`
+feeds the engine the band levels and frame times of the trace, with the session's seed (`MilkDrop3.log`), and writes
+a preview clip and a per-second log, so a session the user saw can be measured frame by frame.
+
 **Tempo memory:** in `held`, a tracker tempo that matches the remembered `bpmS` or a musical ratio of it (1/2, 2/3,
 3/4, 4/3, 3/2, 2, within ±4 %) does not count toward `free-run`; silence, no tempo or an unrelated tempo does.
 
