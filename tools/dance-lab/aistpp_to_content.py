@@ -4,12 +4,13 @@ For each source dance it picks three energetic 8-count segments (starting on a b
 content/models/skeleton/skeleton-30k-slim.glb (the method of the dance-lab aistpp_to_preview.py spike, copied here)
 and writes one `"kind": "tracks"` motion per segment: a rotationDeg track for every mapped canonical joint and a Hips
 translationH track, keys every 0.25 count, cubic, as deltas from the engine's neutral pose N (spec 6.1, 6.4).
-It then writes two 16-count phrases and one style per source and adds them to content/dance/index.json, and reports
+It then writes three 16-count phrases and one style per source and adds them to content/dance/index.json, and reports
 the Euler clamping (each component to +-180, spec 4.4 after suri/p17-free-facing) and a fidelity check (the motions composed by the engine's
 rules in Python, against the raw retarget).
 
-AIST Dance DB / AIST++ data must not be redistributed: the generated content is derived from it. Commit it locally
-only; never push it until AIST grants permission.
+Licence: the AIST++ annotations are licensed by Google LLC under CC BY 4.0, so the generated content may be shipped
+with attribution (see content/PROVENANCE.md). Only the motion data is used: no video, image or music from the AIST
+Dance Video Database.
 
 Usage (python -I):
   aistpp_to_content.py --motions <aistpp/motions> --repo <worktree> [--write] [--loose-only]
@@ -1012,7 +1013,8 @@ def measure(chain, dance, tuning, b_blend=0.5):
                            window_max(cc[keep], ht[keep], lo, hi, SEG))
             rows.append(r)
         ids = list(mot)
-        for pname, a, b in (("%s-a" % src["phrase"], ids[0], ids[1]), ("%s-b" % src["phrase"], ids[2], ids[0])):
+        for pname, a, b in (("%s-a" % src["phrase"], ids[0], ids[1]), ("%s-b" % src["phrase"], ids[2], ids[0]),
+                             ("%s-c" % src["phrase"], ids[1], ids[2])):
             c = np.arange(int(2 * 2 * SEG / cpf)) * cpf               # two plays of the 16-count phrase, the 2nd measured
 
             def layers(cc, A=mot[a], B=mot[b]):
@@ -1185,7 +1187,7 @@ def main():
                 rel = "motions/%s/%s-%d.json" % (src["ns"], src["slug"], n + 1)
                 os.makedirs(os.path.join(dance, "motions", src["ns"]), exist_ok=True)
                 with open(os.path.join(dance, rel), "w", encoding="utf-8", newline="\n") as f:
-                    f.write(motion_json(mid, ["aist", src["genre"], "full-body"], seg["E"], seg["T"], seg["cs"]))
+                    f.write(motion_json(mid, ["aist", "mocap", src["genre"], "full-body"], seg["E"], seg["T"], seg["cs"]))
                 add["motions"].append(rel)
         # clamping report
         Er, Ec = np.concatenate(allEraw), np.concatenate(allE)
@@ -1220,16 +1222,16 @@ def main():
             row.append("%6.1f /%6.1f" % (v.mean(), v.max()))
         print("    %-14s" % "ALL" + "".join("%16s" % r for r in row))
         if a.write:
-            pa, pb = "%s.%s-a" % (src["ns"], src["phrase"]), "%s.%s-b" % (src["ns"], src["phrase"])
+            pa, pb, pc = ("%s.%s-%s" % (src["ns"], src["phrase"], k) for k in "abc")
             os.makedirs(os.path.join(dance, "phrases", src["ns"]), exist_ok=True)
-            for pid, m1, m2 in ((pa, ids[0], ids[1]), (pb, ids[2], ids[0])):
+            for pid, m1, m2 in ((pa, ids[0], ids[1]), (pb, ids[2], ids[0]), (pc, ids[1], ids[2])):
                 rel = "phrases/%s/%s.json" % (src["ns"], pid.split(".")[1])
                 with open(os.path.join(dance, rel), "w", encoding="utf-8", newline="\n") as f:
                     f.write(phrase_json(pid, m1, m2, ["aist", src["genre"]]))
                 add["phrases"].append(rel)
             rel = "styles/%s.json" % src["ns"]
             with open(os.path.join(dance, rel), "w", encoding="utf-8", newline="\n") as f:
-                f.write(style_json(src["ns"] + ".style", src["name"], src["bpmRange"], [pa, pb]))
+                f.write(style_json(src["ns"] + ".style", src["name"], src["bpmRange"], [pa, pb, pc]))
             add["styles"].append(rel)
     if a.write:
         write_index(os.path.join(dance, "index.json"), add)

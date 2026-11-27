@@ -1,7 +1,7 @@
 {
   "schemaVersion": "3.1.0",
   "tuning": "tuning.json",
-  "styles": ["styles/core.json", "styles/house.json", "styles/hiphop.json", "styles/chillout.json", "styles/trance.json", "styles/deephouse.json", "styles/vhouse.json"],
+  "styles": ["styles/core.json", "styles/house.json", "styles/hiphop.json", "styles/chillout.json", "styles/trance.json", "styles/deephouse.json", "styles/vhouse.json", "styles/aistpop.json", "styles/aisthouse.json"],
   "phrases": [
     "phrases/core/idle.json",
     "phrases/core/warmup.json",
@@ -64,7 +64,13 @@
     "phrases/vhouse/showcase-a.json",
     "phrases/vhouse/showcase-b.json",
     "phrases/vhouse/showcase-c.json",
-    "phrases/vhouse/showcase-d.json"
+    "phrases/vhouse/showcase-d.json",
+    "phrases/aistpop/hits-a.json",
+    "phrases/aistpop/hits-b.json",
+    "phrases/aistpop/hits-c.json",
+    "phrases/aisthouse/grooves-a.json",
+    "phrases/aisthouse/grooves-b.json",
+    "phrases/aisthouse/grooves-c.json"
   ],
   "motions": [
     "motions/core/knee-bounce.json",
@@ -199,7 +205,13 @@
     "motions/flow/party-12.json",
     "motions/flow/party-13.json",
     "motions/flow/party-14.json",
-    "motions/flow/party-15.json"
+    "motions/flow/party-15.json",
+    "motions/aistpop/hit-1.json",
+    "motions/aistpop/hit-2.json",
+    "motions/aistpop/hit-3.json",
+    "motions/aisthouse/groove-1.json",
+    "motions/aisthouse/groove-2.json",
+    "motions/aisthouse/groove-3.json"
   ],
   "characters": ["characters/dog-head.json"]
 }

@@ -58,7 +58,7 @@ namespace {
 fs::path Repo() { return fs::path(__FILE__).parent_path().parent_path().parent_path().parent_path(); }
 std::wstring ContentRoot() { return (Repo() / "content" / "dance").wstring(); }
 
-// SURI (spike): the shipped content without the recorded (Rokoko, tag mocap) dances - a temp copy with the rokoko
+// SURI (spike): the shipped content without the recorded (Rokoko and AIST, tag mocap) dances - a temp copy with their
 // files left out of the index and the style pools. For the tests that measure the hand-made library's run lengths,
 // repeats and joint steps; the recorded dances move at the dancer's own speed and run up to 64 counts.
 std::wstring HandMadeContentRoot()
@@ -70,11 +70,11 @@ std::wstring HandMadeContentRoot()
     std::error_code ec;
     fs::remove_all(dst, ec);
     fs::copy(src, dst, fs::copy_options::recursive, ec);
-    for (const char* sub : { "motions/rokoko", "phrases/rokoko" }) fs::remove_all(dst / sub, ec);   // every file must be listed
-    fs::remove(dst / "styles" / "rokoko.json", ec);
+    for (const char* sub : { "motions/rokoko", "phrases/rokoko", "motions/aistpop", "phrases/aistpop", "motions/aisthouse", "phrases/aisthouse" }) fs::remove_all(dst / sub, ec);   // every file must be listed
+    for (const char* st : { "rokoko.json", "aistpop.json", "aisthouse.json" }) fs::remove(dst / "styles" / st, ec);
     auto read =[](const fs::path& f) { std::ifstream in(f); return nlohmann::json::parse(in, nullptr, false); };
     auto write = [](const fs::path& f, const nlohmann::json& j) { std::ofstream out(f, std::ios::trunc); out << j.dump(2); };
-    auto recorded = [](const std::string& s) { return s.find("rokoko") != std::string::npos; };
+    auto recorded = [](const std::string& s) { return s.find("rokoko") != std::string::npos || s.find("aist") != std::string::npos; };
     nlohmann::json idx = read(dst / "index.json");
     for (const char* key : { "styles", "phrases", "motions" }) {
         nlohmann::json keep = nlohmann::json::array();
