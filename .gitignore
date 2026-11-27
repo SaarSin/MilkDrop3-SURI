@@ -5,3 +5,9 @@ third_party/d3dx/
 .vs/
 *.user
 .superpowers/
+
+# Python bytecode
+__pycache__/
+
+# Local-only dance content (licences that forbid redistribution; never commit, build.ps1 never packages it)
+content/dance/local/

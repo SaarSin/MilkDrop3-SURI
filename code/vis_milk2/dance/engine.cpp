@@ -64,6 +64,11 @@ bool DanceEngine::LoadContent(const std::wstring& root, Diagnostics* diag)
     if (!dance::LoadContent(std::filesystem::path(root), &next, d)) return false;
     reg_ = std::move(next);
     content_ = true;
+    {
+        // SURI (spike): the flow graph; a broken graph only disables flow mode (its diagnostics stay local)
+        Diagnostics fd;
+        if (!LoadFlowGraph(std::filesystem::path(root), reg_, &flow_, &fd)) flow_ = FlowGraph{};
+    }
     registered_ = false;          // the bound indices belong to the old registry
     rigUnsupported_ = false;
     rig_ = nullptr;
@@ -105,6 +110,7 @@ CompatibilityReport DanceEngine::RegisterCharacter(const RigModel& rig, const Ch
     rawOut_ = bc_.neutral;
     blend_ = bc_.neutral;
     visible_ = bc_.neutral;
+    prevVisible_ = bc_.neutral;
     runs_[0].Bind(rig, reg_, bc_);
     runs_[1].Bind(rig, reg_, bc_);
     composer_.Bind(rig, bc_, reg_.tuning);
@@ -140,6 +146,11 @@ void DanceEngine::Start(const SessionConfig& s)
     confidence_ = 0;
     runsStarted_ = runsContinued_ = 0;
     in_ = 0;
+    flowOn_ = s.flow && !flow_.Empty();
+    walker_.Reset();
+    flowPiece_ = -1;
+    styleProvisional_ = false;
+    rootYaw_ = rootX_ = rootZ_ = 0.f;
 
     // the first run: WarmUp (the state machine's start state) at beat 0, faded in from the neutral pose
     for (size_t j = 0; j < visible_.local.size(); j++) visible_.local[j] = bc_.neutral.local[j];
@@ -184,6 +195,12 @@ PlanSource DanceEngine::PlanFor(DanceState st, bool returning, RunPlan* plan)
 {
     const float bpmS = clock_.SmoothedBpm();
     const Tuning& t = reg_.tuning;
+    plan->flowPiece = -1;
+    // SURI (spike): flow mode - WarmUp and Peak walk the graph too (Silence keeps core idle)
+    if (st != DanceState::Normal && st != DanceState::Silence && lockedPhrase_ < 0) {
+        const int fs = lockedStyle_ >= 0 ? lockedStyle_ : style_;
+        if (FlowFor(fs) && PlanFlow(fs, st == DanceState::Peak, plan)) return PlanSource::Pool;
+    }
     if (st != DanceState::Normal)   // Silence, WarmUp, Peak: a core phrase with the state's tag (style lock or not)
         return PlanRun(reg_, bc_, coreStyle_, StateTag(st), bpmS, energy_, activity_, history_, &rng_, plan);
 
@@ -199,8 +216,15 @@ PlanSource DanceEngine::PlanFor(DanceState st, bool returning, RunPlan* plan)
     else if (returning || style_ < 0)                                 // 12: keep it if still valid, else no hysteresis
         next = (style_ >= 0 && StyleHasUsablePhrase(style_))
              ? style_ : ChooseStyle(reg_, -1, 0, 0, bpmS, energy_, confidence_, t);
+    else if (styleProvisional_ && clock_.Mode() == TimingMode::Locked)
+        next = ChooseStyle(reg_, -1, 0, 0, bpmS, energy_, confidence_, t);   // p17-flow-tempo: chosen again once locked
     else next = ChooseStyle(reg_, style_, countsInStyle_, secondsInStyle_, bpmS, energy_, confidence_, t);
     if (next != style_) { style_ = next; countsInStyle_ = secondsInStyle_ = 0; }
+    // p17-flow-tempo: a style chosen before the clock locked rests on a start-up tempo (04 chill-out at 80 read 86-90
+    // for ~20 s, nearer Hip-Hop's centre) - it is chosen again, without hysteresis, at the first plan after the lock
+    if (lockedStyle_ >= 0) styleProvisional_ = false;
+    else if (clock_.Mode() == TimingMode::Locked) styleProvisional_ = false;
+    else if (next != -1 && (styleProvisional_ || countsInStyle_ == 0)) styleProvisional_ = true;
     // a locked dance: the phrase itself, at the style's count rate (an unusable one falls back to the style's pool)
     if (lockedPhrase_ >= 0 && lockedPhrase_ < (int)reg_.phrases.size() && lockedPhrase_ < (int)bc_.phraseUsable.size()
         && bc_.phraseUsable[lockedPhrase_]) {
@@ -211,7 +235,130 @@ PlanSource DanceEngine::PlanFor(DanceState st, bool returning, RunPlan* plan)
         plan->safeMotion = -1;
         return PlanSource::Pool;
     }
+    if (FlowFor(style_) && PlanFlow(style_, false, plan)) return PlanSource::Pool;   // SURI (spike): flow mode
     return PlanRun(reg_, bc_, style_, nullptr, bpmS, energy_, activity_, history_, &rng_, plan);
+}
+
+bool DanceEngine::FlowFor(int style) const
+{
+    if (!flowOn_) return false;
+    // only a style locked from the menu that has no recordings (trance) plays Classic; in Auto a detected style
+    // without recordings just has no preference (the detector misreads House as Trance - no switch to Classic)
+    if (lockedStyle_ < 0 || style < 0 || style >= (int)reg_.styles.size()) return true;
+    return flow_.StyleHasRecordings(reg_.styles[style].id);
+}
+
+bool DanceEngine::PlanFlow(int style, bool peak, RunPlan* plan)
+{
+    static const std::string kAny;
+    const bool has = style >= 0 && style < (int)reg_.styles.size() && flow_.StyleHasRecordings(reg_.styles[style].id);
+    const std::string& id = has ? reg_.styles[style].id : kAny;
+    const float target = (peak ? flowTune_.energyPeak : flowTune_.energyCalm) + energy_ * flowTune_.energyMusic;
+    // p17-flow-tempo: pieces recorded near the tempo a piece count plays at (half the music tempo in half time)
+    const float rate = PieceRate();
+    const float bpm = clock_.SmoothedBpm();
+    const FlowPick pick = walker_.Next(flow_, flowPiece_, id, lockedStyle_ >= 0, target, &rng_,
+                                       (std::isfinite(bpm) && bpm > 1.f) ? bpm * rate : 0.f);
+    if (pick.piece < 0 || flow_.pieces[pick.piece].motion < 0) return false;
+    plan->phrase = -1;
+    plan->safeMotion = -1;
+    plan->countRate = rate;
+    plan->plays = 1;
+    plan->flowPiece = pick.piece;
+    flowJoin_ = pick.joinCounts;
+    return true;
+}
+
+namespace {
+float WrapDeg(float a) { a = std::fmod(a + 180.f, 360.f); if (a < 0.f) a += 360.f; return a - 180.f; }
+}
+
+void DanceEngine::ContinueRoot(int from, int to, float* yaw, float* x, float* z) const
+{
+    // continue where `from` ended: its end heading and spot, in the stage frame
+    const FlowPiece& p = flow_.pieces[from];
+    const FlowPiece& q = flow_.pieces[to];
+    const float a = rootYaw_ * 3.14159265f / 180.f;
+    const float c = std::cos(a), s = std::sin(a);
+    float nx = rootX_ + c * p.endX + s * p.endZ;
+    float nz = rootZ_ - s * p.endX + c * p.endZ;
+    const float r = std::sqrt(nx * nx + nz * nz);
+    // soft limits: no clamp at a join (UpdateFlowRoot pulls back gently); the hard clamp snapped the figure
+    if (!flowTune_.softLimits && r > flowTune_.radiusH) { nx *= flowTune_.radiusH / r; nz *= flowTune_.radiusH / r; }
+    *yaw = WrapDeg(rootYaw_ + p.endYawDeg - q.startYawDeg);
+    *x = nx;
+    *z = nz;
+}
+
+int DanceEngine::NaturalNext(int piece) const
+{
+    if (piece < 0 || piece >= (int)flow_.pieces.size()) return -1;
+    for (const FlowEdge& e : flow_.pieces[piece].edges) if (e.natural) return e.to;
+    return -1;
+}
+
+void DanceEngine::StartFlowRoot(int piece)
+{
+    const FlowPiece& q = flow_.pieces[piece];
+    if (flowPiece_ >= 0 && flowPiece_ < (int)flow_.pieces.size()) {
+        float y, x, z;
+        ContinueRoot(flowPiece_, piece, &y, &x, &z);
+        rootYaw_ = y;
+        rootX_ = x;
+        rootZ_ = z;
+    } else {
+        rootYaw_ = WrapDeg(-q.startYawDeg);   // a walk start faces the camera; the spot is kept
+    }
+    flowPiece_ = piece;
+    walker_.Played(piece, (float)flow_.pieceCounts);
+}
+
+void DanceEngine::UpdateFlowRoot(float dt, float bpmS)
+{
+    const int piece = runs_[in_].FlowPiece();
+    if (piece < 0 || piece >= (int)flow_.pieces.size()) return;
+    const FlowPiece& q = flow_.pieces[piece];
+    const float bpm = (std::isfinite(bpmS) && bpmS > 1.f) ? bpmS : 120.f;
+    const float tau = flowTune_.recentreCounts * 60.f / (bpm * PieceRate());
+    const float k = tau > 0.f ? std::exp(-dt / tau) : 0.f;
+    rootX_ *= k;
+    rootZ_ *= k;
+    const float r = std::sqrt(rootX_ * rootX_ + rootZ_ * rootZ_);
+    if (r > flowTune_.radiusH) {
+        // outside the radius: back toward it, at most limitPullHPerSec (soft) or at once (hard clamp)
+        const float to = flowTune_.softLimits ? std::max(flowTune_.radiusH, r - flowTune_.limitPullHPerSec * dt)
+                                              : flowTune_.radiusH;
+        rootX_ *= to / r;
+        rootZ_ *= to / r;
+    }
+    // the heading: the piece's middle heading pulled toward the camera; past headingMaxDeg back toward it, at most
+    // limitTurnDegPerSec (soft) or at once (hard clamp - it snapped when the next piece's heading differed)
+    const float mid = 0.5f * (q.startYawDeg + q.endYawDeg);
+    float h = WrapDeg(rootYaw_ + mid) * k;
+    const float lim = flowTune_.headingMaxDeg;
+    if (std::fabs(h) > lim) {
+        const float sign = h > 0.f ? 1.f : -1.f;
+        h = flowTune_.softLimits ? sign * std::max(lim, std::fabs(h) - flowTune_.limitTurnDegPerSec * dt) : sign * lim;
+    }
+    rootYaw_ = WrapDeg(h - mid);
+    runs_[in_].SetRoot(rootYaw_, rootX_, rootZ_);
+    // the natural successor goes on past the piece's end (the smoothing lead samples ahead), from its own root
+    const int nat = flowTune_.seamlessNatural ? NaturalNext(piece) : -1;
+    if (nat >= 0 && flow_.pieces[nat].motion >= 0) {
+        float ny, nx, nz;
+        ContinueRoot(piece, nat, &ny, &nx, &nz);
+        runs_[in_].SetNext(flow_.pieces[nat].motion, ny, nx, nz);
+    } else {
+        runs_[in_].SetNext(-1, 0.f, 0.f, 0.f);
+    }
+}
+
+FlowRootInfo DanceEngine::FlowRoot() const
+{
+    FlowRootInfo f;
+    f.piece = started_ ? runs_[in_].FlowPiece() : -1;
+    f.x = rootX_; f.z = rootZ_; f.yawDeg = rootYaw_;
+    return f;
 }
 
 double DanceEngine::GridStartSec(double startBeat) const
@@ -227,7 +374,15 @@ void DanceEngine::StartRun(const RunPlan& plan, PlanSource src, double startBeat
 {
     runs_[in_].SetFadingOut();   // 7.5 rule 5 with 8.5: the outgoing run keeps wrapping its tails during the fade
     in_ = 1 - in_;               // the playing run becomes the outgoing one
-    runs_[in_].Start(plan, startBeat, GridStartSec(startBeat));
+    if (plan.flowPiece >= 0 && plan.flowPiece < (int)flow_.pieces.size()) {
+        StartFlowRoot(plan.flowPiece);
+        runs_[in_].StartPiece(plan.flowPiece, flow_.pieces[plan.flowPiece].motion, flow_.pieceCounts, startBeat,
+                              GridStartSec(startBeat), PieceRate());
+        runs_[in_].SetRoot(rootYaw_, rootX_, rootZ_);
+    } else {
+        flowPiece_ = -1;   // any other run: the walk starts again afterwards
+        runs_[in_].Start(plan, startBeat, GridStartSec(startBeat));
+    }
     history_.Push(plan.phrase);
     source_ = src;
     runsStarted_++;
@@ -237,7 +392,11 @@ void DanceEngine::StartRun(const RunPlan& plan, PlanSource src, double startBeat
 int DanceEngine::UpdateRun(int which, float dt, ActiveLayer* layers)
 {
     const float bpmS = clock_.SmoothedBpm();
-    const float lead = TrackLeadCounts((float)reg_.tuning.smoothingSec, bpmS, runs_[which].CountRate());
+    // dance-motion-check (2026-11-25): no lead for flow pieces - a piece is not a loop, so the lead clamped its last
+    // key for a frame and skipped the next piece's first frame (a catch-up step ~3x at every cut); the smoothing lag
+    // it compensates is one frame (smoothingSec 0.03)
+    const float lead = runs_[which].FlowPiece() >= 0 ? 0.f
+                     : TrackLeadCounts((float)reg_.tuning.smoothingSec, bpmS, runs_[which].CountRate());
     return runs_[which].Update(clock_.BeatPosition(), nowSec_, dt, bpmS, lead, layers);
 }
 
@@ -271,8 +430,16 @@ void DanceEngine::Update(const MusicSnapshot& m, float dtSec, Pose* out)
         countsInStyle_ += (beat - beat0) * (double)runs_[in_].CountRate();
     }
 
-    // 3. a state change interrupts the run at once
-    if (sc.changed) {
+    UpdateFlowRoot(dt, bpmS);   // SURI (spike): the playing piece's re-centre
+
+    // 3. a state change interrupts the run at once - except in flow between the walking states (WarmUp, Normal, Peak):
+    // the playing piece finishes and the next one takes the new state's energy (dance-motion-check 2026-11-25: on
+    // 03-hiphop-92 the false Peak flips cut a piece mid-way 5 times a minute, each a morph). Silence still cuts.
+    const bool walking = [](DanceState s) { return s == DanceState::WarmUp || s == DanceState::Normal || s == DanceState::Peak; }(st);
+    const bool keepPiece = sc.changed && walking && runs_[in_].FlowPiece() >= 0 && lockedPhrase_ < 0 &&
+                           FlowFor(lockedStyle_ >= 0 ? lockedStyle_ : style_);
+    const bool interrupt = sc.changed && !keepPiece;
+    if (interrupt) {
         RunPlan plan;
         const PlanSource src = PlanFor(st, st == DanceState::Normal, &plan);
         const double rate = (double)(plan.phrase >= 0 ? SafeRate(plan.countRate) : 1.f);
@@ -305,12 +472,13 @@ void DanceEngine::Update(const MusicSnapshot& m, float dtSec, Pose* out)
     int nIn = 0;
     int nOut = 0;
     bool outDone = false;
-    if (!sc.changed && runs_[in_].AtEnd(beat, nowSec_)) {
+    if (!interrupt && runs_[in_].AtEnd(beat, nowSec_)) {
         const double endBeat = runs_[in_].EndBeat(nowSec_);
         RunPlan plan;
         const PlanSource src = PlanFor(st, false, &plan);
         const RunPlayer& cur = runs_[in_];
         const bool same = plan.phrase == cur.Phrase() && plan.safeMotion == cur.SafeMotion() &&
+                          plan.flowPiece == cur.FlowPiece() &&
                           SafeRate(plan.countRate) == cur.CountRate();   // Neutral -> Neutral counts too (no fade to itself)
         if (same) {
             // the same phrase (or safe motion) at the same rate: the run carries on in place, with no fade into
@@ -328,12 +496,55 @@ void DanceEngine::Update(const MusicSnapshot& m, float dtSec, Pose* out)
             for (int i = 0; i < nIn; i++) layersOut_[i] = layersIn_[i];   // this frame's outgoing layers
             nOut = nIn;
             outDone = true;
+            // SURI (spike): a moving flow join (FineDance-style): the ended piece's recording goes on - its natural
+            // successor plays as the outgoing run, from the same root - while the next piece fades in
+            const int cont = (plan.flowPiece >= 0 && flowTune_.movingJoin && !fade_.Active() && cur.FlowPiece() >= 0)
+                                 ? NaturalNext(cur.FlowPiece()) : -1;
+            lastJoinMoving_ = false;
+            // a natural join: the next piece is the recording's own continuation (the same frame) - it plays on with
+            // no fade at all (a fade from the frozen pose stalled the figure at every second join)
+            const bool natural = plan.flowPiece >= 0 && flowTune_.seamlessNatural && !fade_.Active() &&
+                                 cur.FlowPiece() >= 0 && NaturalNext(cur.FlowPiece()) == plan.flowPiece;
+            if (natural) {
+                StartRun(plan, src, endBeat, false);
+                nIn = UpdateRun(in_, dt, layersIn_);
+            } else if (cont >= 0 && cont != plan.flowPiece && flow_.pieces[cont].motion >= 0) {
+                const float bpm = (std::isfinite(bpmS) && bpmS > 1.f) ? bpmS : 120.f;
+                const float counts = std::max((float)flowJoin_, flowTune_.movingJoinCounts);
+                const float sec = std::max(counts * 60.f / (bpm * PieceRate()), 0.1f);
+                float cy, cx, cz;
+                ContinueRoot(cur.FlowPiece(), cont, &cy, &cx, &cz);
+                fade_.Start(sec);
+                StartRun(plan, src, endBeat, false);
+                const int out = 1 - in_;
+                runs_[out].StartPiece(cont, flow_.pieces[cont].motion, flow_.pieceCounts, endBeat,
+                                      GridStartSec(endBeat), PieceRate());
+                runs_[out].SetRoot(cy, cx, cz);
+                runs_[out].SetFadingOut();
+                nOut = UpdateRun(out, dt, layersOut_);
+                nIn = UpdateRun(in_, dt, layersIn_);
+                lastJoinMoving_ = true;
+            } else {
+            // (merge 2026-11-25: the plain cut into the natural successor from suri/p17-flow-joins 6bd580b is the
+            // `natural` branch above - FlowTuning::seamlessNatural)
+            if (plan.flowPiece >= 0) {
+                // SURI (spike): a flow join fades from the frozen pose (the end of the last piece, which the next one
+                // starts near) over the edge's join counts - no minimum fade, and the ended piece does not wrap
+                const float bpm = (std::isfinite(bpmS) && bpmS > 1.f) ? bpmS : 120.f;
+                float sec = (float)flowJoin_ * 60.f / (bpm * PieceRate());
+                if (sec < 0.1f) sec = 0.1f;
+                // the source coasts to rest instead of stopping dead (a recording's last piece has no continuation)
+                if (flowTune_.coastSec > 0.f) fade_.RetargetCoasting(visible_, prevVisible_, lastDt_, sec, flowTune_.coastSec);
+                else fade_.Retarget(visible_, sec);
+            } else {
             const float counts = plan.phrase >= 0 ? reg_.phrases[plan.phrase].crossfadeCounts : kSafeCrossfadeCounts;
             const float sec = CrossfadeSeconds(counts, bpmS, reg_.tuning.fade);   // fixed from now on (13.3)
             if (fade_.Active()) fade_.Retarget(visible_, sec);
             else fade_.Start(sec);
+            }
             StartRun(plan, src, endBeat, false);
             nIn = UpdateRun(in_, dt, layersIn_);
+            }
         }
     } else {
         nIn = UpdateRun(in_, dt, layersIn_);
@@ -356,6 +567,9 @@ void DanceEngine::Update(const MusicSnapshot& m, float dtSec, Pose* out)
         raw = &blend_;
     }
     lastRawBlended_ = raw == &blend_;
+    if (prevVisible_.local.size() == visible_.local.size())   // SURI (spike, flow): for a coasting retarget
+        for (size_t j = 0; j < visible_.local.size(); j++) prevVisible_.local[j] = visible_.local[j];
+    lastDt_ = dt;
     composer_.PostProcess(*raw, dt, &visible_);
     fade_.Advance(dt);
 
@@ -379,6 +593,12 @@ EngineStatus DanceEngine::Status() const
     s.styleName = hasStyle ? reg_.styles[style_].name.c_str() : "";
     const int ph = started_ ? runs_[in_].Phrase() : -1;
     s.phraseId = (ph >= 0 && ph < (int)reg_.phrases.size()) ? reg_.phrases[ph].id.c_str() : "";
+    const int fp = started_ ? runs_[in_].FlowPiece() : -1;
+    s.flow = fp >= 0 && fp < (int)flow_.pieces.size();
+    if (s.flow) {
+        const int mi = flow_.pieces[fp].motion;
+        s.phraseId = (mi >= 0 && mi < (int)reg_.motions.size()) ? reg_.motions[mi].id.c_str() : "";
+    }
     s.styleLocked = lockedStyle_ >= 0;
     s.phraseLocked = lockedPhrase_ >= 0;
     s.stylePending = stylePending_;

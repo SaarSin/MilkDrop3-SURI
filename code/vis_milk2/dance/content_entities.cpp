@@ -599,6 +599,12 @@ bool ReadEntity(const std::filesystem::path& root, const std::string& rel, std::
 
 }  // namespace
 
+static const size_t kMaxLocalMotions = 1600;   // SURI (spike): local/index.json (the 2,000-file cap still applies)
+static bool g_localContent = true;
+
+void SetLocalContentEnabled(bool on) { g_localContent = on; }
+bool LocalContentEnabled() { return g_localContent; }
+
 static bool LoadContentImpl(const std::filesystem::path& root, Registry* out, Diagnostics* d)
 {
     Diagnostics diag;
@@ -615,6 +621,33 @@ static bool LoadContentImpl(const std::filesystem::path& root, Registry* out, Di
         }
         seen.insert("index.json");
         ParseIndex(j, "index.json", &reg.index, &diag);
+    }
+    // SURI (spike): local-only content - content/dance/local is git-ignored and never packaged (data whose licence
+    // forbids redistribution, tried on the user's own machine). local/index.json {"motions": [paths from the content
+    // root]} adds motions; local/flow/graph.json replaces the flow graph (flow.cpp).
+    {
+        std::error_code ec;
+        if (g_localContent && std::filesystem::is_regular_file(root / "local" / "index.json", ec)) {
+            const char* kLocal = "local/index.json";
+            std::string text;
+            json j;
+            if (ReadContentFile(root, kLocal, &text, &diag) && ParseJsonText(text, kLocal, &j, &diag)) {
+                seen.insert(kLocal);
+                if (!j.is_object() || !j.contains("motions") || !j["motions"].is_array() || j["motions"].size() > kMaxLocalMotions) {
+                    diag.Add("SCHEMA", kLocal, "/motions", "expected an array of at most " +
+                             std::to_string(kMaxLocalMotions) + " motion paths");
+                } else {
+                    const json& a = j["motions"];
+                    for (size_t i = 0; i < a.size(); i++) {
+                        const std::string p = a[i].is_string() ? a[i].get<std::string>() : std::string();
+                        if (!IsValidContentPath(p) || p.rfind("local/", 0) != 0)
+                            diag.Add("PATH_OUTSIDE_ROOT", kLocal, "/motions/" + std::to_string(i),
+                                     "a local motion path must be a content path under local/");
+                        else reg.index.motions.push_back(p);
+                    }
+                }
+            }
+        }
     }
     CheckIndexComplete(root, reg.index, &diag);
 

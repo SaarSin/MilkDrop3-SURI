@@ -12,8 +12,10 @@
 #include "test_music.h"
 #include "dance/beat_tracker.h"
 #include "dance/engine.h"
+#include "dance/flow.h"
 #include "figure/figure_model.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -1058,4 +1060,493 @@ TEST(TestEngine_RunBoundaryBlends)
     CHECK(carries >= 1);
     CHECK(atChange <= inside);
     CHECK(atCarry <= inside);
+}
+
+// ---- SURI (spike): flow mode (plan research-data/choreographer/2026-11-24-flow-dance-plan.md, Task 4) ----
+namespace {
+
+int HipsJoint(const RigModel& rig)
+{
+    for (size_t j = 0; j < rig.joints.size(); j++)
+        if (rig.joints[j].name.size() >= 4 && rig.joints[j].name.compare(rig.joints[j].name.size() - 4, 4, "Hips") == 0)
+            return (int)j;
+    return -1;
+}
+
+SessionConfig FlowSession(uint64_t seed, const char* style = "")
+{
+    SessionConfig s = Session(seed, style);
+    s.flow = true;
+    return s;
+}
+
+bool IsFlowEdge(const FlowGraph& g, int from, int to)
+{
+    if (from < 0 || from >= (int)g.pieces.size()) return true;   // a walk start
+    for (const FlowEdge& e : g.pieces[from].edges) if (e.to == to) return true;
+    return false;
+}
+
+}  // namespace
+
+TEST(TestFlow_EnginePlaysPieces)
+{
+    DanceEngine e;
+    CHECK(Setup(&e, HumanRig(), "skeleton-30k-slim.glb"));
+    CHECK(!e.Flow().Empty());
+    e.Start(FlowSession(21));
+    Music mu;
+    Pose out;
+    const float dt = 1.0f / 60.0f;
+    int changes = 0, flowFrames = 0, normalFrames = 0, last = -2;
+    for (int f = 1; f <= 70 * 60; f++) {
+        e.Update(mu.Step(dt, 124.f, 0.9f, 0.6f), dt, &out);
+        if (f < 10 * 60) continue;
+        const EngineStatus s = e.Status();
+        if (s.state != DanceState::Normal) continue;
+        normalFrames++;
+        if (s.flow && !std::strncmp(s.phraseId, "flow.", 5)) flowFrames++;
+        const int p = e.FlowRoot().piece;
+        if (p != last) { if (last != -2) changes++; last = p; }
+    }
+    printf("  flow: %d of %d Normal frames on pieces, %d piece changes in 60 s\n", flowFrames, normalFrames, changes);
+    CHECK(normalFrames > 50 * 60 && flowFrames == normalFrames);
+    CHECK(changes >= 10);
+    CHECK(PoseFinite(out));
+}
+
+TEST(TestFlow_JoinFollowsGraph)
+{
+    DanceEngine e;
+    CHECK(Setup(&e, HumanRig(), "skeleton-30k-slim.glb"));
+    e.Start(FlowSession(22));
+    Music mu;
+    Pose out;
+    const float dt = 1.0f / 60.0f;
+    int last = -1, joins = 0, bad = 0, reentries = 0;
+    for (int f = 1; f <= 90 * 60; f++) {
+        e.Update(mu.Step(dt, 118.f, 0.9f, 0.5f), dt, &out);
+        const int p = e.FlowRoot().piece;
+        if (p >= 0 && p != last) {
+            if (last >= 0) {
+                joins++;
+                if (!IsFlowEdge(e.Flow(), last, p)) {
+                    // p17-flow-tempo: the only allowed one is a re-entry into the style (FlowWalker, 2-count join)
+                    const std::string st = e.Status().styleId;
+                    const bool reentry = e.Flow().InStyle(p, st) && !e.Flow().InStyle(last, st);
+                    if (reentry) reentries++; else bad++;
+                    printf("    off the graph at %.1f s: %s -> %s, style %s%s\n", f * dt, e.Flow().pieces[last].id.c_str(),
+                           e.Flow().pieces[p].id.c_str(), st.c_str(), reentry ? " (re-entry)" : "");
+                }
+            }
+            last = p;
+        }
+    }
+    printf("  flow joins: %d, off the graph %d\n", joins, bad);
+    CHECK(joins >= 10 && bad == 0);
+}
+
+// the root base stays within the re-centre radius; at a join the Hips move no more than inside a piece
+TEST(TestFlow_StaysOnSpot)
+{
+    DanceEngine e;
+    CHECK(Setup(&e, HumanRig(), "skeleton-30k-slim.glb"));
+    e.Start(FlowSession(23));
+    Music mu;
+    Pose out;
+    const float dt = 1.0f / 60.0f;
+    const int hips = HipsJoint(HumanRig());
+    CHECK(hips >= 0);
+    float worstR = 0;
+    std::vector<float> inside;
+    float worstJoin = 0;
+    int last = -1;
+    Vec3 prev = {};
+    bool havePrev = false;
+    for (int f = 1; f <= 120 * 60; f++) {
+        e.Update(mu.Step(dt, 124.f, 0.9f, 0.6f), dt, &out);
+        const FlowRootInfo r = e.FlowRoot();
+        worstR = std::max(worstR, std::sqrt(r.x * r.x + r.z * r.z));
+        if (hips < 0 || e.Status().state != DanceState::Normal) { havePrev = false; continue; }
+        const Vec3 t = out.local[hips].t;
+        if (havePrev) {
+            const float d = std::sqrt((t.x - prev.x) * (t.x - prev.x) + (t.y - prev.y) * (t.y - prev.y) + (t.z - prev.z) * (t.z - prev.z));
+            if (r.piece != last) worstJoin = std::max(worstJoin, d); else inside.push_back(d);
+        }
+        last = r.piece;
+        prev = t;
+        havePrev = true;
+    }
+    std::sort(inside.begin(), inside.end());
+    const float p99 = inside.empty() ? 0.f : inside[(size_t)(inside.size() * 0.99)];
+    printf("  flow root radius max %.3f H; Hips step at joins max %.5f, inside p99 %.5f (model units/frame)\n", worstR, worstJoin, p99);
+    // soft limits (2026-11-25): past the radius the root is pulled back gradually (no snap), so it may overshoot a bit
+    CHECK(worstR <= FlowTuning{}.radiusH + 0.3f);   // a travelling piece may carry it past; never off the stage
+    CHECK(worstJoin <= 1.5f * p99 + 1e-6f);
+}
+
+// FineDance-style moving join: the figure does not slow down at joins. Mean joint speed in the first 2 counts after a
+// join, relative to the rest of the piece: freeze (the outgoing pose held) dips, moving keeps the pace.
+namespace {
+struct JoinPace { float ratio; int joins; int moving; };
+
+JoinPace MeasureJoinPace(bool moving, uint64_t seed, float windowCounts = 2.f)
+{
+    DanceEngine e;
+    JoinPace r{ 0.f, 0, 0 };
+    if (!Setup(&e, HumanRig(), "skeleton-30k-slim.glb")) return r;
+    FlowTuning t;
+    t.movingJoin = moving;
+    e.SetFlowTuning(t);
+    e.Start(FlowSession(seed));
+    Music mu;
+    Pose out, prev;
+    const float dt = 1.0f / 60.0f, bpm = 120.f;
+    const float joinSec = windowCounts * 60.f / bpm;
+    double nearSum = 0, insideSum = 0;
+    long nearN = 0, insideN = 0;
+    int last = -1;
+    float sinceJoin = 1e9f;
+    for (int f = 1; f <= 120 * 60; f++) {
+        e.Update(mu.Step(dt, bpm, 0.9f, 0.6f), dt, &out);
+        const int p = e.FlowRoot().piece;
+        if (p != last) {
+            if (last >= 0) { sinceJoin = 0.f; r.joins++; if (e.LastJoinMoving()) r.moving++; }
+            last = p;
+        } else {
+            sinceJoin += dt;
+        }
+        if (f > 10 * 60 && e.Status().state == DanceState::Normal && prev.local.size() == out.local.size()) {
+            double s = 0;
+            for (size_t j = 0; j < out.local.size(); j++) s += AngleBetweenDeg(prev.local[j].r, out.local[j].r);
+            if (sinceJoin < joinSec) { nearSum += s; nearN++; } else { insideSum += s; insideN++; }
+        }
+        prev = out;
+    }
+    r.ratio = (nearN && insideN && insideSum > 0) ? (float)((nearSum / nearN) / (insideSum / insideN)) : 0.f;
+    return r;
+}
+}  // namespace
+
+TEST(TestFlow_MovingJoinKeepsPace)
+{
+    const JoinPace frozen = MeasureJoinPace(false, 31);
+    const JoinPace moving = MeasureJoinPace(true, 31);
+    printf("  join pace (speed in 2 counts after a join / inside): frozen %.2f (%d joins), moving %.2f (%d joins, %d "
+           "moving)\n", frozen.ratio, frozen.joins, moving.ratio, moving.joins, moving.moving);
+    CHECK(frozen.joins >= 10 && moving.joins >= 10);
+    CHECK(frozen.moving == 0);
+    CHECK(moving.moving >= 5);   // moving joins happen at jumps; since 2026-11-25 most joins are plain cuts into the natural successor
+    // merge 2026-11-25: natural joins are plain cuts and a join without continuation coasts (coastSec), so neither mode
+    // stalls any more (both ~1.05); the check is now "no stall right after a join" in both
+    CHECK(moving.ratio >= 0.9f && frozen.ratio >= 0.9f);
+    const JoinPace f05 = MeasureJoinPace(false, 31, 0.5f), m05 = MeasureJoinPace(true, 31, 0.5f);
+    printf("  join pace in the first 0.5 count: frozen %.2f, moving %.2f\n", f05.ratio, m05.ratio);
+    CHECK(m05.ratio >= 0.9f && f05.ratio >= 0.9f);
+}
+
+// No jumps: the worst per-frame joint turn and Hips move right after a join (0.25 count) are no bigger than inside the
+// pieces (their p99 x 1.5), and the root base never snaps inside a piece. "old" = hard re-centre clamps and a frozen
+// fade at natural joins (before 2026-11-25), printed for comparison.
+namespace {
+struct Jumps { int joins; float beatTurn; float joinTurn, p99Turn, joinMove, p99Move, yawStep, posStep; float worstByKind[3]; int worstJoint; float frozenAt; int frozenState; int frozenFrom, frozenTo; };
+
+Jumps MeasureJumps(const FlowTuning& t, uint64_t seed)
+{
+    Jumps J{ 0, 0.f, 0, 0, 0, 0, 0, 0, { 0, 0, 0 }, -1, 0.f, -1, -1, -1 };
+    int joinFrom = -1, joinTo = -1;
+    int kind = 0;   // the last join: 0 natural, 1 moving, 2 other (frozen)
+    DanceEngine e;
+    if (!Setup(&e, HumanRig(), "skeleton-30k-slim.glb")) return J;
+    e.SetFlowTuning(t);
+    e.Start(FlowSession(seed));
+    Music mu;
+    Pose out, prev;
+    const float dt = 1.0f / 60.0f, bpm = 120.f;
+    const float joinSec = 0.25f * 60.f / bpm;
+    const int hips = HipsJoint(HumanRig());
+    std::vector<float> inside, insideT, lastTurn;
+    int last = -1;
+    float sinceJoin = 1e9f;
+    FlowRootInfo pr{ -1, 0, 0, 0 };
+    for (int f = 1; f <= 120 * 60; f++) {
+        e.Update(mu.Step(dt, bpm, 0.9f, 0.6f), dt, &out);
+        const FlowRootInfo r = e.FlowRoot();
+        if (r.piece != last) {
+            if (last >= 0) {
+                sinceJoin = 0.f; J.joins++;
+                kind = 2;
+                for (const FlowEdge& fe : e.Flow().pieces[last].edges) if (fe.to == r.piece && fe.natural) kind = 0;
+                if (kind != 0 && e.LastJoinMoving()) kind = 1;
+                joinFrom = last; joinTo = r.piece;
+            }
+            last = r.piece;
+        } else sinceJoin += dt;
+        const bool measure = f > 10 * 60 && e.Status().state == DanceState::Normal && hips >= 0 &&
+                             prev.local.size() == out.local.size();
+        if (!measure) lastTurn.clear();
+        if (measure) {
+            // a jump = a sudden change of a joint's speed (deg/frame now vs the frame before), not a fast move
+            float worst = 0;
+            int wj = -1;
+            if (lastTurn.size() != out.local.size()) lastTurn.assign(out.local.size(), -1.f);
+            for (size_t j = 0; j < out.local.size(); j++) {
+                const float turn = AngleBetweenDeg(prev.local[j].r, out.local[j].r);
+                const float a = lastTurn[j] >= 0.f ? std::fabs(turn - lastTurn[j]) : 0.f;
+                lastTurn[j] = turn;
+                if (a > worst) { worst = a; wj = (int)j; }
+            }
+            if (sinceJoin < 0.25f * 60.f / bpm && worst > J.worstByKind[kind]) {
+                J.worstByKind[kind] = worst;
+                if (kind == 2) { J.frozenAt = f * dt; J.frozenState = (int)e.Status().state; J.frozenFrom = joinFrom; J.frozenTo = joinTo; }
+            }
+            if (sinceJoin < 0.25f * 60.f / bpm && worst > J.joinTurn) J.worstJoint = wj;
+            const Vec3 a = prev.local[hips].t, b = out.local[hips].t;
+            const float step = std::sqrt((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y) + (a.z - b.z) * (a.z - b.z));
+            if (sinceJoin < joinSec) { J.joinTurn = std::max(J.joinTurn, worst); J.joinMove = std::max(J.joinMove, step); }
+            else {
+                // the same window after a beat INSIDE a piece (counts 1-3): pieces are cut on beats, and dancers hit
+                // beats (robot) - a join is compared with a beat, not with the whole dance
+                const float c = sinceJoin * bpm / 60.f;
+                if (c >= 1.f && c < 3.5f && c - std::floor(c) < 0.25f) J.beatTurn = std::max(J.beatTurn, worst);
+                inside.push_back(worst);
+                insideT.push_back(step);
+            }
+            // the root base inside a piece (at a join it steps with the piece's own start heading / spot on purpose)
+            if (pr.piece >= 0 && r.piece == pr.piece) {
+                float dy = std::fabs(r.yawDeg - pr.yawDeg);
+                if (dy > 180.f) dy = 360.f - dy;
+                J.yawStep = std::max(J.yawStep, dy);
+                J.posStep = std::max(J.posStep, std::sqrt((r.x - pr.x) * (r.x - pr.x) + (r.z - pr.z) * (r.z - pr.z)));
+            }
+        }
+        pr = r;
+        prev = out;
+    }
+    std::sort(inside.begin(), inside.end());
+    std::sort(insideT.begin(), insideT.end());
+    J.p99Turn = inside.empty() ? 0.f : inside[(size_t)(inside.size() * 0.99)];
+    J.p99Move = insideT.empty() ? 0.f : insideT[(size_t)(insideT.size() * 0.99)];
+    return J;
+}
+
+void PrintJumps(const char* tag, const Jumps& J)
+{
+    printf("  %s: %d joins; worst speed change at joins %.2f deg/frame (at inner beats %.2f, inside p99 %.2f); Hips "
+           "move at joins %.5f (inside p99 %.5f); root inside a piece: yaw step %.2f deg/frame, spot step %.4f H/frame; "
+           "worst by join: natural %.2f moving %.2f frozen %.2f (joint %s)\n", tag, J.joins, J.joinTurn, J.beatTurn,
+           J.p99Turn, J.joinMove, J.p99Move,
+           J.yawStep, J.posStep, J.worstByKind[0], J.worstByKind[1], J.worstByKind[2],
+           J.worstJoint >= 0 ? HumanRig().joints[J.worstJoint].name.c_str() : "-");
+    printf("    worst frozen join at %.2f s, state %d, piece %d -> %d\n", J.frozenAt, J.frozenState, J.frozenFrom,
+           J.frozenTo);
+}
+}  // namespace
+
+TEST(TestFlow_NoJumps)
+{
+    FlowTuning oldT;
+    oldT.softLimits = false;
+    oldT.seamlessNatural = false;
+    oldT.coastSec = 0.f;
+    int worse = 0;
+    for (uint64_t seed : { 41ull, 42ull, 43ull }) {
+        const Jumps o = MeasureJumps(oldT, seed), n = MeasureJumps(FlowTuning{}, seed);
+        PrintJumps("old", o);
+        PrintJumps("new", n);
+        CHECK(n.joins >= 20);
+        CHECK(n.joinTurn <= 1.5f * n.beatTurn);   // a join (on a beat) is close to a beat inside a piece (1.26-1.35x)
+        CHECK(n.joinMove <= 1.5f * n.p99Move);
+        CHECK(n.yawStep <= 1.0f);      // 60 deg/s at 60 fps: a turn, never a snap
+        CHECK(n.posStep <= 0.008f);    // 0.48 H/s: a drift, never a snap
+        if (n.joinTurn > o.joinTurn + 1e-3f) worse++;
+    }
+    CHECK(worse == 0);
+}
+
+TEST(TestFlow_FreeRunKeepsWalking)
+{
+    DanceEngine e;
+    CHECK(Setup(&e, HumanRig(), "skeleton-30k-slim.glb"));
+    e.Start(FlowSession(24));
+    Music mu;
+    Pose out;
+    const float dt = 1.0f / 60.0f;
+    int free = 0, other = 0;
+    for (int f = 1; f <= 60 * 60; f++) {
+        const double t = f / 60.0;
+        MusicSnapshot ms = mu.Step(dt, 124.f, t > 20.0 ? 0.3f : 0.9f, 0.6f);
+        if (t > 20.0) ms.bpm = 0.f;
+        e.Update(ms, dt, &out);
+        const EngineStatus s = e.Status();
+        if (s.state != DanceState::Normal || s.mode != TimingMode::FreeRun) continue;
+        free++;
+        if (std::strncmp(s.phraseId, "flow.", 5) != 0) other++;
+    }
+    printf("  flow free-run: %d frames, %d off the pieces\n", free, other);
+    CHECK(free > 10 * 60 && other == 0);
+}
+
+TEST(TestFlow_SilenceResume)
+{
+    DanceEngine e;
+    CHECK(Setup(&e, HumanRig(), "skeleton-30k-slim.glb"));
+    e.Start(FlowSession(25));
+    Music mu;
+    Pose out, prev;
+    const float dt = 1.0f / 60.0f;
+    bool idle = false;
+    double backAt = -1;
+    float worstTurn = 0;
+    for (int f = 1; f <= 45 * 60; f++) {
+        const double t = f / 60.0;
+        const bool silent = t > 20.0 && t <= 25.0;
+        e.Update(mu.Step(dt, 124.f, 0.9f, 0.6f, silent), dt, &out);
+        const EngineStatus s = e.Status();
+        if (s.state == DanceState::Silence && !std::strcmp(s.phraseId, "core.idle")) idle = true;
+        if (t > 25.0 && backAt < 0 && !std::strncmp(s.phraseId, "flow.", 5)) backAt = t;
+        if (f > 1)
+            for (size_t j = 0; j < out.local.size(); j++)
+                worstTurn = std::max(worstTurn, AngleBetweenDeg(out.local[j].r, prev.local[j].r));
+        prev = out;
+    }
+    printf("  flow after silence: back on pieces at %.2f s; worst joint turn per frame %.1f deg\n", backAt, worstTurn);
+    CHECK(idle);
+    CHECK(backAt > 25.0 && backAt < 28.0);
+    CHECK(worstTurn <= 30.f);
+}
+
+TEST(TestFlow_LockedDanceUnchanged)
+{
+    DanceEngine e;
+    CHECK(Setup(&e, HumanRig(), "skeleton-30k-slim.glb"));
+    SessionConfig s = FlowSession(26, "house.style");
+    s.phraseId = "rokoko.party-step-1-loop";
+    e.Start(s);
+    Music mu;
+    Pose out;
+    const float dt = 1.0f / 60.0f;
+    int normal = 0, other = 0;
+    for (int f = 1; f <= 40 * 60; f++) {
+        e.Update(mu.Step(dt, 124.f, 0.9f, 0.6f), dt, &out);
+        if (e.Status().state != DanceState::Normal) continue;
+        normal++;
+        if (std::strcmp(e.Status().phraseId, "rokoko.party-step-1-loop") != 0) other++;
+    }
+    CHECK(normal > 20 * 60 && other == 0);
+}
+
+// Auto flow never drops to Classic, even when the detected style has no recordings (trance at 140 BPM)
+TEST(TestFlow_AutoNeverClassic)
+{
+    DanceEngine e;
+    CHECK(Setup(&e, HumanRig(), "skeleton-30k-slim.glb"));
+    e.Start(FlowSession(27));
+    Music mu;
+    Pose out;
+    const float dt = 1.0f / 60.0f;
+    int normal = 0, classic = 0;
+    for (int f = 1; f <= 60 * 60; f++) {
+        e.Update(mu.Step(dt, 140.f, 0.9f, 0.8f), dt, &out);
+        const EngineStatus s = e.Status();
+        if (f < 10 * 60 || s.state != DanceState::Normal) continue;
+        normal++;
+        if (!s.flow) classic++;
+    }
+    printf("  auto flow at 140 BPM (style %s): %d Normal frames, %d Classic\n", e.Status().styleId, normal, classic);
+    CHECK(normal > 30 * 60 && classic == 0);
+}
+
+// dance-motion-check (2026-11-25): a join into the natural successor (the same recording's next piece) must not
+// freeze - the figure keeps moving through it (the measured preview showed speed 0.00-0.08 x median at every such join)
+TEST(TestFlow_NextJoinKeepsMoving)
+{
+    DanceEngine e;
+    CHECK(Setup(&e, HumanRig(), "skeleton-30k-slim.glb"));
+    e.Start(FlowSession(29));
+    Music mu;
+    Pose out, prev;
+    const float dt = 1.0f / 60.0f;
+    std::vector<float> speed;          // mean joint turn per frame (deg) in Normal
+    std::vector<int> nextJoinAt;       // indices into speed where a natural-successor piece starts
+    int lastPiece = -1;
+    long long runs = -1;
+    for (int f = 1; f <= 90 * 60; f++) {
+        e.Update(mu.Step(dt, 124.f, 0.9f, 0.6f), dt, &out);
+        const bool normal = e.Status().state == DanceState::Normal;
+        if (f > 1 && normal) {
+            float sum = 0;
+            for (size_t j = 0; j < out.local.size(); j++) sum += AngleBetweenDeg(out.local[j].r, prev.local[j].r);
+            speed.push_back(sum / (float)out.local.size());
+            const int p = e.FlowRoot().piece;
+            if (e.RunInfo().runsStarted != runs && p >= 0 && lastPiece >= 0) {
+                const FlowPiece& a = e.Flow().pieces[lastPiece];
+                const FlowPiece& b = e.Flow().pieces[p];
+                if (a.recording == b.recording && b.index == a.index + 1) nextJoinAt.push_back((int)speed.size() - 1);
+            }
+            if (p >= 0) lastPiece = p;
+        }
+        runs = e.RunInfo().runsStarted;
+        prev = out;
+    }
+    // Pieces are cut on beats and dancers slow on a beat, so a cut is compared with the beats INSIDE pieces (no cut):
+    // the same measures around frame i, at the join and at count 1, 2, 3 of the same piece.
+    const float perCount = 60.f * 60.f / 124.f;   // frames per count at 60 fps, 124 BPM
+    auto slowest = [&](int i) { float m = 1e9f; for (int k = std::max(0, i - 2); k <= i + 2 && k < (int)speed.size(); k++) m = std::min(m, speed[k]); return m; };
+    auto stepUp = [&](int i) {   // biggest step right after i / largest of the 4 steps before
+        float before = 1e-3f, after = 0.f;
+        for (int k = std::max(0, i - 4); k < i; k++) before = std::max(before, speed[k]);
+        for (int k = i; k < i + 2 && k < (int)speed.size(); k++) after = std::max(after, speed[k]);
+        return after / before;
+    };
+    double cutSlow = 0, beatSlow = 0, cutStep = 0, beatStep = 0;
+    int nb = 0;
+    for (int i : nextJoinAt) {
+        cutSlow += slowest(i); cutStep += stepUp(i);
+        for (int b = 1; b <= 3; b++) {
+            const int j = i + (int)std::lround(b * perCount);
+            if (j + 3 >= (int)speed.size()) continue;
+            beatSlow += slowest(j); beatStep += stepUp(j); nb++;
+        }
+    }
+    const double nc = (double)std::max<size_t>(1, nextJoinAt.size());
+    cutSlow /= nc; cutStep /= nc;
+    if (nb) { beatSlow /= nb; beatStep /= nb; }
+    printf("  next joins: %d; slowest frame near a cut %.3f vs near an inner beat %.3f deg/frame; step-up %.2f vs %.2f\n",
+           (int)nextJoinAt.size(), cutSlow, beatSlow, cutStep, beatStep);
+    CHECK(nextJoinAt.size() >= 5);
+    CHECK(cutSlow >= 0.5 * beatSlow);   // no freeze: a frozen cut gives 0 (0.000 vs 0.118 before the fix); a working one 0.68-0.71 here
+    CHECK(cutStep <= 1.3 * beatStep);   // no catch-up jump at the cut
+}
+
+// dance-motion-check (2026-11-25): in flow, Normal <-> Peak / WarmUp does not cut the playing piece - the next piece
+// takes the new energy (03-hiphop-92 flipped into Peak 5 times a minute, each flip a mid-piece morph)
+TEST(TestFlow_StateChangeKeepsPiece)
+{
+    DanceEngine e;
+    CHECK(Setup(&e, HumanRig(), "skeleton-30k-slim.glb"));
+    e.Start(FlowSession(30));
+    Music mu;
+    Pose out;
+    const float dt = 1.0f / 60.0f;
+    int changes = 0, cut = 0, peaks = 0;
+    DanceState last = DanceState::WarmUp;
+    for (int f = 1; f <= 90 * 60; f++) {
+        const double t = f / 60.0;
+        const bool drop = (t > 20.0 && t <= 20.5) || (t > 45.0 && t <= 45.5) || (t > 70.0 && t <= 70.5);
+        const long long runs = e.RunInfo().runsStarted;
+        e.Update(mu.Step(dt, 124.f, 0.9f, 0.6f, false, drop), dt, &out);
+        const DanceState st = e.Status().state;
+        const bool flowSides = (st == DanceState::Normal || st == DanceState::Peak) &&
+                               (last == DanceState::Normal || last == DanceState::Peak);
+        if (st != last && flowSides && f > 15 * 60) {
+            changes++;
+            if (st == DanceState::Peak) peaks++;
+            if (e.RunInfo().runsStarted != runs) cut++;   // a new run started on the very frame of the state change
+        }
+        last = st;
+    }
+    printf("  flow state changes Normal<->Peak: %d (%d into Peak), %d cut the piece\n", changes, peaks, cut);
+    CHECK(peaks >= 2);
+    CHECK(cut == 0);
 }

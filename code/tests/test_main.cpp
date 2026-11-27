@@ -22,6 +22,7 @@ int DanceProbe();
 int BeatReplay(int argc, char** argv);
 // dance/dance_preview.cpp (spike): `unit_tests.exe --dance-music <in.f32> <out.json> <log.csv> <label> <audio> [style]`
 int ExportDanceMusic(int argc, char** argv);
+namespace dance { void SetLocalContentEnabled(bool on); }
 
 int main(int argc, char** argv) {
     if (argc >= 3 && strcmp(argv[1], "--dance-preview") == 0)
@@ -36,5 +37,7 @@ int main(int argc, char** argv) {
         return BeatReplay(argc, argv);
     if (argc >= 2 && strcmp(argv[1], "--write-golden") == 0)
         return WriteEngineGolden();
+    // the tests check the shipped content only: local-only content (content/dance/local) stays out of them
+    dance::SetLocalContentEnabled(false);
     return RunAllTests();
 }

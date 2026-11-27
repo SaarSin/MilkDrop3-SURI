@@ -22,7 +22,7 @@ float TrackLeadCounts(float smoothingSec, float bpmS, float countRate)
 RunPlayer::RunPlayer()
     : rig_(nullptr), reg_(nullptr), bc_(nullptr), phrase_(-1), safeMotion_(-1), countRate_(1.f), plays_(1),
       length_(8), endPlays_(1), startBeat_(0), startSec_(0), lastRunCount_(0), minRunSec_(0), blend_(0),
-      fadingOut_(false), nSlots_(0)
+      fadingOut_(false), nSlots_(0), piece_(-1), root_(false), rootYaw_(0), rootX_(0), rootZ_(0)
 {
     for (int i = 0; i < kMaxComposeLayers; i++) slots_[i] = Slot{};
 }
@@ -55,6 +55,11 @@ void RunPlayer::Clear(double startBeat, double nowSec)
     lastRunCount_ = 0;
     fadingOut_ = false;
     nSlots_ = 0;
+    piece_ = -1;
+    root_ = false;
+    rootYaw_ = rootX_ = rootZ_ = 0.f;
+    nextMotion_ = -1;
+    nextYaw_ = nextX_ = nextZ_ = 0.f;
 }
 
 bool RunPlayer::AddLayer(int motion, bool accent, float weight, unsigned regionMask, float start, float end,
@@ -134,6 +139,32 @@ void RunPlayer::StartSafe(int motion, double startBeat, double nowSec)
     AddLayer(motion, false, 1.f, LayerRegionMask(*reg_, reg_->motions[motion], safeLayer_), 0.f, (float)length_, false);
 }
 
+void RunPlayer::StartPiece(int piece, int motion, int lengthCounts, double startBeat, double nowSec, float countRate)
+{
+    Clear(startBeat, nowSec);
+    countRate_ = (std::isfinite(countRate) && countRate > 0.f) ? countRate : 1.f;
+    if (!reg_ || motion < 0 || motion >= (int)reg_->motions.size()) return;
+    piece_ = piece;
+    length_ = lengthCounts >= 1 ? lengthCounts : 4;
+    AddLayer(motion, false, 1.f, LayerRegionMask(*reg_, reg_->motions[motion], safeLayer_), 0.f, (float)length_, false);
+}
+
+void RunPlayer::SetRoot(float yawDeg, float x, float z)
+{
+    root_ = true;
+    rootYaw_ = std::isfinite(yawDeg) ? yawDeg : 0.f;
+    rootX_ = std::isfinite(x) ? x : 0.f;
+    rootZ_ = std::isfinite(z) ? z : 0.f;
+}
+
+void RunPlayer::SetNext(int motion, float yawDeg, float x, float z)
+{
+    nextMotion_ = (reg_ && motion >= 0 && motion < (int)reg_->motions.size()) ? motion : -1;
+    nextYaw_ = std::isfinite(yawDeg) ? yawDeg : 0.f;
+    nextX_ = std::isfinite(x) ? x : 0.f;
+    nextZ_ = std::isfinite(z) ? z : 0.f;
+}
+
 void RunPlayer::Extend(int plays, double boundarySec)
 {
     const long long add = plays >= 1 ? plays : 1;
@@ -164,7 +195,7 @@ int RunPlayer::Update(double beatPosition, double nowSec, float dtSec, float bpm
     const double len = (double)length_;
     // 8.4: a run whose end boundary comes before minRunSec plays one more full phrase (each time)
     if (Finite(nowSec)) {
-        while (run >= (double)endPlays_ * len && nowSec - startSec_ < minRunSec_ && endPlays_ < (1LL << 40))
+        while (run >= (double)endPlays_ * len && nowSec - startSec_ < MinRunSec() && endPlays_ < (1LL << 40))
             endPlays_++;
     }
     const long long play = (long long)std::floor(run / len);
@@ -238,6 +269,18 @@ int RunPlayer::Update(double beatPosition, double nowSec, float dtSec, float bpm
             a.ramp = ramp;
             a.baseWeight = s.weight;
             a.holdMask = hold;
+            a.root = root_ && !s.clip;
+            a.rootYawDeg = rootYaw_;
+            a.rootX = rootX_;
+            a.rootZ = rootZ_;
+            // SURI (spike, flow): past a piece's end (the lead) its natural successor goes on, from its own root
+            if (piece_ >= 0 && nextMotion_ >= 0 && !s.clip && count >= len) {
+                a.motion = nextMotion_;
+                a.count = count - len;
+                a.rootYawDeg = nextYaw_;
+                a.rootX = nextX_;
+                a.rootZ = nextZ_;
+            }
         }
         k++;   // rule 9: one layer per slot at most (rule 6), so k <= nSlots_ <= kMaxComposeLayers
     }
@@ -247,14 +290,14 @@ int RunPlayer::Update(double beatPosition, double nowSec, float dtSec, float bpm
 double RunPlayer::EndCounts(double nowSec) const
 {
     long long e = endPlays_;
-    if (Finite(nowSec) && lastRunCount_ >= (double)e * (double)length_ && nowSec - startSec_ < minRunSec_) e++;
+    if (Finite(nowSec) && lastRunCount_ >= (double)e * (double)length_ && nowSec - startSec_ < MinRunSec()) e++;
     return (double)e * (double)length_;
 }
 
 bool RunPlayer::AtEnd(double beatPosition, double nowSec) const
 {
     if (!Finite(nowSec)) return false;
-    return RunCount(beatPosition) >= (double)endPlays_ * (double)length_ && nowSec - startSec_ >= minRunSec_;
+    return RunCount(beatPosition) >= (double)endPlays_ * (double)length_ && nowSec - startSec_ >= MinRunSec();
 }
 
 double RunPlayer::EndBeat(double nowSec) const
@@ -299,6 +342,10 @@ void Crossfade::Bind(int jointCount)
 {
     const JointPose identity = { { 0, 0, 0 }, { 0, 0, 0, 1 }, { 1, 1, 1 } };
     frozen_.local.assign(jointCount > 0 ? (size_t)jointCount : 0u, identity);
+    base_.local.assign(frozen_.local.size(), identity);
+    velR_.assign(frozen_.local.size(), Vec3{ 0, 0, 0 });
+    velT_.assign(frozen_.local.size(), Vec3{ 0, 0, 0 });
+    coast_ = false;
     seconds_ = 0;
     elapsed_ = 0;
     active_ = fromFrozen_ = false;
@@ -319,8 +366,37 @@ void Crossfade::Begin(float seconds, bool fromFrozen)
 
 void Crossfade::Start(float seconds) { Begin(seconds, false); }
 
+void Crossfade::RetargetCoasting(const Pose& visible, const Pose& prev, float dtPrev, float seconds, float tauSec)
+{
+    const size_t n = frozen_.local.size();
+    if (visible.local.size() != n || prev.local.size() != n || &visible == &frozen_ || !Finite(dtPrev) ||
+        dtPrev <= 1e-4f || !Finite(tauSec) || tauSec <= 0.f) {
+        Retarget(visible, seconds);
+        return;
+    }
+    const float kMaxRadPerSec = 25.f;   // a glitch between the two poses must not fling the source
+    for (size_t j = 0; j < n; j++) {
+        const JointPose& a = prev.local[j];
+        const JointPose& b = visible.local[j];
+        base_.local[j] = b;
+        frozen_.local[j] = b;
+        Quat d = Normalize(Mul(Conjugate(a.r), b.r));   // b = a * d: the local turn over dtPrev
+        if (d.w < 0.f) { d.x = -d.x; d.y = -d.y; d.z = -d.z; d.w = -d.w; }
+        const float s = std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z);
+        const float ang = 2.f * std::atan2(s, d.w);
+        float w = ang / dtPrev;
+        if (w > kMaxRadPerSec) w = kMaxRadPerSec;
+        velR_[j] = s > 1e-7f ? Vec3{ d.x / s * w, d.y / s * w, d.z / s * w } : Vec3{ 0, 0, 0 };
+        velT_[j] = Vec3{ (b.t.x - a.t.x) / dtPrev, (b.t.y - a.t.y) / dtPrev, (b.t.z - a.t.z) / dtPrev };
+    }
+    Begin(seconds, true);
+    coast_ = active_;
+    coastTau_ = tauSec;
+}
+
 void Crossfade::Retarget(const Pose& visible, float seconds)
 {
+    coast_ = false;
     if (visible.local.size() != frozen_.local.size()) { Begin(seconds, fromFrozen_); return; }
     if (&visible != &frozen_)
         for (size_t j = 0; j < frozen_.local.size(); j++) frozen_.local[j] = visible.local[j];
@@ -331,7 +407,20 @@ void Crossfade::Advance(float dtSec)
 {
     if (!active_ || !Finite(dtSec) || dtSec <= 0.f) return;
     elapsed_ += (double)dtSec;
-    if (elapsed_ >= (double)seconds_) { active_ = fromFrozen_ = false; }
+    if (elapsed_ >= (double)seconds_) { active_ = fromFrozen_ = false; coast_ = false; return; }
+    if (coast_ && fromFrozen_) {
+        // the source coasts: it moves on by vel * tau * (1 - exp(-t / tau)) from the retarget pose
+        const float tau = coastTau_;
+        const float k = tau * (1.f - std::exp(-(float)elapsed_ / tau));
+        for (size_t j = 0; j < frozen_.local.size(); j++) {
+            const Vec3& v = velR_[j];
+            const float w = std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
+            const JointPose& b = base_.local[j];
+            JointPose& f = frozen_.local[j];
+            f.r = w > 1e-7f ? Normalize(Mul(b.r, FromAxisAngle(Vec3{ v.x / w, v.y / w, v.z / w }, w * k))) : b.r;
+            f.t = Vec3{ b.t.x + velT_[j].x * k, b.t.y + velT_[j].y * k, b.t.z + velT_[j].z * k };
+        }
+    }
 }
 
 float Crossfade::Weight() const

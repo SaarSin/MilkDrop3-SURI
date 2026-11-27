@@ -134,6 +134,8 @@
     <ClCompile Include="..\vis_milk2\dance\compose.cpp" />
     <ClCompile Include="dance\test_planner.cpp" />
     <ClCompile Include="..\vis_milk2\dance\planner.cpp" />
+    <ClCompile Include="dance\test_flow.cpp" />
+    <ClCompile Include="..\vis_milk2\dance\flow.cpp" />
     <ClCompile Include="dance\test_runs.cpp" />
     <ClCompile Include="..\vis_milk2\dance\runs.cpp" />
     <ClCompile Include="dance\test_engine.cpp" />

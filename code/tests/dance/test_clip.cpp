@@ -217,7 +217,12 @@ TEST(TestBind_NeutralFromClip)
         const JointPose& a = bc.neutral.local[i];
         const JointPose& b = want.local[i];
         CHECK(Near(a.t.x, b.t.x, 1e-5f) && Near(a.t.y, b.t.y, 1e-5f) && Near(a.t.z, b.t.z, 1e-5f));
-        CHECK(Near(a.r.x, b.r.x, 1e-5f) && Near(a.r.y, b.r.y, 1e-5f) && Near(a.r.z, b.r.z, 1e-5f) && Near(a.r.w, b.r.w, 1e-5f));
+        // the hips-to-head chain loses its yaw (FaceNeutralForward, test TestBind_NeutralClipFacesFront); the rest is the clip
+        const std::string& nm = rig.joints[i].name;
+        const bool chain = nm == "mixamorig:Hips" || nm == "mixamorig:Spine" || nm == "mixamorig:Spine1" ||
+                           nm == "mixamorig:Spine2" || nm == "mixamorig:Neck" || nm == "mixamorig:Head";
+        if (chain) CHECK(AngleBetweenDeg(a.r, b.r) < 30.f);
+        else CHECK(Near(a.r.x, b.r.x, 1e-5f) && Near(a.r.y, b.r.y, 1e-5f) && Near(a.r.z, b.r.z, 1e-5f) && Near(a.r.w, b.r.w, 1e-5f));
         CHECK(Near(a.s.x, b.s.x, 1e-5f) && Near(a.s.y, b.s.y, 1e-5f) && Near(a.s.z, b.s.z, 1e-5f));
         if (AngleBetweenDeg(b.r, rest.local[i].r) > 0.1f) differsFromRest = true;
     }
