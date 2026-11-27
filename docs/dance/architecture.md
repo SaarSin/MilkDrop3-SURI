@@ -23,13 +23,16 @@ Phase 17 adds a pure C++ dance engine. The full design is in
   (the fade between runs and the frozen-pose retarget) (M4).
 - `planner`: phrase scores, the style choice with hysteresis, the run history and the fallback chain (M4).
 - `engine`: `DanceEngine`, which ties the modules together in one per-frame `Update` (M4).
+- `flow`: the flow dance's join graph (`content/dance/flow/graph.json`) and `FlowWalker`, which picks the next piece
+  (see "Flow dance" below).
 
 `code/vis_milk2/figure/` (figure layer):
 
 - `figure_model`: glTF/GLB loading with cgltf and the conversion to a `RigModel` (pure). CPU skinning
   comes in M5.
 - `figure_render_win32`: D3D9 drawing and model search (M5).
-- `figure_motion`: facing (pure, M5).
+- `figure_motion`: the neon colour and placement (pure, M5). The automatic sway and turn were removed (2026-11-10):
+  the figure faces the camera and turns only when the dance turns it.
 
 The loader rejects the whole file on non-finite data (vertex positions, inverse bind matrices, armature
 and rest transforms, key times and values) and on zero-length rest or key rotations, so nothing non-finite
@@ -92,9 +95,10 @@ How one frame's pose is made (spec 6-7, 9, 10.4, 13.1):
      global, so a parent's bend is inherited and never counter-rotated.
    - **13.1:** a joint with any non-finite input reverts to N (`NonFiniteCount()` counts it). N itself is
      sanitised in `Bind`, and H is `RigHeight(rig)` (1 when the height is not finite or not positive).
-5. **Post-processing, on the whole pose.** A speed limiter (`maxJointSpeedDegPerSec`, 720; the Hips
+5. **Post-processing, on the whole pose.** A speed limiter (`maxJointSpeedDegPerSec`, 3600 in `tuning.json`; the Hips
    translation at most 1 h/s in character space) followed by a first-order low-pass toward the limiter's
-   output (`smoothingSec`, 0.09 in `tuning.json`; the built-in default is 0.12). A `dt` of 0 or NaN holds
+   output (`smoothingSec`, 0.03 in `tuning.json`; the built-in default is 0.12). Both were loosened from 720 and
+   0.09 for the recorded dances, which move at the dancer's own speed. A `dt` of 0 or NaN holds
    the pose. `ResetFilter()` makes the next output the unfiltered result.
 
 M4 split `Compose` for the 8.5 crossfade (M3a final review, I4): `ComposeLayers` (no state, joint limits included),
@@ -121,8 +125,8 @@ throw nothing and touch no files (`TestEngine_LongSessionNoAllocation` counts he
 4. **The incoming run** is updated. Without a state change, its end (8.4) is checked first (`AtEnd` does not depend
    on the frame's `Update`), so a run that carries on is extended before its `Update` and the layer tails of its last
    play wrap into the next one (7.5). At its end the next run is planned: in `Normal` the
-   style is chosen with hysteresis (10.3) unless locked, and in `free-run` only `core` phrases tagged `free-run` are
-   played; in the other states the state's phrase is drawn again. It starts at the outgoing run's `EndBeat`, and the
+   style is chosen with hysteresis (10.3) unless locked, and in `free-run` the locked dance or the current style keeps
+   playing (there is no `core.free-run` phrase); in the other states the state's phrase is drawn again. It starts at the outgoing run's `EndBeat`, and the
    fade lasts `CrossfadeSeconds` of the incoming phrase (2 counts for the safe motion and neutral), fixed at its start
    (13.3).
    When the plan is the playing phrase (or safe motion) at the same `countRate`, the run is extended in place
@@ -157,6 +161,32 @@ throw nothing and touch no files (`TestEngine_LongSessionNoAllocation` counts he
 - **Not copyable or movable:** the run players and the composer point into the engine's own registry and binding.
 - **Start:** a `WarmUp` run at beat 0, faded in from the neutral pose over `stateFadeSec`.
 
+**Facing at the output:** `BindCharacter` measures the neutral pose's chest yaw against the rest pose
+(`ComputeFacing` in `bind.cpp`). When it is turned (the shipped `Idle_02` frame 0: chest −12.2°), `BoundCharacter`
+gets one turn about the world vertical, expressed in the Hips' parent frame (`facing`, `facingJoint`). The engine
+applies it to the Hips rotation and position of every output pose (`ApplyFacing`, after `PostProcess` and in
+`OutputNeutral`). The neutral and every motion stay as authored, so foot contact is unchanged. `Visible()` is the
+pose before the turn (for tests).
+
+**Dance lock and menu-only entries:** `SetPhrase` (or `SessionConfig::phraseId`) locks one dance: it starts at the
+next beat with a crossfade. A pool entry with `"menuOnly": true` is listed in the dance menu and plays when locked, but
+the planner never draws it and it does not count as a usable phrase of its style (the single recorded steps).
+
+**Tempo memory:** in `held`, a tracker tempo that matches the remembered `bpmS` or a musical ratio of it (1/2, 2/3,
+3/4, 4/3, 3/2, 2, within ±4 %) does not count toward `free-run`; silence, no tempo or an unrelated tempo does.
+
+**Flow dance** (`flow.*`; the engine's `SessionConfig::flow`, off in MilkDrop for now and on in the preview's flow
+runs): `tools/dance-lab/flow_build.py` cuts the recorded dances into 4-count pieces (`motions/flow/`) and writes a join
+graph: each piece's edges to pieces whose start pose is close to its end pose (the distance includes joint velocity),
+with the recording's own next piece as the `natural` edge. In `Normal` the engine plays one piece per run and asks
+`FlowWalker::Next` for the next one. The score of an edge is
+`exp(-dist / distScale) * (natural ? 3 : 1) * energy match * tempo match * style preference * novelty`; the draw is
+weighted among the 4 best edges. A jump (a non-natural edge) is drawn only when it is no farther than `distScale`
+while the natural successor is there, and not before the walk has stayed 16 counts in the current recording
+(`kFlowMinStayCounts`). A natural join plays on with no fade; other joins fade while the outgoing piece keeps
+dancing its own continuation; the root is pulled back softly toward the stage centre and the camera. `FlowTuning`
+holds the rest (`halfTime`: each count lasts two beats).
+
 **Determinism (PL2):** `code/tests/dance/fixtures/snapshots/engine-120s.txt` holds one line per second of a scripted
 120 s session with seed 42: `<second> <state> <phrase id> <fnv1a-64 of the output pose bytes, hex>`. It is produced by
 the Release x86 build. Regenerate it with `unit_tests.exe --write-golden` only when a change of output is intended,
@@ -166,7 +196,7 @@ and say so in the commit message.
 
 - **`FigureSession`** (`figure/figure_session.*`, pure) owns the model search, the model and `RigModel`, the content, the `BeatTracker`, the `DanceEngine`, the skinning buffers, the neon colour, the glow fade-in and the card data. `Load(modelsDir, danceDir)` does all the work and sizes every buffer; it never throws, and after a success it returns the cached result. Only `plugin.cpp` includes it (built as C++17; `plugin.h` forward-declares it and holds a pointer).
 - **The plugin's frame order** (`MyRenderFn`): `DoCustomSoundAnalysis` -> `FigureUpdate` (when the figure is on, or on the frame it turns off) -> `RenderFrame` / `CalmHoldFrame` -> `FigureDraw`. Inside `FigureSession::Update` the order is the one in "Per-frame order": `tracker.Add` -> one `tracker.Snapshot` -> `engine.Update`.
-- **The `dt` rule (ruling 4):** `dt` is the measured wall-clock time between displayed frames (QPC), not `1/fps` and not the calm-Speed clock, because the musical clock must follow real time. The first frame after a turn-on uses `dt = 0`. The plugin passes `dt` unchanged and the session sanitises it (`SanitizeDt`). Facing (the slow turn) uses the animation clock.
+- **The `dt` rule (ruling 4):** `dt` is the measured wall-clock time between displayed frames (QPC), not `1/fps` and not the calm-Speed clock, because the musical clock must follow real time. The first frame after a turn-on uses `dt = 0`. The plugin passes `dt` unchanged and the session sanitises it (`SanitizeDt`).
 - **The cadence (ruling 5):** `Update` runs on every displayed non-redraw frame. `Skin` and `Upload` run only on preset steps (at most 60 per second), and again when the vertex buffer is new after a device reset. `Draw` runs on every displayed frame, hold frames included, so above 60 fps the mesh lags one step behind.
 - **Turn-on and off:** nothing is loaded at start-up. The first turn-on loads; turning off stops the session and releases the renderer but keeps the model and content in memory. A failure turns the figure off, shows one `Figure: <reason>` toast and latches it until the user toggles again. Content errors also write `dance-errors.txt` next to `milk2.ini` (deleted after a successful load).
 - **Layer blend:** at a layer switch inside a phrase, the outgoing layer keeps a tail and the weights blend over `layerBlendCounts` (spec 7.5; see "Choreography (M4)").
@@ -212,7 +242,10 @@ The post-build step stages the content next to the exe (done in M5):
 
 ## Content
 
-- **Location:** the dance content lives in `content/dance/` (`index.json` plus the files it lists). The
+- **Location:** the dance content lives in `content/dance/` (`index.json` plus the files it lists).
+  `content/dance/local/` (git-ignored) may hold a second `index.json` with content whose licence forbids
+  redistribution; it is loaded on top when present (`SetLocalContentEnabled`) and `build.ps1 -Package` removes it from
+  the package. The
   spec 4.9 examples live on, unchanged, in `code/tests/dance/fixtures/content-good/` (the M1 tests use them).
 - **The shipped library (M3a, spec 19).** Every value is a starting point for the user's review.
   - **Track motions (8)**, all looping with cubic keys, `intensity {0.6, 1.0}` and a `fallback` (degrees):
@@ -228,7 +261,7 @@ The post-build step stages the content next to the exe (done in M5):
     `clip.walk` (Walking, 100), `clip.hiphop` (Hip_Hop_Dance, 95), `clip.house` (Joyful_Dance_with_Hand_Sway,
     124), `clip.peak` (Boom_Dance, 120) and `clip.run` (Running, 160; not in a phrase yet).
   - **Styles:** `house.style` (115-130), `hiphop.style` (70-110, `countRates [1, 0.5]`), `chillout.style`
-    (60-100) and `core.style` (`core.idle`, `core.warmup`, `core.peak`, `core.free-run`).
+    (60-100) and `core.style` (`core.idle`, `core.warmup`, `core.peak`; `core.free-run` was removed 2026-11-23).
   - **Phrases:** each dance style has a clip phrase, a track phrase (one main move; house and hip-hop add a
     `core.head-nod` accent at weight 0.5, bounded by the accent clamp) and one phrase with two primaries on
     disjoint regions (for example `house.jacking` on the body with `core.arm-wave` on the right arm).
@@ -245,6 +278,13 @@ The post-build step stages the content next to the exe (done in M5):
     beyond V1, M3a final review I3); "calm" (no track motion
     turns a joint faster than 360 deg/s at 130 BPM, before the speed limit); the dog rig can do only
     `core.head-nod`.
+- **Recorded dances.** Motions tagged `mocap` are motion-capture recordings: six Rokoko dances (`motions/rokoko/`,
+    whole looping dances in the House, Deep House, Hip-Hop and Chillout pools, their single steps menu-only) and the
+    AIST++ styles `aistpop.style` (80-100) and `aisthouse.style` (125-140), three phrases each. They travel on the
+    floor and move at the dancer's own speed, so the library's V1 and Calm rules skip them, and the engine's run-length
+    tests use a copy of the content without them (`HandMadeContentRoot`). Motions tagged `captured` (steps captured
+    from video by `tools/dance-lab/video_to_content.py`) must only keep finite poses and feet that never go through
+    the floor (`TestLibrary_CapturedSane`); none ship today.
 - **Index rule:** `index.json` lists every other `.json` file under the content root exactly once. An
   unlisted or duplicated file is an `INDEX_MISMATCH`. List order is the content order.
 - **Reading `dance-errors.txt`:** each line is `CODE file#pointer message`. `CODE` is one of the

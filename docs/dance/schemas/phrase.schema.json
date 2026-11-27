@@ -17,7 +17,7 @@
     "schemaVersion": { "type": "string", "pattern": "^3\\.[01]\\.[0-9]+$" },
     "id": { "$ref": "#/$defs/id" },
     "name": { "type": "string", "minLength": 1, "maxLength": 40, "description": "Shown in the figure's dance menu; default: derived from the id." },
-    "lengthCounts": { "type": "integer", "minimum": 4, "maximum": 64, "description": "Spike (recorded dances): any whole number of counts up to the motion limit." },
+    "lengthCounts": { "type": "integer", "minimum": 4, "maximum": 64, "description": "Any whole number of counts from 4 to 64 (recorded dances run up to 64)." },
     "tags": {
       "type": "array",
       "maxItems": 16,

@@ -191,8 +191,8 @@ A `core` style is never chosen by Auto and never appears in the Ctrl+6 cycle. It
 | `keyframes` | array of `{count, value}` | yes | — | 2–256. `count` is strictly increasing, from 0 to `durationCounts`, both included. `value` is 3 numbers. For a looping motion the first and last values must be equal (within 1e-4) |
 
 **Limits on values:**
-- each `rotationDeg` component is within ±90°;
-- each `translationH` component is within ±0.1.
+- each `rotationDeg` component is within ±180° (was ±90°; changed 2026-11-10 so the Hips can turn the whole body. A spin needs successive keys less than 180° apart: interpolation takes the short way between neighbouring keys);
+- each `translationH` component is within ±1 (was ±0.1; recorded dances travel on the floor).
 
 At most one track per joint and property in a motion.
 
@@ -215,7 +215,7 @@ At most one track per joint and property in a motion.
 | Field | Type | Req | Default | Range / rule |
 |---|---|---|---|---|
 | `schemaVersion`, `id` | string | yes | — | — |
-| `lengthCounts` | integer | yes | — | 4, 8, 16 or 32 |
+| `lengthCounts` | integer | yes | — | 4..64 (was 4, 8, 16 or 32; recorded dances run up to 64 counts) |
 | `tags` | array | no | `[]` | `idle`, `warmup`, `peak` and `free-run` are reserved for the `core` style |
 | `intensity` | number | no | 0.5 | 0..1 (section 10.4) |
 | `energy` | `{target, width}` | no | `{0.5, 1.0}` | As in 4.3 |
@@ -580,7 +580,7 @@ The smoothing runs last, so speed-limited steps are rounded too.
 | `locked` | conf ≥ `lockConf` | conf < `lockConf` | Full PLL, full intensity |
 | `soft` | `softConf` ≤ conf < `lockConf` | either side | PLL 0.5 /s; intensity × 0.8 |
 | `held` | conf < `softConf` | conf ≥ `softConf` | Keeps the last `bpmS`; no PLL; after `freeRunAfterSec` it goes to `free-run` |
-| `free-run` | `held` for `freeRunAfterSec` | conf ≥ `recoverConf` for `recoverSec` | The clock runs at `freeRunBpm`, approached with τ = 2 s. The planner picks only `free-run` phrases of the `core` style (section 12). Intensity × 0.5 |
+| `free-run` | `held` for `freeRunAfterSec` | conf ≥ `recoverConf` for `recoverSec` | The clock runs at `freeRunBpm`, approached with τ = 2 s. The dance goes on: a locked dance keeps playing, otherwise the current style's pool, with no style change (changed 2026-11-23: there is no `core.free-run` phrase any more). Intensity × 0.5. In `held`, a tracker tempo that matches the remembered `bpmS`, or a musical ratio of it (1/2, 2/3, 3/4, 4/3, 3/2, 2, within ±4 %), does not count toward `free-run` |
 
 The card shows `free` while in `free-run`.
 
@@ -748,7 +748,7 @@ The tracker is re-implemented from phase 16, where the design was proven.
 - **Precedence.** A higher state interrupts a lower one at any time. `Silence` interrupts everything. A `drop` is ignored in `Silence`, in `WarmUp` and in `Peak` itself; a second drop does not restart the timer.
 - **Leaving Peak and WarmUp.** They end on their timers, not at a phrase boundary.
 - **Back to Normal.** Returning to `Normal` runs the planner at once. The style is kept if it is still valid; otherwise it is chosen again with no hysteresis.
-- **Low confidence.** In `Normal`, `free-run` switches the planner to `free-run` phrases (8.2). In `WarmUp` and `Peak`, low confidence only changes the clock and intensity. Their phrases continue.
+- **Low confidence.** In `Normal`, `free-run` keeps the current style or locked dance on the free-running clock (8.2). In `WarmUp` and `Peak`, low confidence only changes the clock and intensity. Their phrases continue.
 - **Style lock (Ctrl+6).** It affects `Normal` only; `Silence`, `WarmUp` and `Peak` still apply. This is my call: the figure should still rest in silence.
 - **Missing core phrase.** If no usable `core` phrase exists for a state, the state plays the character's safe motion (13.2).
 
@@ -896,10 +896,7 @@ code/tests/dance/               tests; fixtures/{rigs,snapshots,content-good,con
 - **Placement:** about 65 % of the image height, centred, with the feet at 12 % above the bottom edge.
 - **Fade-in:** glow fades in over 0.5 s.
 
-**Facing:**
-- **Front:** a ±17.5° sway over 10 s.
-- **Turn:** one eased 5 s full turn every 75 s, which keeps it facing away less than 10 % of the time.
-- **Clock:** the animation clock, so the calm-motion Speed setting applies.
+**Facing** (changed by the user 2026-11-10 and 2026-11-26): there is no automatic sway or turn; the figure faces the camera and turns only when the dance content turns the body. The shipped model's neutral pose (`Idle_02`, frame 0) stands turned (chest about −12°), so at bind time the engine computes one turn about the vertical (`BoundCharacter::facing`) that brings the neutral chest to the camera, and applies it to the Hips of every output pose (rotation and position, in the Hips' parent frame). The neutral pose and every motion stay as authored, so footwork and floor contact do not change.
 
 **Shaking:** no pose or placement value may follow the raw bass. Phase 16's figure shook with the bass.
 
