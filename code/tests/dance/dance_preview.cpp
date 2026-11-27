@@ -56,6 +56,7 @@
 #include <cstring>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <string>
 #include <vector>
 
@@ -316,8 +317,11 @@ struct Exporter {
     // loopback buffer (audiobuf.cpp FltToInt), runs MilkDrop's FFT (plugin.cpp: Init(576, 512, -1)) and sums the
     // lower half of the spectrum into bass / mid / treb (DoCustomSoundAnalysis); then BeatTracker -> DanceEngine, as
     // FigureSession::Update. Records every 2nd frame (30 fps), the timeline, the clock's beats and a log line per second.
+    // trace (optional): MilkDrop's figure-trace.csv rows as {bass, mid, treb, dt} - the engine is fed those band levels
+    // and frame times instead of the audio (pcm is then unused), recorded at 30 fps of the trace's own time.
     bool ExportEngineAudio(const std::string& label, const std::string& audioFile, const std::vector<float>& pcm, int rate,
-                           const SessionConfig& cfg, std::string* json, std::string* log)
+                           const SessionConfig& cfg, std::string* json, std::string* log,
+                           const std::vector<float>* trace = nullptr)
     {
         DanceEngine eng;
         Diagnostics d;
@@ -331,9 +335,15 @@ struct Exporter {
         FFT fft;
         fft.Init(576, 512, -1);
         float wave[576], spec[512];
-        const double dt = 1.0 / 60.0;
-        const double dur = (double)pcm.size() / rate;
-        const long steps = (long)(dur / dt);
+        double dt = 1.0 / 60.0;
+        double dur = (double)pcm.size() / rate;
+        long steps = (long)(dur / dt);
+        if (trace) {
+            steps = (long)(trace->size() / 4);
+            dur = 0.0;
+            for (long k = 0; k < steps; k++) dur += (*trace)[k * 4 + 3];
+        }
+        double tTrace = 0.0, nextRec = 0.0;
         Pose out;
         std::vector<std::vector<JointPose> > rec;
         std::vector<double> beatTimes;
@@ -346,20 +356,29 @@ struct Exporter {
         char buf[512];
         log->append("t_s,tracker_bpm,tracker_conf,energy,silent,clock_mode,clock_bpm,state,style,phrase,fading\n");
         for (long k = 1; k <= steps; k++) {
-            const double t = k * dt;
-            const long end = (long)(t * rate);
-            for (int i = 0; i < 576; i++) {
-                const long idx = end - 576 + i;
-                const float s = (idx >= 0 && idx < (long)pcm.size()) ? pcm[idx] : 0.f;
-                const int q = s >= 1.f ? 127 : s < -1.f ? -128 : (int)(signed char)(s * 128);
-                wave[i] = (float)q;
-            }
-            memset(spec, 0, sizeof spec);
-            fft.time_to_frequency_domain(wave, spec);
             float imm[3];
-            for (int b = 0; b < 3; b++) {
-                imm[b] = 0.f;
-                for (int j = 512 * b / 6; j < 512 * (b + 1) / 6; j++) imm[b] += spec[j];
+            double t;
+            if (trace) {
+                const float* row = &(*trace)[(k - 1) * 4];
+                imm[0] = row[0]; imm[1] = row[1]; imm[2] = row[2];
+                dt = row[3];
+                tTrace += dt;
+                t = tTrace;
+            } else {
+                t = k * dt;
+                const long end = (long)(t * rate);
+                for (int i = 0; i < 576; i++) {
+                    const long idx = end - 576 + i;
+                    const float s = (idx >= 0 && idx < (long)pcm.size()) ? pcm[idx] : 0.f;
+                    const int q = s >= 1.f ? 127 : s < -1.f ? -128 : (int)(signed char)(s * 128);
+                    wave[i] = (float)q;
+                }
+                memset(spec, 0, sizeof spec);
+                fft.time_to_frequency_domain(wave, spec);
+                for (int b = 0; b < 3; b++) {
+                    imm[b] = 0.f;
+                    for (int j = 512 * b / 6; j < 512 * (b + 1) / 6; j++) imm[b] += spec[j];
+                }
             }
             tr.Add(imm[0], imm[1], imm[2], (float)dt);
             const MusicSnapshot snap = tr.Snapshot((float)reg.tuning.latencyMs);
@@ -376,7 +395,10 @@ struct Exporter {
                 log->append(buf);
                 nextLog += 1.0;
             }
-            if (k % 2) continue;
+            if (trace) {
+                if (t < nextRec) continue;
+                nextRec += 1.0 / 30.0;
+            } else if (k % 2) continue;
             const std::string state = DanceStateName(st.state), phrase = st.phraseId ? st.phraseId : "";
             if (entries == 0 || state != lastState || phrase != lastPhrase || st.fading != lastFading) {
                 if (entries++) timeline.push_back(',');
@@ -582,6 +604,40 @@ int ExportDanceMusic(int argc, char** argv)
     fwrite(log.data(), 1, log.size(), lf);
     fclose(lf);
     printf("dance-music: %.1f s of audio -> %s, log %s\n", pcm.size() / 44100.0, argv[3], argv[4]);
+    return 0;
+}
+
+// SURI (diagnostics): `--dance-trace <figure-trace.csv> <out-engine.json> <log.csv> <label> <seed> [flow]`: replays a
+// MilkDrop session from its figure-trace.csv (the band levels and frame times the tracker got) through the engine
+// with that session's seed (MilkDrop3.log "Figure: on, seed N"), classic unless "flow"; the same files as --dance-music.
+int ExportDanceTrace(int argc, char** argv)
+{
+    if (argc < 7) { fprintf(stderr, "usage: --dance-trace <figure-trace.csv> <out-engine.json> <log.csv> <label> <seed> [flow]\n"); return 2; }
+    std::ifstream in(argv[2]);
+    if (!in) { fprintf(stderr, "dance-trace: cannot read %s\n", argv[2]); return 2; }
+    std::vector<float> rows;
+    std::string line;
+    while (std::getline(in, line)) {
+        if (line.empty() || line[0] == '#' || line[0] == 't') continue;
+        float v[5];
+        if (sscanf(line.c_str(), "%f,%f,%f,%f,%f", &v[0], &v[1], &v[2], &v[3], &v[4]) != 5) continue;
+        rows.push_back(v[1]); rows.push_back(v[2]); rows.push_back(v[3]); rows.push_back(v[4]);
+    }
+    Exporter ex;
+    if (!ex.Init()) { fprintf(stderr, "dance-trace: %s\n", ex.error.c_str()); return 3; }
+    SessionConfig cfg; cfg.seed = std::strtoull(argv[6], nullptr, 10); cfg.activity = 0.65f;
+    cfg.flow = argc >= 8 && std::string(argv[7]) == "flow";
+    std::string clip, log;
+    const std::vector<float> none;
+    if (!ex.ExportEngineAudio(argv[5], "", none, 44100, cfg, &clip, &log, &rows)) { fprintf(stderr, "dance-trace: %s\n", ex.error.c_str()); return 4; }
+    const char* tail = ",\"model\":\"skeleton-30k-slim.glb\",\"activity\":0.65,\"clips\":[";
+    int rc = WritePreviewJson(argv[3], std::string("{\"format\":2") + tail + clip + "]}\n", 1);
+    if (rc) return rc;
+    FILE* lf = fopen(argv[4], "wb");
+    if (!lf) return 5;
+    fwrite(log.data(), 1, log.size(), lf);
+    fclose(lf);
+    printf("dance-trace: %zu frames -> %s, log %s\n", rows.size() / 4, argv[3], argv[4]);
     return 0;
 }
 

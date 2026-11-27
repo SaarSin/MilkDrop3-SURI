@@ -199,6 +199,7 @@ private:
     float rootYaw_ = 0.f, rootX_ = 0.f, rootZ_ = 0.f;
     bool lastJoinMoving_ = false;
     bool styleProvisional_ = false;   // p17-flow-tempo: the style was chosen before the clock locked
+    bool styleWithoutBeat_ = false;   // the style was chosen while the clock followed no beat (held or free-run)
 };
 
 } // namespace dance

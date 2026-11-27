@@ -13,6 +13,7 @@
 #include "dance/beat_tracker.h"
 #include "dance/engine.h"
 #include "dance/flow.h"
+#include "dance/planner.h"
 #include "figure/figure_model.h"
 
 #include <algorithm>
@@ -401,6 +402,50 @@ TEST(TestEngine_S5_LockKeepsSilence)
     CHECK(warmAfter);
     CHECK(normalHouseAfter);
     CHECK(!otherStyle);
+}
+
+// user 2026-11-28 (MilkDrop session at 135 BPM, replayed from its figure-trace.csv): AIST Pop (80-100) was chosen while
+// the clock was still free-running up to the tempo (78-88) and played on at 135, x1.5 its recorded speed - on real
+// music the tracker's confidence stays under lockConf (0.8), so the clock never locks and the style chosen before the
+// beat was found was never chosen again. A style chosen before the beat is chosen again once the clock follows a
+// beat (soft or locked), and then fits the tempo - also when the first plan after the beat is the return from a Peak
+// (01-house-124: Chillout chosen at 78 came back from the drop's Peak and played Rokoko with-drink at x1.44 for 28 s).
+TEST(TestEngine_StyleChosenAgainWhenTheBeatIsFound)
+{
+    for (int withDrop = 0; withDrop < 2; withDrop++) {
+        DanceEngine e;
+        CHECK(Setup(&e, HumanRig(), "skeleton-30k-slim.glb"));
+        e.Start(Session(5));
+        Music mu;
+        Pose out;
+        const float dt = 1.0f / 60.0f;
+        std::string early, late;
+        bool locked = false, peak = false;
+        double fitsAt = -1.0;   // the first time after the beat is found that a style fitting 135 dances
+        for (int f = 1; f <= 80 * 60; f++) {
+            const double t = f / 60.0;
+            // 0-2 s silence; 2-16 s a weak beat at 88 (the clock free-runs); then 135 at a confidence that never locks;
+            // withDrop: a drop at 17 s (a Peak while the style from before the beat is still the current one)
+            const bool silent = t <= 2.0, drop = withDrop && t > 17.0 && t <= 17.5;
+            const float bpm = t <= 16.0 ? 88.f : 135.f, conf = t <= 16.0 ? 0.3f : 0.65f;
+            e.Update(mu.Step(dt, bpm, conf, 0.6f, silent, drop), dt, &out);
+            const EngineStatus s = e.Status();
+            if (s.mode == TimingMode::Locked) locked = true;
+            if (s.state == DanceState::Peak && t > 16.0) peak = true;
+            if (s.state != DanceState::Normal || !s.styleId[0]) continue;
+            if (t <= 16.0) { early = s.styleId; continue; }
+            late = s.styleId;
+            const int si = e.Content().FindStyle(late);
+            if (fitsAt < 0.0 && si >= 0 && PhraseBpmFit(e.Content().styles[si], 135.f).value > 0.5f) fitsAt = t;
+        }
+        printf("  %s: style before the beat %s, after %s; a style that fits 135 from %.1f s (beat found at 16 s)\n",
+               withDrop ? "with a drop" : "no drop", early.c_str(), late.c_str(), fitsAt);
+        CHECK(!locked);
+        if (withDrop) CHECK(peak);
+        CHECK(fitsAt > 0.0);
+        // at the first plan once the clock follows the beat (after the Peak: when Normal returns), not after the hold
+        CHECK(fitsAt < 16.0 + (withDrop ? 16.0 : 10.0));
+    }
 }
 
 // 12: Silence plays core.idle, WarmUp core.warmup, a drop in Normal core.peak. SURI (user, 2026-11-23): there is no

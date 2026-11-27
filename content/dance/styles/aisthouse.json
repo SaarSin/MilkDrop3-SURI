@@ -3,11 +3,11 @@
   "id": "aisthouse.style",
   "name": "AIST House",
   "bpmRange": {
-    "min": 125,
-    "max": 140
+    "min": 62.5,
+    "max": 70
   },
   "countRates": [
-    1
+    0.5
   ],
   "energy": {
     "target": 0.7,

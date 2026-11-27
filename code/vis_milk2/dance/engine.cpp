@@ -150,6 +150,7 @@ void DanceEngine::Start(const SessionConfig& s)
     walker_.Reset();
     flowPiece_ = -1;
     styleProvisional_ = false;
+    styleWithoutBeat_ = false;
     rootYaw_ = rootX_ = rootZ_ = 0.f;
 
     // the first run: WarmUp (the state machine's start state) at beat 0, faded in from the neutral pose
@@ -209,15 +210,20 @@ PlanSource DanceEngine::PlanFor(DanceState st, bool returning, RunPlan* plan)
     // SURI (user, 2026-11-23; replaces 8.2's core free-run phrases): free-run in Normal keeps dancing - a locked dance
     // plays on, otherwise the current style's pool on the free-running clock; the style and its timers stay as they are
     const bool freeRun = clock_.Mode() == TimingMode::FreeRun;
+    const bool followsBeat = clock_.Mode() == TimingMode::Soft || clock_.Mode() == TimingMode::Locked;
 
     int next;
     if (lockedStyle_ >= 0) next = lockedStyle_;                       // a locked style skips 10.3
     else if (freeRun && style_ >= 0 && StyleHasUsablePhrase(style_)) next = style_;   // no style choice without a beat
+    else if (style_ >= 0 && styleProvisional_
+             && (clock_.Mode() == TimingMode::Locked || (followsBeat && styleWithoutBeat_)))
+        // p17-flow-tempo: chosen again once locked; user 2026-11-28: also once the clock follows a beat when the style
+        // was chosen with none, and before the return rule below (01-house-124: Chillout chosen at 78 came back from a
+        // Peak at 124 and was kept)
+        next = ChooseStyle(reg_, -1, 0, 0, bpmS, energy_, confidence_, t);
     else if (returning || style_ < 0)                                 // 12: keep it if still valid, else no hysteresis
         next = (style_ >= 0 && StyleHasUsablePhrase(style_))
              ? style_ : ChooseStyle(reg_, -1, 0, 0, bpmS, energy_, confidence_, t);
-    else if (styleProvisional_ && clock_.Mode() == TimingMode::Locked)
-        next = ChooseStyle(reg_, -1, 0, 0, bpmS, energy_, confidence_, t);   // p17-flow-tempo: chosen again once locked
     else next = ChooseStyle(reg_, style_, countsInStyle_, secondsInStyle_, bpmS, energy_, confidence_, t);
     if (next != style_) { style_ = next; countsInStyle_ = secondsInStyle_ = 0; }
     // p17-flow-tempo: a style chosen before the clock locked rests on a start-up tempo (04 chill-out at 80 read 86-90
@@ -225,6 +231,11 @@ PlanSource DanceEngine::PlanFor(DanceState st, bool returning, RunPlan* plan)
     if (lockedStyle_ >= 0) styleProvisional_ = false;
     else if (clock_.Mode() == TimingMode::Locked) styleProvisional_ = false;
     else if (next != -1 && (styleProvisional_ || countsInStyle_ == 0)) styleProvisional_ = true;
+    // user 2026-11-28: on real music the clock seldom locks (confidence under lockConf), so a style chosen with no beat
+    // at all (held or free-run: the clock gliding up to the tempo) is also chosen again at the first plan once the clock
+    // follows a beat (soft) - AIST Pop chosen at 78-88 played 18 s at 135, x1.5 its speed
+    if (lockedStyle_ >= 0 || followsBeat) styleWithoutBeat_ = false;
+    else if (next != -1 && (styleWithoutBeat_ || countsInStyle_ == 0)) styleWithoutBeat_ = true;
     // a locked dance: the phrase itself, at the style's count rate (an unusable one falls back to the style's pool)
     if (lockedPhrase_ >= 0 && lockedPhrase_ < (int)reg_.phrases.size() && lockedPhrase_ < (int)bc_.phraseUsable.size()
         && bc_.phraseUsable[lockedPhrase_]) {

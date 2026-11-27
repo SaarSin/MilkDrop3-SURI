@@ -563,10 +563,13 @@ def post_process(locq, dt, speed, tau, loops):
 
 # ---------------------------------------------------------------- the sources and their segments
 SOURCES = [
+# bpmRange is the tempo the counts play at (the engine fits bpmS * countRate into it). User 2026-11-28 (AIST House "too
+# fast" at 135): AIST House plays in half time - a count lasts two beats of 125-140 music, so its moves run at half the
+# recorded speed; AIST Pop plays at its own tempo (80-100) and in half time on 160-200 music.
     dict(file="gPO_sFM_cAll_d10_mPO1_ch02.pkl", ns="aistpop", slug="hit", name="AIST Pop", bpm=90,
-         bpmRange=(80, 100), genre="pop", phrase="hits"),
+         bpmRange=(80, 100), rates=[1, 0.5], genre="pop", phrase="hits"),
     dict(file="gHO_sFM_cAll_d19_mHO5_ch06.pkl", ns="aisthouse", slug="groove", name="AIST House", bpm=135,
-         bpmRange=(125, 140), genre="house", phrase="grooves"),
+         bpmRange=(62.5, 70), rates=[0.5], genre="house", phrase="grooves"),
 ]
 FPS = 60
 SEG = 8          # counts per segment
@@ -1106,9 +1109,9 @@ def phrase_json(pid, a, b, tags):
                                   {"motion": b, "role": "primary", "start": 8, "end": 16}]}, indent=2) + "\n"
 
 
-def style_json(sid, name, bpm_range, phrases):
+def style_json(sid, name, bpm_range, rates, phrases):
     return json.dumps({"schemaVersion": "3.1.0", "id": sid, "name": name,
-                       "bpmRange": {"min": bpm_range[0], "max": bpm_range[1]}, "countRates": [1],
+                       "bpmRange": {"min": bpm_range[0], "max": bpm_range[1]}, "countRates": rates,
                        "energy": {"target": 0.7, "width": 1},
                        "phrasePool": [{"phrase": p, "weight": 1} for p in phrases]}, indent=2) + "\n"
 
@@ -1231,7 +1234,7 @@ def main():
                 add["phrases"].append(rel)
             rel = "styles/%s.json" % src["ns"]
             with open(os.path.join(dance, rel), "w", encoding="utf-8", newline="\n") as f:
-                f.write(style_json(src["ns"] + ".style", src["name"], src["bpmRange"], [pa, pb, pc]))
+                f.write(style_json(src["ns"] + ".style", src["name"], src["bpmRange"], src["rates"], [pa, pb, pc]))
             add["styles"].append(rel)
     if a.write:
         write_index(os.path.join(dance, "index.json"), add)

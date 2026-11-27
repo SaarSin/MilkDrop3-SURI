@@ -22,6 +22,8 @@ int DanceProbe();
 int BeatReplay(int argc, char** argv);
 // dance/dance_preview.cpp (spike): `unit_tests.exe --dance-music <in.f32> <out.json> <log.csv> <label> <audio> [style]`
 int ExportDanceMusic(int argc, char** argv);
+// dance/dance_preview.cpp (diagnostics): `unit_tests.exe --dance-trace <figure-trace.csv> <out.json> <log.csv> <label> <seed> [flow]`
+int ExportDanceTrace(int argc, char** argv);
 namespace dance { void SetLocalContentEnabled(bool on); }
 
 int main(int argc, char** argv) {
@@ -33,6 +35,8 @@ int main(int argc, char** argv) {
         return DanceProbe();
     if (argc >= 2 && strcmp(argv[1], "--dance-music") == 0)
         return ExportDanceMusic(argc, argv);
+    if (argc >= 2 && strcmp(argv[1], "--dance-trace") == 0)
+        return ExportDanceTrace(argc, argv);
     if (argc >= 2 && strcmp(argv[1], "--beat-replay") == 0)
         return BeatReplay(argc, argv);
     if (argc >= 2 && strcmp(argv[1], "--write-golden") == 0)

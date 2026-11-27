@@ -7,7 +7,8 @@
     "max": 100
   },
   "countRates": [
-    1
+    1,
+    0.5
   ],
   "energy": {
     "target": 0.7,
