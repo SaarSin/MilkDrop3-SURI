@@ -491,7 +491,9 @@ TEST(TestLibrary_CapturedSane)
         if (!finite || sink > 0.01f) { printf("  Captured SINK FAIL %s\n", m.id.c_str()); CHECK(false); }
         if (ground > 0.01f) { printf("  Captured FLOAT FAIL %s (never touches the floor)\n", m.id.c_str()); CHECK(false); }
     }
-    CHECK(checked >= 10);
+    // the shipped library has no captured steps (user 2026-11-27: the Video House steps, captured from a tutorial video
+    // with no licence, stay on suri/p17-video-house); the rule stays for captured content added later
+    printf("  captured steps checked: %d\n", checked);
 }
 
 TEST(TestLibrary_PhrasesV1)
