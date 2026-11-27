@@ -1481,6 +1481,64 @@ TEST(TestFlow_LockedDanceUnchanged)
     CHECK(normal > 20 * 60 && other == 0);
 }
 
+// flow plan Task 6: at a steady tempo the style holds while the energy swings (loud and quiet passages)
+TEST(TestFlow_StyleHolds)
+{
+    DanceEngine e;
+    CHECK(Setup(&e, HumanRig(), "skeleton-30k-slim.glb"));
+    e.Start(FlowSession(41));
+    Music mu;
+    Pose out;
+    const float dt = 1.0f / 60.0f;
+    std::string first;
+    int changes = 0;
+    for (int f = 1; f <= 90 * 60; f++) {
+        const double t = f / 60.0;
+        const float energy = ((int)(t / 8.0) % 2) ? 0.9f : 0.3f;
+        e.Update(mu.Step(dt, 124.f, 0.9f, energy), dt, &out);
+        const EngineStatus s = e.Status();
+        if (s.state != DanceState::Normal || !s.styleId[0]) continue;
+        if (first.empty()) first = s.styleId;
+        else if (first != s.styleId) { changes++; first = s.styleId; }
+    }
+    printf("  flow at 124 BPM, energy 0.3/0.9 every 8 s: style %s, %d changes\n", first.c_str(), changes);
+    CHECK(!first.empty());
+    CHECK(changes == 0);
+}
+
+// flow plan Task 6: a tempo change moves the style once (not back and forth), at a piece boundary
+TEST(TestFlow_StyleChangesOnTempo)
+{
+    DanceEngine e;
+    CHECK(Setup(&e, HumanRig(), "skeleton-30k-slim.glb"));
+    e.Start(FlowSession(42));
+    Music mu;
+    Pose out;
+    const float dt = 1.0f / 60.0f;
+    std::string cur;
+    int changes = 0, piece = -1;
+    bool midPiece = false;
+    for (int f = 1; f <= 90 * 60; f++) {
+        const double t = f / 60.0;
+        e.Update(mu.Step(dt, t <= 30.0 ? 124.f : 92.f, 0.9f, 0.6f), dt, &out);
+        const EngineStatus s = e.Status();
+        const int p = e.FlowRoot().piece;
+        const bool newPiece = p != piece;
+        piece = p;
+        if (s.state != DanceState::Normal || !s.styleId[0]) continue;
+        if (cur.empty()) { cur = s.styleId; continue; }
+        if (cur != s.styleId) {
+            changes++;
+            if (!newPiece) midPiece = true;
+            printf("  style %s -> %s at %.1f s\n", cur.c_str(), s.styleId, t);
+            cur = s.styleId;
+        }
+    }
+    printf("  flow 124 -> 92 BPM at 30 s: %d style changes\n", changes);
+    CHECK(changes == 1);
+    CHECK(!midPiece);
+}
+
 // Auto flow never drops to Classic, even when the detected style has no recordings (trance at 140 BPM)
 TEST(TestFlow_AutoNeverClassic)
 {
