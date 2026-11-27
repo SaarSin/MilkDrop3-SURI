@@ -184,7 +184,7 @@ a preview clip and a per-second log, so a session the user saw can be measured f
 **Tempo memory:** in `held`, a tracker tempo that matches the remembered `bpmS` or a musical ratio of it (1/2, 2/3,
 3/4, 4/3, 3/2, 2, within ±4 %) does not count toward `free-run`; silence, no tempo or an unrelated tempo does.
 
-**Flow dance** (`flow.*`; the engine's `SessionConfig::flow`, off in MilkDrop for now and on in the preview's flow
+**Flow dance** (`flow.*`; the engine's `SessionConfig::flow`; MilkDrop's default, View > Figure > Dance mode, `bFigureFlow`; on in the preview's flow
 runs): `tools/dance-lab/flow_build.py` cuts the recorded dances into 4-count pieces (`motions/flow/`) and writes a join
 graph: each piece's edges to pieces whose start pose is close to its end pose (the distance includes joint velocity),
 with the recording's own next piece as the `natural` edge. In `Normal` the engine plays one piece per run and asks
