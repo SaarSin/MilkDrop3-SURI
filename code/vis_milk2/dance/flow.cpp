@@ -213,17 +213,21 @@ FlowPick FlowWalker::Next(const FlowGraph& g, int current, const std::string& st
         int top[kFlowTopK];
         double topS[kFlowTopK];
         int nTop = 0;
-        for (int k = 0; k < count; k++) {
-            const double s = score(k);
-            if (!(s > 0.0)) continue;
-            int at;
-            if (nTop < kFlowTopK) at = nTop++;
-            else if (s > topS[kFlowTopK - 1]) at = kFlowTopK - 1;
-            else continue;
-            while (at > 0 && topS[at - 1] < s) { top[at] = top[at - 1]; topS[at] = topS[at - 1]; at--; }
-            top[at] = k;
-            topS[at] = s;
-        }
+        // flow plan Task 8 (ten-minute run: with-drink 09 -> 10 -> 11 -> 09, a loop): a piece played within 16 counts
+        // (Novelty < 0.5) takes part only when no other edge scores - pass 0 leaves it out, pass 1 is the fallback
+        for (int pass = 0; pass < 2 && nTop == 0; pass++)
+            for (int k = 0; k < count; k++) {
+                if (pass == 0 && Novelty(target(k)) < 0.5f) continue;
+                const double s = score(k);
+                if (!(s > 0.0)) continue;
+                int at;
+                if (nTop < kFlowTopK) at = nTop++;
+                else if (s > topS[kFlowTopK - 1]) at = kFlowTopK - 1;
+                else continue;
+                while (at > 0 && topS[at - 1] < s) { top[at] = top[at - 1]; topS[at] = topS[at - 1]; at--; }
+                top[at] = k;
+                topS[at] = s;
+            }
         if (nTop > 0) {
             double sum = 0;
             for (int i = 0; i < nTop; i++) sum += topS[i];

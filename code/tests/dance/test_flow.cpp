@@ -77,7 +77,17 @@ TEST(TestFlow_WalkerNovelty)
         if (w.Next(g, 0, "", false, 0.3f, &rng).piece == 1) same++;
     }
     printf("  novelty: a-01 again in %d of 500\n", same);
-    CHECK(same < 50);
+    // flow plan Task 8 (ten-minute run: with-drink 09 -> 10 -> 11 -> 09, a loop): a piece played within 16 counts is
+    // never drawn while another edge scores; it stays the way out when it is the only edge
+    CHECK(same == 0);
+    int only = 0;
+    for (int i = 0; i < 100; i++) {
+        FlowWalker w;
+        SeededRandom rng(300 + i);
+        w.Played(3, 4.f);   // b-00 just played: b-01's only edge goes to it
+        if (w.Next(g, 4, "", false, 0.3f, &rng).piece == 3) only++;
+    }
+    CHECK(only == 100);
 }
 
 TEST(TestFlow_WalkerLockedStyle)

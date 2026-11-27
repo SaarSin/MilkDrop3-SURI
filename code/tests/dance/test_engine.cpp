@@ -1539,6 +1539,82 @@ TEST(TestFlow_StyleChangesOnTempo)
     CHECK(!midPiece);
 }
 
+// flow plan Task 8: ten minutes of flow at 90, 124 and 140 BPM (Auto, steady music): no piece again within 16 counts,
+// no joint faster at a join than 1.5 x the 99th percentile inside pieces, the root stays on the stage and near the
+// camera, and the style never changes at a constant tempo
+TEST(TestFlow_LongRunAcceptance)
+{
+    const float tempos[3] = { 90.f, 124.f, 140.f };
+    for (float bpm : tempos) {
+        DanceEngine e;
+        CHECK(Setup(&e, HumanRig(), "skeleton-30k-slim.glb"));
+        e.Start(FlowSession(50 + (uint64_t)bpm));
+        Music mu;
+        Pose out, prev;
+        const float dt = 1.0f / 30.0f;
+        std::vector<double> lastEnd(e.Flow().pieces.size(), -1e9);   // the beat each piece last finished
+        std::vector<float> inside, atJoin;
+        std::string style;
+        int pieces = 0, repeats = 0, styleChanges = 0, piece = -1, sinceJoin = 99;
+        double pieceStart = 0.0, headSum = 0.0, worstHead = 0.0;
+        int headN = 0;
+        float worstR = 0.f;
+        bool havePrev = false;
+        for (int f = 1; f <= 10 * 60 * 30; f++) {
+            e.Update(mu.Step(dt, bpm, 0.9f, 0.6f), dt, &out);
+            const EngineStatus s = e.Status();
+            const FlowRootInfo r = e.FlowRoot();
+            const double beat = e.BeatPosition();
+            if (s.state != DanceState::Normal || !s.flow || f < 20 * 30) { havePrev = false; piece = -1; continue; }
+            if (style.empty()) style = s.styleId;
+            else if (style != s.styleId) { styleChanges++; style = s.styleId; }
+            worstR = std::max(worstR, std::sqrt(r.x * r.x + r.z * r.z));
+            headSum += r.yawDeg; headN++;
+            if (headN == (int)(8 * 60.0 / bpm * 30.0)) {   // the mean root heading over 8 counts
+                worstHead = std::max(worstHead, std::fabs(headSum / headN));
+                headSum = 0.0; headN = 0;
+            }
+            if (r.piece != piece) {
+                if (piece >= 0) lastEnd[piece] = beat;
+                if (r.piece >= 0 && r.piece < (int)lastEnd.size() && beat - lastEnd[r.piece] < 16.0 - 0.05) {   // the 16-count boundary itself is fine
+                    repeats++;
+                    const FlowPiece& a = e.Flow().pieces[piece >= 0 ? piece : r.piece];
+                    const FlowPiece& b = e.Flow().pieces[r.piece];
+                    printf("    again: %s -> %s, %.1f counts after it last ended (%zu edges from %s)\n", a.id.c_str(),
+                           b.id.c_str(), beat - lastEnd[r.piece], a.edges.size(), a.id.c_str());
+                }
+                pieces++;
+                piece = r.piece;
+                pieceStart = beat;
+                sinceJoin = 0;
+            } else sinceJoin++;
+            if (havePrev) {
+                float m = 0.f;
+                for (size_t j = 0; j < out.local.size(); j++)
+                    m = std::max(m, (float)(AngleBetweenDeg(prev.local[j].r, out.local[j].r) / dt));
+                (sinceJoin <= 2 ? atJoin : inside).push_back(m);
+            }
+            prev = out;
+            havePrev = true;
+        }
+        (void)pieceStart;
+        std::sort(inside.begin(), inside.end());
+        const float p99 = inside.empty() ? 0.f : inside[(size_t)(inside.size() * 0.99)];
+        const float joinMax = atJoin.empty() ? 0.f : *std::max_element(atJoin.begin(), atJoin.end());
+        printf("  %3.0f BPM: %d pieces, %d again within 16 counts; joint speed at joins max %.0f vs inside p99 %.0f deg/s;"
+               " root radius max %.2f H, heading (8-count mean) max %.0f deg; style %s, %d changes\n",
+               bpm, pieces, repeats, joinMax, p99, worstR, worstHead, style.c_str(), styleChanges);
+        CHECK(pieces > 50);
+        CHECK(repeats == 0);
+        CHECK(joinMax <= 1.5f * p99);
+        CHECK(worstR <= FlowTuning{}.radiusH + 0.3f);
+        // soft limits: past headingMaxDeg the root turns back at limitTurnDegPerSec instead of a clamp (no snap), so the
+        // 8-count mean may pass it by a few degrees
+        CHECK(worstHead <= FlowTuning{}.headingMaxDeg + 5.f);
+        CHECK(styleChanges == 0);
+    }
+}
+
 // Auto flow never drops to Classic, even when the detected style has no recordings (trance at 140 BPM)
 TEST(TestFlow_AutoNeverClassic)
 {
