@@ -99,6 +99,16 @@ if ($Package -or $StageOnly) {
         Copy-Item -LiteralPath (Join-Path $root "code\resources\Milkdrop2\$d2") -Destination $m2 -Recurse
     }
     Copy-Item -LiteralPath (Join-Path $root 'content\textures') -Destination $m2 -Recurse
+    # Dance content, the allow-listed model(s) and the model licence (at the root and next to the models).
+    # Only the files in content\models\SHIPPED.txt ship (the same list the dev post-build uses), so a local,
+    # untracked or unlicensed .glb can never be packaged by accident; a new character is a one-line edit there.
+    Copy-Item -LiteralPath (Join-Path $root 'content\MODELS-LICENSE.md') -Destination $stage
+    Copy-Item -LiteralPath (Join-Path $root 'content\dance') -Destination (Join-Path $m2 'dance') -Recurse
+    # content\dance\local is local-only dance content (git-ignored, licences that forbid redistribution): never packaged
+    $danceLocal = Join-Path $m2 'dance\local'
+    if (Test-Path -LiteralPath $danceLocal) { Remove-Item -LiteralPath $danceLocal -Recurse -Force }
+    if (Test-Path -LiteralPath $danceLocal) { throw "dance\local could not be removed from the package stage" }
+    & (Join-Path $root 'tools\stage-models.ps1') -Dest (Join-Path $m2 'models') | Out-Null
     $presetsSrc = Join-Path $root 'content\presets'
     if ($PresetSet -eq 'Curated') {
         $pdst = Join-Path $m2 'presets'

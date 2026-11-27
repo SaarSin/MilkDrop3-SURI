@@ -3,6 +3,7 @@
 // SURI: command table - see commands.h.
 
 #include "commands.h"
+#include <cstdio>
 
 static const KeyBinding g_keyBindings[] = {
     { KeyScope::Char, 'h', Cmd::PresetNext },
@@ -49,6 +50,9 @@ static const KeyBinding g_keyBindings[] = {
     { KeyScope::VKeyCtrl, '0', Cmd::CalmReset },
     { KeyScope::VKeyCtrl, '9', Cmd::CalmMeterToggle },       // SURI: calm meter (phase 15)
     { KeyScope::VKeyCtrl, '7', Cmd::CalmApplySuggestion },
+    { KeyScope::VKeyCtrl, '5', Cmd::FigureToggle },          // SURI: dancing figure (phase 17)
+    { KeyScope::VKeyCtrl, '6', Cmd::FigureStyleLockCycle },
+    { KeyScope::VKeyCtrlShift, '5', Cmd::FigureGlobalToggle },
     { KeyScope::VKeyCtrlShift, VK_OEM_PLUS, Cmd::SpeedUp },
     { KeyScope::VKeyCtrlShift, VK_ADD, Cmd::SpeedUp },
     { KeyScope::VKeyCtrlShift, VK_OEM_MINUS, Cmd::SpeedDown },
@@ -187,7 +191,35 @@ CmdState QueryState(Cmd c, const AppSnapshot& s)
         st.enabled = s.hasPresetFile && !s.textEditActive && !s.inputModeOpen; st.checked = s.calmMeterOn; break;
     case Cmd::CalmApplySuggestion:
         st.enabled = s.hasPresetFile && !s.textEditActive && !s.inputModeOpen && s.calmMeterOn; break;
+    // SURI: dancing figure. All need a model and no list, menu or prompt with the keys (ruling 23);
+    // the per-preset ones also a preset file; the style ones a running figure (ruling 10).
+    case Cmd::FigureToggle:
+    case Cmd::FigurePresetFollow: case Cmd::FigurePresetOn: case Cmd::FigurePresetOff:
+        st.enabled = s.figureHasModel && s.hasPresetFile && !s.textEditActive && !s.inputModeOpen;
+        if (c == Cmd::FigurePresetFollow) st.checked = s.figurePreset != 0 && s.figurePreset != 1;
+        if (c == Cmd::FigurePresetOn)     st.checked = s.figurePreset == 1;
+        if (c == Cmd::FigurePresetOff)    st.checked = s.figurePreset == 0;
+        break;
+    case Cmd::FigureGlobalToggle:
+        st.enabled = s.figureHasModel && !s.textEditActive && !s.inputModeOpen; st.checked = s.figureGlobal; break;
+    case Cmd::FigureActivityLow: case Cmd::FigureActivityMedium: case Cmd::FigureActivityHigh:
+        st.enabled = s.figureHasModel && !s.textEditActive && !s.inputModeOpen;
+        st.checked = s.figureActivity == FigureActivityOf(c); break;
+    case Cmd::FigureStyleLockCycle:
+    case Cmd::FigureStyleAuto:
+    case Cmd::FigureStyle0: case Cmd::FigureStyle1: case Cmd::FigureStyle2: case Cmd::FigureStyle3:
+    case Cmd::FigureStyle4: case Cmd::FigureStyle5: case Cmd::FigureStyle6: case Cmd::FigureStyle7:
+        st.enabled = s.figureHasModel && s.figureOn && !s.textEditActive && !s.inputModeOpen;
+        if (c != Cmd::FigureStyleLockCycle) st.checked = s.figureStyleLock == FigureStyleSlotOf(c) && s.figureDanceLock < 0;
+        break;
     default: break;
+    }
+    {
+        int ds, di;
+        if (FigureDanceOf(c, &ds, &di)) {
+            st.enabled = s.figureHasModel && s.figureOn && !s.textEditActive && !s.inputModeOpen;
+            st.checked = s.figureStyleLock == ds && s.figureDanceLock == di;
+        }
     }
 
     if (SpriteBlendOf(c) >= 0) {
@@ -257,4 +289,110 @@ AutoChangeStep NextAutoChange(float currentSeconds)
         if (steps[i].seconds == currentSeconds)
             return steps[(i + 1) % n];
     return steps[2];
+}
+
+bool CmdVisible(Cmd c, const AppSnapshot& s)
+{
+    int ds, di;
+    if (FigureDanceOf(c, &ds, &di)) return ds < s.figureStyleCount && di < s.figureDanceCount[ds];
+    int slot = FigureStyleSlotOf(c);
+    return slot < 0 || slot < s.figureStyleCount;
+}
+
+bool FigureDanceOf(Cmd c, int* style, int* dance)
+{
+    if (c < Cmd::FigureDanceFirst || c > Cmd::FigureDanceLast) return false;
+    const int k = (int)((unsigned)c - (unsigned)Cmd::FigureDanceFirst);
+    if (style) *style = k / kFigureDanceSlots;
+    if (dance) *dance = k % kFigureDanceSlots;
+    return true;
+}
+
+Cmd FigureDanceCmd(int style, int dance)
+{
+    if (style < 0 || style >= 8 || dance < 0 || dance >= kFigureDanceSlots) return Cmd::None;
+    return (Cmd)((unsigned)Cmd::FigureDanceFirst + (unsigned)(style * kFigureDanceSlots + dance));
+}
+
+std::wstring DanceLockMessage(const std::wstring& styleName, const std::wstring& danceName)
+{
+    return L"Figure: " + styleName + L" - " + danceName + L" (locked)";
+}
+
+int FigureNextPresetSetting(int current)
+{
+    if (current == 1) return 0;
+    if (current == 0) return -1;
+    return 1;
+}
+
+bool FigureEffective(int presetSetting, bool global)
+{
+    if (presetSetting == 0 || presetSetting == 1)
+        return presetSetting == 1;
+    return global;
+}
+
+std::wstring FigurePresetMessage(int presetSetting, bool global)
+{
+    if (presetSetting == 1) return L"Figure: on (this preset)";
+    if (presetSetting == 0) return L"Figure: off (this preset)";
+    return global ? L"Figure: follow global (on)" : L"Figure: follow global (off)";
+}
+
+std::wstring FigureGlobalMessage(bool global, int presetSetting)
+{
+    std::wstring msg = global ? L"Figure: on" : L"Figure: off";
+    if (presetSetting == 1 && !global) msg += L" (this preset: on)";
+    else if (presetSetting == 0 && global) msg += L" (this preset: off)";
+    return msg;
+}
+
+int NextStyleLock(int current, int styleCount)
+{
+    if (styleCount <= 0) return -1;
+    if (current < -1 || current >= styleCount) return -1;
+    return current + 1 < styleCount ? current + 1 : -1;
+}
+
+int FigureStyleSlotOf(Cmd c)
+{
+    if (c == Cmd::FigureStyleAuto) return -1;
+    if (c >= Cmd::FigureStyle0 && c <= Cmd::FigureStyle7)
+        return (int)((unsigned)c - (unsigned)Cmd::FigureStyle0);
+    return -2;
+}
+
+int FigureActivityOf(Cmd c)
+{
+    if (c >= Cmd::FigureActivityLow && c <= Cmd::FigureActivityHigh)
+        return (int)((unsigned)c - (unsigned)Cmd::FigureActivityLow);
+    return -1;
+}
+
+std::wstring StyleLockMessage(int lock, const std::wstring& styleName)
+{
+    if (lock < 0) return L"Figure: style Auto";
+    return L"Figure: style " + styleName + L" (locked)";
+}
+
+std::wstring FigureCardLine(const FigureCard& c)
+{
+    static const wchar_t* const kStates[] = { L"", L"Silence", L"Warm-up", L"Peak" };
+    const std::wstring dot = L" \u00B7 ";   // middle dot
+    std::wstring s = L"Figure: ";
+    s += (c.state >= 1 && c.state <= 3) ? std::wstring(kStates[c.state]) : c.style;
+    if (c.state == 0 && !c.phrase.empty())
+        s += dot + c.phrase;
+    int bpm = (int)(c.bpm + 0.5f);
+    if (c.bpm > 0.0f && bpm > 0)
+        s += dot + std::to_wstring(bpm) + L" BPM";
+    if (c.freeRun) s += dot + L"free";
+    if (c.locked)  s += L" (locked)";
+    if (c.trackerConf >= 0.0f) {   // SURI (spike, diagnostics): what the beat tracker hears
+        wchar_t buf[64];
+        swprintf_s(buf, L"  [beat %d BPM, conf %.2f]", (int)(c.trackerBpm + 0.5f), c.trackerConf);
+        s += buf;
+    }
+    return s;
 }

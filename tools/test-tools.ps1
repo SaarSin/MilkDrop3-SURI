@@ -116,6 +116,137 @@ function Test-Package_Curated {
     Assert ($got -eq $want) "presets in stage $got, in curated.txt $want"
 }
 
+function Get-RelHashes([string]$dir) {
+    $base = (Resolve-Path -LiteralPath $dir).Path.TrimEnd('\')
+    $h = @{}
+    foreach ($f in Get-ChildItem -LiteralPath $base -Recurse -File -Force) {
+        $h[$f.FullName.Substring($base.Length + 1).ToLowerInvariant()] = (Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256).Hash
+    }
+    return $h
+}
+function Assert-ShippedModelAndLicence([string]$stage) {
+    $m = 'skeleton\skeleton-30k-slim.glb'
+    $dst = Join-Path $stage "plugins\Milkdrop2\models\$m"
+    Assert (Test-Path -LiteralPath $dst -PathType Leaf) "model missing in stage: $dst"
+    $want = (Get-FileHash -LiteralPath (Join-Path $script:Repo "content\models\$m") -Algorithm SHA256).Hash
+    Assert ((Get-FileHash -LiteralPath $dst -Algorithm SHA256).Hash -eq $want) 'staged model differs from source'
+    foreach ($l in 'MODELS-LICENSE.md', 'plugins\Milkdrop2\models\MODELS-LICENSE.md') {
+        Assert (Test-Path -LiteralPath (Join-Path $stage $l) -PathType Leaf) "licence missing in stage: $l"
+    }
+}
+function Test-Package_DanceContent {
+    if (-not (Have-BuildOutput)) { return 'SKIP' }
+    $s = Get-StageDir
+    $r = Run-Build @('-StageOnly')
+    Assert ($r.Exit -eq 0) "exit $($r.Exit): $($r.Out)"
+    $src = Get-RelHashes (Join-Path $script:Repo 'content\dance')
+    $dst = Get-RelHashes (Join-Path $s.Stage 'plugins\Milkdrop2\dance')
+    Assert ($src.Count -gt 0) 'content\dance is empty'
+    Assert ($src.Count -eq $dst.Count) "dance files in stage $($dst.Count), in content $($src.Count)"
+    foreach ($k in $src.Keys) {
+        Assert ($dst.ContainsKey($k)) "dance file missing in stage: $k"
+        Assert ($dst[$k] -eq $src[$k]) "dance file differs in stage: $k"
+    }
+}
+function Test-Package_ModelAndLicence {
+    if (-not (Have-BuildOutput)) { return 'SKIP' }
+    $s = Get-StageDir
+    $r = Run-Build @('-StageOnly')
+    Assert ($r.Exit -eq 0) "exit $($r.Exit): $($r.Out)"
+    Assert-ShippedModelAndLicence $s.Stage
+}
+function Test-Package_OnlyShippedModels {
+    if (-not (Have-BuildOutput)) { return 'SKIP' }
+    $dir = Join-Path $script:Repo 'content\models\zz-local'
+    $file = Join-Path $dir 'extra.glb'
+    $madeDir = $false; $madeFile = $false
+    try {
+        if (-not (Test-Path -LiteralPath $file)) {
+            if (-not (Test-Path -LiteralPath $dir)) { [void](New-Item -ItemType Directory -Path $dir); $madeDir = $true }
+            [IO.File]::WriteAllBytes($file, [byte[]](1, 2, 3)); $madeFile = $true
+        }
+        $s = Get-StageDir
+        $r = Run-Build @('-StageOnly')
+        Assert ($r.Exit -eq 0) "exit $($r.Exit): $($r.Out)"
+        $glbs = @(Get-ChildItem -LiteralPath $s.Stage -Recurse -File -Filter *.glb)
+        Assert ($glbs.Count -eq 1) "glb files in stage: $($glbs.Count) ($($glbs.FullName -join ', '))"
+        Assert ($glbs[0].Name -eq 'skeleton-30k-slim.glb') "unexpected glb in stage: $($glbs[0].FullName)"
+    }
+    finally {
+        if ($madeFile) { Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue }
+        if ($madeDir) { Remove-Item -LiteralPath $dir -Force -ErrorAction SilentlyContinue }
+    }
+}
+function Test-Package_CuratedHasDance {
+    if (-not (Have-BuildOutput)) { return 'SKIP' }
+    $s = Get-StageDir
+    $r = Run-Build @('-StageOnly', '-PresetSet', 'Curated')
+    Assert ($r.Exit -eq 0) "exit $($r.Exit): $($r.Out)"
+    Assert (Test-Path -LiteralPath (Join-Path $s.Stage 'plugins\Milkdrop2\dance\index.json') -PathType Leaf) 'dance\index.json missing in curated stage'
+    Assert-ShippedModelAndLicence $s.Stage
+}
+function Test-Package_NoSlimTool {
+    if (-not (Have-BuildOutput)) { return 'SKIP' }
+    $s = Get-StageDir
+    $r = Run-Build @('-StageOnly')
+    Assert ($r.Exit -eq 0) "exit $($r.Exit): $($r.Out)"
+    $bad = @(Get-ChildItem -LiteralPath $s.Stage -Recurse -File -Force | Where-Object { $_.Name -eq 'slim-glb.py' -or $_.Extension -eq '.py' })
+    Assert ($bad.Count -eq 0) "python files in stage: $($bad.FullName -join ', ')"
+}
+
+# tools\stage-models.ps1 runs under Windows PowerShell in the post-build, so the tests use it too.
+function Run-StageModels([string]$repo, [string]$dest) {
+    $ErrorActionPreference = 'Continue'
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $here 'stage-models.ps1') -Dest $dest -Repo $repo 2>&1 | ForEach-Object { "$_" }
+    return [pscustomobject]@{ Exit = $LASTEXITCODE; Out = ($out -join "`n") }
+}
+function Get-GlbRel([string]$dir) {
+    $base = (Resolve-Path -LiteralPath $dir).Path.TrimEnd('\')
+    return @(Get-ChildItem -LiteralPath $base -Recurse -File -Filter *.glb | ForEach-Object { $_.FullName.Substring($base.Length + 1).ToLowerInvariant() } | Sort-Object)
+}
+function Test-StageModels_OnlyListedAndStaleRemoved {
+    $d = New-Case 'stage-models-list'
+    Put (Join-Path $d 'content\models\SHIPPED.txt') "# comment`n`n  skel/a.glb  `n"
+    Put (Join-Path $d 'content\models\skel\a.glb') "model a`n"
+    Put (Join-Path $d 'content\models\aa-local\big.glb') "local original`n"
+    Put (Join-Path $d 'content\MODELS-LICENSE.md') "licence`n"
+    $dest = Join-Path $d 'out\models'
+    Put (Join-Path $dest 'aa-old.glb') "stale`n"
+    Put (Join-Path $dest 'skel\0-old.glb') "stale`n"
+    Put (Join-Path $dest 'skel\a.glb') "old copy`n"
+    Put (Join-Path $dest 'notes.txt') "user file`n"
+    $r = Run-StageModels $d $dest
+    Assert ($r.Exit -eq 0) "exit $($r.Exit): $($r.Out)"
+    $glbs = Get-GlbRel $dest
+    Assert (($glbs -join ',') -eq 'skel\a.glb') "glb files in models: $($glbs -join ', ')"
+    Assert ([IO.File]::ReadAllText((Join-Path $dest 'skel\a.glb')) -eq "model a`n") 'listed model not refreshed from content'
+    Assert (Test-Path -LiteralPath (Join-Path $dest 'MODELS-LICENSE.md') -PathType Leaf) 'licence missing in models'
+    Assert (Test-Path -LiteralPath (Join-Path $dest 'notes.txt') -PathType Leaf) 'a non-model file was deleted'
+}
+function Test-StageModels_MissingListedFails {
+    $d = New-Case 'stage-models-missing'
+    Put (Join-Path $d 'content\models\SHIPPED.txt') "skel\gone.glb`n"
+    Put (Join-Path $d 'content\MODELS-LICENSE.md') "licence`n"
+    $r = Run-StageModels $d (Join-Path $d 'out\models')
+    Assert ($r.Exit -ne 0) 'a missing listed model did not fail'
+    Assert ($r.Out -match 'shipped model missing') "unexpected error: $($r.Out)"
+}
+function Test-StageModels_RealListAndOneSource {
+    $d = New-Case 'stage-models-real'
+    $dest = Join-Path $d 'models'
+    $r = Run-StageModels $script:Repo $dest
+    Assert ($r.Exit -eq 0) "exit $($r.Exit): $($r.Out)"
+    $glbs = Get-GlbRel $dest
+    Assert (($glbs -join ',') -eq 'skeleton\skeleton-30k-slim.glb') "glb files staged from the real list: $($glbs -join ', ')"
+    # the post-build and the package both use the script (one list): no other copy of content\models
+    $proj = Get-Content -LiteralPath (Join-Path $script:Repo 'code\vis_milk2\plugin.vcxproj') -Raw
+    Assert ($proj -match 'tools\\stage-models\.ps1') 'post-build does not call tools\stage-models.ps1'
+    Assert ($proj -notmatch 'content\\models') 'post-build copies content\models directly'
+    $bp = Get-Content -LiteralPath (Join-Path $script:Repo 'build.ps1') -Raw
+    Assert ($bp -match 'tools\\stage-models\.ps1') 'build.ps1 does not call tools\stage-models.ps1'
+    Assert ($bp -notmatch 'ShippedModels|skeleton-30k') 'build.ps1 keeps its own model list'
+}
+
 try {
     $tests = Get-ChildItem Function:\Test-* | Sort-Object Name
     foreach ($t in $tests) {

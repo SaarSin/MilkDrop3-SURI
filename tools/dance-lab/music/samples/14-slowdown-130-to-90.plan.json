@@ -1,0 +1,38 @@
+{
+ "name": "14-slowdown-130-to-90",
+ "crossfade_s": 2.0,
+ "parts": [
+  {
+   "part": 1,
+   "from_s": 0.0,
+   "to_s": 15.0,
+   "bpm": 130,
+   "source": "01-house-124",
+   "effect": ""
+  },
+  {
+   "part": 2,
+   "from_s": 15.0,
+   "to_s": 30.0,
+   "bpm": 115,
+   "source": "01-house-124",
+   "effect": ""
+  },
+  {
+   "part": 3,
+   "from_s": 30.0,
+   "to_s": 45.0,
+   "bpm": 100,
+   "source": "03-hiphop-92",
+   "effect": ""
+  },
+  {
+   "part": 4,
+   "from_s": 45.0,
+   "to_s": 60.0,
+   "bpm": 90,
+   "source": "03-hiphop-92",
+   "effect": ""
+  }
+ ]
+}

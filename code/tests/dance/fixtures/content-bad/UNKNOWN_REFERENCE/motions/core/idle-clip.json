@@ -1,0 +1,2 @@
+{ "schemaVersion": "3.1.0", "id": "core.idle-clip", "kind": "clip", "category": "idle",
+  "clip": "Idle_02", "clipBpm": 0, "fallback": ["core.swayy"] }

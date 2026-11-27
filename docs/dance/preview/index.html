@@ -1,0 +1,519 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dance Preview</title>
+<style>
+  :root {
+    --bg: #eef2f6;
+    --panel: #ffffff;
+    --text: #17202a;
+    --muted: #5d6b7a;
+    --line: #cdd6df;
+    --accent: #007c91;
+    --accent-ink: #ffffff;
+    --stage: #dfe6ed;
+    --body: #1b2430;
+    --rim: #0a9fb8;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #07090d;
+      --panel: #10151c;
+      --text: #e6edf3;
+      --muted: #8b98a6;
+      --line: #223040;
+      --accent: #2ee6ff;
+      --accent-ink: #04141a;
+      --stage: #0b0f15;
+      --body: #0b0e13;
+      --rim: #19e3ff;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #07090d;
+    --panel: #10151c;
+    --text: #e6edf3;
+    --muted: #8b98a6;
+    --line: #223040;
+    --accent: #2ee6ff;
+    --accent-ink: #04141a;
+    --stage: #0b0f15;
+    --body: #0b0e13;
+    --rim: #19e3ff;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font: 15px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    display: flex; flex-direction: column; min-height: 100dvh;
+    overflow-x: hidden;
+  }
+  header { padding: 12px 16px 8px; }
+  h1 { margin: 0 0 8px; font-size: 18px; font-weight: 600; letter-spacing: .02em; }
+  .controls { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+  label { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; }
+  select, button {
+    background: var(--panel); color: var(--text); border: 1px solid var(--line);
+    border-radius: 8px; padding: 8px 10px; font: inherit; min-height: 38px;
+  }
+  button { cursor: pointer; }
+  button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; min-width: 84px; }
+  input[type=range] { accent-color: var(--accent); width: 130px; }
+  input[type=checkbox] { accent-color: var(--accent); width: 18px; height: 18px; }
+  .readout { margin-left: auto; font-variant-numeric: tabular-nums; color: var(--muted); font-size: 13px; }
+  .readout b { color: var(--text); font-weight: 600; }
+  #stage { flex: 1; min-height: 320px; position: relative; margin: 0 16px 16px; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--stage); }
+  #stage canvas { display: block; width: 100%; height: 100%; }
+  #caption { margin: -8px 16px 8px; min-height: 1.4em; text-align: center; color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums; }
+  #caption b { color: var(--text); font-weight: 600; }
+  [hidden] { display: none !important; }
+  #msg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 16px; text-align: center; color: var(--muted); pointer-events: none; }
+</style>
+<script type="importmap">
+{ "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<header>
+  <h1>Dance Preview</h1>
+  <div class="controls">
+    <label id="styleL">Style <select id="style"></select></label>
+    <label id="phraseL">Phrase <select id="phrase"></select></label>
+    <label id="engineL">Engine run <select id="engine"></select></label>
+    <label id="trackL" title="An engine run computed from a recording; plays the recording in sync">Music <select id="track"></select></label>
+    <button id="play" class="primary" type="button">Pause</button>
+    <label>Speed <input id="speed" type="range" min="0.5" max="1.5" step="0.05" value="1"><span id="speedv">1.00x</span></label>
+    <label>Beat <select id="beat"><option value="off">Off</option><option value="click">Click</option><option value="drums">Drums</option><option value="music">Music</option></select></label>
+    <button id="turn" type="button" title="Turn the figure around">Turn</button>
+    <div class="readout">BPM <b id="bpm">-</b> &middot; count <b id="count">-</b></div>
+  </div>
+</header>
+<div id="stage"><div id="msg">Loading...</div></div>
+<div id="caption" aria-live="off"></div>
+
+<script>
+// BEGIN timelineAt
+// Pure helper (also unit-tested by code/tests/dance/preview_timeline_check.js, which extracts this block).
+// timeline: [{frame, state, phrase, fading}, ...] sorted by frame; returns the last entry with entry.frame <= frame,
+// or null for an empty/missing timeline. A frame before the first entry yields the first entry.
+function timelineAt(timeline, frame) {
+  if (!timeline || !timeline.length) return null;
+  let lo = 0, hi = timeline.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (timeline[mid].frame <= frame) lo = mid; else hi = mid - 1;
+  }
+  return timeline[lo];
+}
+// END timelineAt
+
+// BEGIN engineFiles
+// The file names listed by preview-engines.json ({"files": [...]}), in order; null when the list is missing or malformed.
+function engineFilesOf(listJson) {
+  if (!listJson || !Array.isArray(listJson.files)) return null;
+  const names = listJson.files.filter(f => typeof f === 'string' && f.length > 0);
+  return names.length ? names : null;
+}
+// END engineFiles
+// required: warn on 404 too (a file named by preview-engines.json); optional files may be absent quietly.
+async function fetchJson(url, required = false) {
+  try {
+    const r = await fetch(url);
+    if (r.ok) return await r.json();
+    if (required || r.status !== 404) console.warn(url + ': HTTP ' + r.status);
+  } catch (e) { console.warn(url + ': ' + e.message); }
+  return null;
+}
+// Engine clips in list order: preview-engines.json, else preview-engine.json, else none. The files load in parallel.
+async function loadEngineClips() {
+  const listed = engineFilesOf(await fetchJson('preview-engines.json'));
+  const names = listed || ['preview-engine.json'];
+  const parts = await Promise.all(names.map(n => fetchJson(n, !!listed)));
+  const loaded = parts.filter(d => d && Array.isArray(d.clips)).length;
+  if (listed && loaded < names.length) console.warn(loaded + ' of ' + names.length + ' engine runs loaded');
+  return parts.reduce((all, d) => d && Array.isArray(d.clips) ? all.concat(d.clips) : all, []);
+}
+
+// BEGIN beatHelpers
+// Pure helpers (also unit-tested by preview_timeline_check.js, which extracts this block).
+// beatsOf(clip): beat times in seconds from the start of the clip: clip.beats when present (engine clips), else
+// i*60/bpm for the clip's counts (phrase clips).
+function beatsOf(clip) {
+  if (clip.beats) return clip.beats;
+  const out = [], period = 60 / clip.bpm;
+  for (let i = 0; i < clip.counts; i++) out.push(i * period);
+  return out;
+}
+// lastAtOrBefore(times, t): index of the last element <= t in a sorted number array, or -1 when t is before the first.
+function lastAtOrBefore(times, t) {
+  let lo = 0, hi = times.length - 1, r = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (times[mid] <= t) { r = mid; lo = mid + 1; } else hi = mid - 1;
+  }
+  return r;
+}
+// drumEvents(beats, dur): the drum pattern as {t: [...], kind: [...]} sorted by time. kind: 'k' kick (every beat),
+// 'kc' kick + clap (beats 2 and 4 of each bar of 4, i.e. beat index % 4 is 1 or 3), 'h' closed hi-hat (off-beat, half way
+// to the next beat; after the last beat the previous interval is reused).
+function drumEvents(beats, dur) {
+  const t = [], kind = [];
+  for (let i = 0; i < beats.length; i++) {
+    t.push(beats[i]); kind.push(i % 4 === 1 || i % 4 === 3 ? 'kc' : 'k');
+    const next = i + 1 < beats.length ? beats[i + 1] : (i > 0 ? beats[i] + (beats[i] - beats[i - 1]) : beats[i] + 0.5);
+    const off = beats[i] + (next - beats[i]) / 2;
+    if (off < dur && off - beats[i] < 1.0) { t.push(off); kind.push('h'); }
+  }
+  return { t, kind };
+}
+// END beatHelpers
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+const $ = id => document.getElementById(id);
+const stageEl = $('stage'), msg = $('msg');
+const cssVar = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+
+// ---- three.js scene ----
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+stageEl.prepend(renderer.domElement);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(32, 1, 0.01, 1000);
+const floor = new THREE.Mesh(new THREE.CircleGeometry(1, 64), new THREE.MeshBasicMaterial({ color: 0x000000 }));
+floor.rotation.x = -Math.PI / 2;
+scene.add(floor);
+const key = new THREE.DirectionalLight(0xffffff, 0.35); key.position.set(1, 2, 3); scene.add(key);
+scene.add(new THREE.AmbientLight(0xffffff, 0.15));
+
+let bodyMat = null;
+function applyTheme() {
+  const bg = new THREE.Color(cssVar('--stage'));
+  scene.background = bg;
+  floor.material.color.copy(bg).multiplyScalar(0.7);
+  if (bodyMat) { bodyMat.color.set(cssVar('--body')); bodyMat.userData.rim.value.set(cssVar('--rim')); }
+}
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => setTimeout(applyTheme, 0));
+new MutationObserver(applyTheme).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+
+// Dark body with a neon rim: MeshStandardMaterial plus a fresnel term added to the emissive radiance.
+function makeBodyMaterial() {
+  const rim = { value: new THREE.Color(cssVar('--rim')) };
+  const m = new THREE.MeshStandardMaterial({ color: cssVar('--body'), roughness: 0.55, metalness: 0.2 });
+  m.userData.rim = rim;
+  m.onBeforeCompile = sh => {
+    sh.uniforms.rimColor = rim;
+    sh.fragmentShader = 'uniform vec3 rimColor;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>',
+      `#include <emissivemap_fragment>
+       float rimF = pow(1.0 - saturate(dot(normalize(normal), normalize(vViewPosition))), 2.4);
+       totalEmissiveRadiance += rimColor * rimF * 1.7;`);
+  };
+  return m;
+}
+
+function resize() {
+  const w = stageEl.clientWidth, h = stageEl.clientHeight;
+  if (!w || !h) return;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h; camera.updateProjectionMatrix();
+  frameCamera();
+}
+new ResizeObserver(resize).observe(stageEl);
+
+// ---- model and bones ----
+// GLTFLoader sanitizes node names (PropertyBinding.sanitizeNodeName strips ':' '.' '/' '[' ']' and turns spaces into
+// '_'), so "mixamorig:Hips" in the preview files is "mixamorigHips" on the loaded bone. Bones are looked up by the
+// sanitized form of the name in the JSON.
+const bones = new Map();
+let figure = null, turned = false;
+const box = new THREE.Box3();
+function frameCamera() {
+  if (!figure) return;
+  const size = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3());
+  const h = Math.max(size.y, 0.001);
+  const vfov = THREE.MathUtils.degToRad(camera.fov);
+  const hfov = 2 * Math.atan(Math.tan(vfov / 2) * camera.aspect);
+  const dist = Math.max(h * 0.62 / Math.tan(vfov / 2), size.x * 0.9 / Math.tan(hfov / 2)) * 1.25;
+  camera.position.set(c.x, c.y + h * 0.05, c.z + dist);
+  camera.near = dist / 100; camera.far = dist * 20; camera.updateProjectionMatrix();
+  camera.lookAt(c.x, c.y, c.z);
+  floor.scale.setScalar(h * 0.7);
+  floor.position.set(c.x, box.min.y - h * 0.002, c.z);
+}
+
+// ---- playback state ----
+let data = null, clip = null, lastEntry = null, t = 0, playing = true, speed = 1, last = 0;
+const boneOf = name => bones.get(THREE.PropertyBinding.sanitizeNodeName(name)) || null;
+
+function selectClip(c) {
+  clip = c; t = 0; lastEntry = null; $('caption').textContent = '';
+  clip.bones = clip.joints.map(boneOf);
+  clip.hipsBone = clip.hipsJoint ? boneOf(clip.hipsJoint) : null;
+  $('bpm').textContent = c.bpm.toFixed(1);
+  setupBeats();
+  setupMusic();
+  pose(0);
+  updateCaption(0);
+}
+
+// ---- Music: an engine run made from a recording ("audio": the file next to the page) plays it, and the music is the
+// clock: the figure's time is the audio's position, so pause, speed and the loop stay in sync. Other clips: no sound.
+const music = new Audio();
+music.loop = true;
+music.preload = 'auto';
+const musicOn = () => beatMode() === 'music' && clip && clip.audio;
+function setupMusic() {
+  music.pause();
+  if (clip && clip.audio) { if (!music.src.endsWith('/' + clip.audio)) music.src = clip.audio; music.currentTime = 0; }
+  syncMusic();
+}
+function syncMusic() {
+  if (musicOn() && playing) { music.playbackRate = speed; if (music.paused) music.play().catch(() => {}); }
+  else if (!music.paused) music.pause();
+}
+// Engine clips show the current timeline entry under the figure; format 1 / phrase clips show nothing.
+function updateCaption(frame) {
+  const cap = $('caption');
+  if (!clip || clip.kind !== 'engine') { if (lastEntry !== null || cap.textContent) cap.textContent = ''; lastEntry = null; return; }
+  const e = timelineAt(clip.timeline, frame);
+  if (e === lastEntry) return;
+  lastEntry = e;
+  cap.textContent = e ? e.state + ' · ' + e.phrase + (e.fading ? ' · fading' : '') : '';
+}
+const qa = new THREE.Quaternion(), qb = new THREE.Quaternion();
+function pose(time) {
+  const n = clip.frames, f = time * clip.fps, i0 = Math.floor(f) % n, i1 = (i0 + 1) % n, k = f - Math.floor(f);
+  const J = clip.bones.length, r = clip.rot;
+  for (let j = 0; j < J; j++) {
+    const b = clip.bones[j]; if (!b) continue;
+    const a = (i0 * J + j) * 4, c = (i1 * J + j) * 4;
+    qa.set(r[a], r[a + 1], r[a + 2], r[a + 3]).normalize();      // values are rounded to 3 decimals
+    qb.set(r[c], r[c + 1], r[c + 2], r[c + 3]).normalize();
+    b.quaternion.slerpQuaternions(qa, qb, k);
+  }
+  if (clip.hipsBone) {
+    const h = clip.hips, a = i0 * 3, c = i1 * 3;
+    clip.hipsBone.position.set(h[a] + (h[c] - h[a]) * k, h[a + 1] + (h[c + 1] - h[a + 1]) * k, h[a + 2] + (h[c + 2] - h[a + 2]) * k);
+  }
+}
+
+// ---- beat sound (Off / Click / Drums) ----
+let audio = null, noiseBuf = null;
+function audioCtx() {
+  audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+  if (audio.state === 'suspended') audio.resume();
+  return audio;
+}
+const beatMode = () => $('beat').value;
+function click(accent) {
+  try {
+    const ac = audioCtx(), now = ac.currentTime;
+    const o = ac.createOscillator(), g = ac.createGain();
+    o.frequency.value = accent ? 1500 : 1000;
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.exponentialRampToValueAtTime(0.35, now + 0.002);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.06);
+    o.connect(g).connect(ac.destination); o.start(now); o.stop(now + 0.07);
+  } catch (e) { /* audio unavailable */ }
+}
+function noise(ac) {
+  if (!noiseBuf) {
+    noiseBuf = ac.createBuffer(1, ac.sampleRate * 0.5, ac.sampleRate);
+    const d = noiseBuf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  }
+  const s = ac.createBufferSource(); s.buffer = noiseBuf; return s;
+}
+function kick(ac, now) {
+  const o = ac.createOscillator(), g = ac.createGain();
+  o.frequency.setValueAtTime(150, now);
+  o.frequency.exponentialRampToValueAtTime(45, now + 0.12);
+  g.gain.setValueAtTime(0.9, now);
+  g.gain.exponentialRampToValueAtTime(0.0001, now + 0.25);
+  o.connect(g).connect(ac.destination); o.start(now); o.stop(now + 0.27);
+}
+function hat(ac, now) {
+  const s = noise(ac), f = ac.createBiquadFilter(), g = ac.createGain();
+  f.type = 'highpass'; f.frequency.value = 7000;
+  g.gain.setValueAtTime(0.25, now);
+  g.gain.exponentialRampToValueAtTime(0.0001, now + 0.05);
+  s.connect(f).connect(g).connect(ac.destination); s.start(now, Math.random() * 0.4, 0.06);
+}
+function clap(ac, now) {
+  const s = noise(ac), f = ac.createBiquadFilter(), g = ac.createGain();
+  f.type = 'bandpass'; f.frequency.value = 1500; f.Q.value = 0.8;
+  g.gain.setValueAtTime(0.0001, now);
+  for (const d of [0, 0.012, 0.024]) {
+    g.gain.setValueAtTime(0.5, now + d);
+    g.gain.exponentialRampToValueAtTime(0.05, now + d + 0.01);
+  }
+  g.gain.setValueAtTime(0.5, now + 0.036);
+  g.gain.exponentialRampToValueAtTime(0.0001, now + 0.16);
+  s.connect(f).connect(g).connect(ac.destination); s.start(now, Math.random() * 0.3, 0.2);
+}
+function playEvent(kind, beatNo) {
+  const mode = beatMode();
+  if (mode === 'click') { if (kind !== 'h') click(beatNo % 8 === 0); return; }
+  if (mode !== 'drums') return;
+  try {
+    const ac = audioCtx(), now = ac.currentTime;
+    if (kind === 'h') hat(ac, now); else { kick(ac, now); if (kind === 'kc') clap(ac, now); }
+  } catch (e) { /* audio unavailable */ }
+}
+
+// Beat state of the selected clip: beat times, drum events (sorted), and the last event / beat already handled.
+let beatTimes = [], ev = { t: [], kind: [] }, lastEv = -1, lastBeat = -1;
+function setupBeats() {
+  beatTimes = beatsOf(clip);
+  ev = drumEvents(beatTimes, clip.frames / clip.fps);
+  lastEv = lastBeat = -1;
+  $('count').textContent = '-';
+}
+// Called every frame with the clip time: plays the events passed since the last call. After a wrap (time went back) the
+// pattern restarts; a big jump (speed change, seek) plays only the latest event.
+function tickBeats(time) {
+  const bi = lastAtOrBefore(beatTimes, time);
+  if (bi !== lastBeat) { lastBeat = bi; if (bi >= 0) $('count').textContent = (bi % clip.counts) + 1; }
+  const ei = lastAtOrBefore(ev.t, time);
+  if (ei === lastEv) return;
+  if (ei > lastEv && ei - lastEv <= 3) { for (let k = lastEv + 1; k <= ei; k++) emit(k); }
+  else if (ei >= 0) emit(ei);
+  lastEv = ei;
+}
+function emit(k) {
+  const kind = ev.kind[k];
+  if (kind === 'h') { playEvent(kind, 0); return; }
+  playEvent(kind, beatTimes.indexOf(ev.t[k]));
+}
+
+// ---- UI ----
+const pretty = id => id.split('.').pop().replace(/-/g, ' ');
+const isEngine = c => c.kind === 'engine';
+const engineLabel = c => c.styleName || c.name || pretty(c.style || c.phrase || 'engine');
+// Engine runs made from a recording carry "audio" (the file the page plays); they are listed under Music, not Engine run.
+const isTrack = c => isEngine(c) && !!c.audio;
+const isSynthetic = c => isEngine(c) && !c.audio;
+const trackLabel = c => engineLabel(c).replace(/^Music:\s*/, '');
+function fillStyles() {
+  const phraseClips = data.clips.filter(c => !isEngine(c)), engines = data.clips.filter(isSynthetic);
+  const tracks = data.clips.filter(isTrack);
+  const styles = [...new Map(phraseClips.map(c => [c.style, c.styleName])).entries()];
+  $('style').innerHTML = styles.map(([id, name]) => `<option value="${id}">${name}</option>`).join('');
+  $('engine').innerHTML = (phraseClips.length || tracks.length ? '<option value="">Off</option>' : '') + engines.map((c, i) => `<option value="${i}">${engineLabel(c)}</option>`).join('');
+  $('track').innerHTML = '<option value="">Off</option>' + tracks.map((c, i) => `<option value="${i}">${trackLabel(c)}</option>`).join('');
+  $('styleL').hidden = $('phraseL').hidden = !phraseClips.length;
+  $('engineL').hidden = !engines.length;
+  $('trackL').hidden = !tracks.length;
+  if (phraseClips.length) fillPhrases();
+  else if (engines.length) { $('engine').value = '0'; pickEngine(); }
+  else if (tracks.length) { $('track').value = '0'; pickTrack(); }
+}
+// Leaving a recording: no music selected, and Beat back to Off if it was Music (a synthetic clip has no recording).
+function leaveTrack() {
+  $('track').value = '';
+  if ($('beat').value === 'music') $('beat').value = 'off';
+}
+function pickEngine() {
+  leaveTrack();
+  if (!$('engine').value) { pickClip(); return; }
+  selectClip(data.clips.filter(isSynthetic)[+$('engine').value]);
+}
+// Music: picking a recording selects its engine run and switches the sound to the music; Off returns to the phrase or
+// engine run chosen above, with the beat sound off.
+function pickTrack() {
+  if (!$('track').value) {
+    if ($('beat').value === 'music') $('beat').value = 'off';
+    if ($('engine').value) pickEngine(); else pickClip();
+    syncMusic();
+    return;
+  }
+  if ($('engine').querySelector('option[value=""]')) $('engine').value = '';
+  $('beat').value = 'music';
+  selectClip(data.clips.filter(isTrack)[+$('track').value]);
+}
+function fillPhrases() {
+  $('engine').value = '';
+  leaveTrack();
+  const list = data.clips.filter(c => !isEngine(c) && c.style === $('style').value);
+  $('phrase').innerHTML = list.map(c => `<option value="${c.phrase}">${pretty(c.phrase)}</option>`).join('');
+  pickClip();
+}
+function pickClip() {
+  const c = data.clips.find(c => !isEngine(c) && c.style === $('style').value && c.phrase === $('phrase').value);
+  if (c) selectClip(c);
+}
+$('style').onchange = fillPhrases;
+$('phrase').onchange = () => { $('engine').value = ''; leaveTrack(); pickClip(); };
+$('engine').onchange = pickEngine;
+$('track').onchange = pickTrack;
+function setPlaying(p) { playing = p; $('play').textContent = p ? 'Pause' : 'Play'; syncMusic(); }
+$('play').onclick = () => setPlaying(!playing);
+$('speed').oninput = e => { speed = +e.target.value; $('speedv').textContent = speed.toFixed(2) + 'x'; syncMusic(); };
+$('beat').onchange = () => {            // the first non-Off choice is the user gesture that lets the browser start sound
+  if (beatMode() !== 'off' && beatMode() !== 'music') { try { audioCtx(); } catch (err) { /* ignore */ } }
+  if (musicOn()) music.currentTime = t;  // start the music where the figure is
+  syncMusic();
+  lastEv = lastBeat = -1;
+  if (clip) tickBeats(t);
+};
+$('turn').onclick = () => { turned = !turned; if (figure) figure.rotation.y = turned ? Math.PI : 0; };
+
+function loop(now) {
+  requestAnimationFrame(loop);
+  const dt = Math.min((now - last) / 1000, 0.1); last = now;
+  if (clip && playing) {
+    const dur = clip.frames / clip.fps;
+    if (musicOn() && !music.paused) t = music.currentTime % dur;   // the music is the clock
+    else t = (t + dt * speed) % dur;
+    pose(t);
+    updateCaption(Math.floor(t * clip.fps) % clip.frames);
+    tickBeats(t);
+  }
+  renderer.render(scene, camera);
+}
+
+// ---- load ----
+async function main() {
+  try {
+    const [gltf, res] = await Promise.all([
+      new GLTFLoader().loadAsync('model.glb'),
+      fetch('preview.json').then(r => { if (!r.ok) throw new Error('preview.json: HTTP ' + r.status); return r.json(); })
+    ]);
+    data = res;
+    // The engine runs live in their own files (30 fps, with their beat times), listed by preview-engines.json; an older
+    // single preview-engine.json still works, and phrase clips alone work without any of them.
+    data.clips = data.clips.concat(await loadEngineClips());
+    figure = gltf.scene;
+    bodyMat = makeBodyMaterial();
+    figure.traverse(o => {
+      if (o.isBone) bones.set(o.name, o);
+      if (o.isMesh || o.isSkinnedMesh) { o.material = bodyMat; o.frustumCulled = false; }
+    });
+    scene.add(figure);
+    applyTheme();
+    figure.updateMatrixWorld(true);
+    box.setFromObject(figure);
+    resize();
+    fillStyles();
+    msg.remove();
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) setPlaying(false);
+    requestAnimationFrame(loop);
+  } catch (e) {
+    msg.textContent = 'Could not load the preview: ' + e.message + ' (serve this folder over http, not file://).';
+  }
+}
+applyTheme();
+main();
+</script>
+</body>
+</html>

@@ -1,0 +1,38 @@
+{
+ "name": "13-breakdown-silence-drop-124",
+ "crossfade_s": 2.0,
+ "parts": [
+  {
+   "part": 1,
+   "from_s": 0.0,
+   "to_s": 24.0,
+   "bpm": 124,
+   "source": "01-house-124",
+   "effect": ""
+  },
+  {
+   "part": 2,
+   "from_s": 24.0,
+   "to_s": 38.0,
+   "bpm": 124,
+   "source": "01-house-124",
+   "effect": "highpass=f=500,volume=0.5"
+  },
+  {
+   "part": 3,
+   "from_s": 38.0,
+   "to_s": 41.0,
+   "bpm": 124,
+   "source": "01-house-124",
+   "effect": "volume=0.0"
+  },
+  {
+   "part": 4,
+   "from_s": 41.0,
+   "to_s": 57.0,
+   "bpm": 124,
+   "source": "01-house-124",
+   "effect": "volume=1.3"
+  }
+ ]
+}

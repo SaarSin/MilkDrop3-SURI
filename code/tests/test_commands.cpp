@@ -304,3 +304,134 @@ TEST(TestCommands_CalmApplyNeedsMeterOn) {   // SURI: phase 15 rule - nothing ap
     CHECK(!QueryState(Cmd::CalmMeterToggle, s).checked);
     CHECK(!QueryState(Cmd::CalmApplySuggestion, s).enabled);
 }
+
+// SURI: dancing figure (phase 17)
+TEST(TestCommands_FigurePresetCycle) {
+    CHECK(FigureNextPresetSetting(-1) == 1);
+    CHECK(FigureNextPresetSetting(1) == 0);
+    CHECK(FigureNextPresetSetting(0) == -1);
+    CHECK(FigurePresetMessage(1, false) == L"Figure: on (this preset)");
+    CHECK(FigurePresetMessage(0, true) == L"Figure: off (this preset)");
+    CHECK(FigurePresetMessage(-1, true) == L"Figure: follow global (on)");
+    CHECK(FigurePresetMessage(-1, false) == L"Figure: follow global (off)");
+    CHECK(FigureGlobalMessage(true, -1) == L"Figure: on");
+    CHECK(FigureGlobalMessage(false, -1) == L"Figure: off");
+    CHECK(FigureGlobalMessage(true, 0) == L"Figure: on (this preset: off)");
+    CHECK(FigureGlobalMessage(false, 1) == L"Figure: off (this preset: on)");
+}
+TEST(TestCommands_FigureEffective) {
+    CHECK(FigureEffective(1, false));
+    CHECK(!FigureEffective(0, true));
+    CHECK(FigureEffective(-1, true));
+    CHECK(!FigureEffective(-1, false));
+    CHECK(!FigureEffective(7, false));   // anything else follows the global setting
+}
+TEST(TestCommands_NextStyleLock) {
+    int v = -1;
+    const int want[] = { 0, 1, 2, 3, 4, -1 };
+    for (int w : want) { v = NextStyleLock(v, 5); CHECK(v == w); }
+    CHECK(NextStyleLock(-1, 0) == -1);
+    CHECK(NextStyleLock(3, 0) == -1);
+    CHECK(NextStyleLock(9, 5) == -1);   // a lock past the (shrunken) list falls back to Auto
+    CHECK(NextStyleLock(-1, 1) == 0);
+    CHECK(NextStyleLock(0, 1) == -1);
+}
+TEST(TestCommands_FigureSlotsAndMessages) {
+    CHECK(FigureStyleSlotOf(Cmd::FigureStyleAuto) == -1);
+    CHECK(FigureStyleSlotOf(Cmd::FigureStyle0) == 0);
+    CHECK(FigureStyleSlotOf(Cmd::FigureStyle7) == 7);
+    CHECK(FigureStyleSlotOf(Cmd::FigureToggle) == -2);
+    CHECK(FigureStyleSlotOf(Cmd::FigureActivityLow) == -2);
+    CHECK(FigureActivityOf(Cmd::FigureActivityLow) == 0);
+    CHECK(FigureActivityOf(Cmd::FigureActivityMedium) == 1);
+    CHECK(FigureActivityOf(Cmd::FigureActivityHigh) == 2);
+    CHECK(FigureActivityOf(Cmd::FigureStyle0) == -1);
+    CHECK(StyleLockMessage(-1, L"House") == L"Figure: style Auto");
+    CHECK(StyleLockMessage(2, L"House") == L"Figure: style House (locked)");
+}
+TEST(TestCommands_FigureKeysBlockedInPrompts) {
+    const Cmd keys[] = { Cmd::FigureToggle, Cmd::FigureGlobalToggle, Cmd::FigureStyleLockCycle };
+    AppSnapshot s; s.figureHasModel = true; s.hasPresetFile = true; s.figureOn = true;
+    for (Cmd c : keys) CHECK(QueryState(c, s).enabled);
+    s.textEditActive = true;
+    for (Cmd c : keys) CHECK(!QueryState(c, s).enabled);
+    s.textEditActive = false; s.inputModeOpen = true;
+    for (Cmd c : keys) CHECK(!QueryState(c, s).enabled);
+    s.inputModeOpen = false; s.figureHasModel = false;   // no model: all greyed
+    for (Cmd c : keys) CHECK(!QueryState(c, s).enabled);
+    CHECK(!QueryState(Cmd::FigureActivityHigh, s).enabled);
+    CHECK(!QueryState(Cmd::FigurePresetOn, s).enabled);
+}
+TEST(TestCommands_FigurePresetNeedsPresetFile) {
+    AppSnapshot s; s.figureHasModel = true; s.hasPresetFile = false;
+    CHECK(!QueryState(Cmd::FigureToggle, s).enabled);
+    CHECK(!QueryState(Cmd::FigurePresetFollow, s).enabled);
+    CHECK(QueryState(Cmd::FigureGlobalToggle, s).enabled);
+    CHECK(QueryState(Cmd::FigureActivityLow, s).enabled);
+    s.hasPresetFile = true;
+    CHECK(QueryState(Cmd::FigurePresetOn, s).enabled);
+}
+TEST(TestCommands_StyleNeedsFigureOn) {
+    AppSnapshot s; s.figureHasModel = true; s.hasPresetFile = true; s.figureOn = false;
+    CHECK(!QueryState(Cmd::FigureStyleLockCycle, s).enabled);
+    CHECK(!QueryState(Cmd::FigureStyleAuto, s).enabled);
+    CHECK(!QueryState(Cmd::FigureStyle3, s).enabled);
+    s.figureOn = true;
+    CHECK(QueryState(Cmd::FigureStyleLockCycle, s).enabled);
+    CHECK(QueryState(Cmd::FigureStyleAuto, s).enabled);
+    CHECK(QueryState(Cmd::FigureStyle3, s).enabled);
+}
+TEST(TestCommands_FigureRadios) {
+    AppSnapshot s; s.figureHasModel = true; s.hasPresetFile = true; s.figureOn = true;
+    s.figurePreset = -1;
+    CHECK(QueryState(Cmd::FigurePresetFollow, s).checked);
+    CHECK(!QueryState(Cmd::FigurePresetOn, s).checked && !QueryState(Cmd::FigurePresetOff, s).checked);
+    s.figurePreset = 1;
+    CHECK(!QueryState(Cmd::FigurePresetFollow, s).checked && QueryState(Cmd::FigurePresetOn, s).checked);
+    s.figurePreset = 0;
+    CHECK(QueryState(Cmd::FigurePresetOff, s).checked && !QueryState(Cmd::FigurePresetOn, s).checked);
+    s.figureGlobal = true; CHECK(QueryState(Cmd::FigureGlobalToggle, s).checked);
+    s.figureStyleLock = -1;
+    CHECK(QueryState(Cmd::FigureStyleAuto, s).checked && !QueryState(Cmd::FigureStyle0, s).checked);
+    s.figureStyleLock = 2;
+    CHECK(!QueryState(Cmd::FigureStyleAuto, s).checked && QueryState(Cmd::FigureStyle2, s).checked);
+    CHECK(!QueryState(Cmd::FigureStyleLockCycle, s).checked);
+    s.figureActivity = 2;
+    CHECK(QueryState(Cmd::FigureActivityHigh, s).checked);
+    CHECK(!QueryState(Cmd::FigureActivityLow, s).checked && !QueryState(Cmd::FigureActivityMedium, s).checked);
+}
+TEST(TestCommands_FigureCardLine) {   // ruling 13; U+00B7 is the middle dot
+    FigureCard c; c.state = 0; c.style = L"House"; c.phrase = L"basic-eight"; c.bpm = 124.0f;
+    CHECK(FigureCardLine(c) == L"Figure: House \u00B7 basic-eight \u00B7 124 BPM");
+    c.bpm = 123.6f;
+    CHECK(FigureCardLine(c) == L"Figure: House \u00B7 basic-eight \u00B7 124 BPM");   // rounded
+    c.freeRun = true;
+    CHECK(FigureCardLine(c) == L"Figure: House \u00B7 basic-eight \u00B7 124 BPM \u00B7 free");
+    c.locked = true;
+    CHECK(FigureCardLine(c) == L"Figure: House \u00B7 basic-eight \u00B7 124 BPM \u00B7 free (locked)");
+    c.freeRun = false;
+    CHECK(FigureCardLine(c) == L"Figure: House \u00B7 basic-eight \u00B7 124 BPM (locked)");
+    c.locked = false; c.phrase.clear();                       // safe motion / neutral pose: no phrase
+    CHECK(FigureCardLine(c) == L"Figure: House \u00B7 124 BPM");
+    c.bpm = 0.0f;                                             // no BPM: left out
+    CHECK(FigureCardLine(c) == L"Figure: House");
+    c.bpm = 0.3f;                                             // rounds to 0: left out
+    CHECK(FigureCardLine(c) == L"Figure: House");
+    FigureCard st; st.bpm = 0.0f;
+    st.state = 1; st.style = L"House"; st.phrase = L"basic-eight";
+    CHECK(FigureCardLine(st) == L"Figure: Silence");
+    st.state = 2; st.bpm = 124.0f;
+    CHECK(FigureCardLine(st) == L"Figure: Warm-up \u00B7 124 BPM");
+    st.state = 3; st.bpm = 128.0f;
+    CHECK(FigureCardLine(st) == L"Figure: Peak \u00B7 128 BPM");
+}
+TEST(TestCommands_FigureKeyBindings) {
+    CHECK(LookupKey(KeyScope::VKeyCtrl, '5') == Cmd::FigureToggle);
+    CHECK(LookupKey(KeyScope::VKeyCtrlShift, '5') == Cmd::FigureGlobalToggle);
+    CHECK(LookupKey(KeyScope::VKeyCtrl, '6') == Cmd::FigureStyleLockCycle);
+    CHECK(PrimaryKeyLabel(Cmd::FigureToggle) == L"Ctrl+5");
+    CHECK(PrimaryKeyLabel(Cmd::FigureGlobalToggle) == L"Ctrl+Shift+5");
+    CHECK(PrimaryKeyLabel(Cmd::FigureStyleLockCycle) == L"Ctrl+6");
+    CHECK(PrimaryKeyLabel(Cmd::FigurePresetOn) == L"");
+    CHECK(LookupKey(KeyScope::VKeyCtrlShift, '6') == Cmd::None);
+}

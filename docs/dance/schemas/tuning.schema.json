@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://milkdrop3.invalid/dance/schemas/3.1/tuning.schema.json",
+  "title": "Dance tuning profile (tuning.json)",
+  "description": "Spec 4.8. Documentation only: the C++ validator is the authority and a test (C4) keeps this file in step with it. Every field except schemaVersion is optional and missing fields take the default.",
+  "type": "object",
+  "$defs": {
+    "confidence": { "type": "number", "minimum": 0, "maximum": 1 },
+    "seconds30": { "type": "number", "minimum": 0, "maximum": 30 },
+    "bpm": { "type": "number", "minimum": 40, "maximum": 220 }
+  },
+  "properties": {
+    "schemaVersion": { "type": "string", "pattern": "^3\\.[01]\\.[0-9]+$" },
+    "activityLevels": {
+      "type": "object",
+      "description": "0..1 and increasing: low < medium < high.",
+      "properties": {
+        "low": { "type": "number", "minimum": 0, "maximum": 1, "default": 0.35 },
+        "medium": { "type": "number", "minimum": 0, "maximum": 1, "default": 0.65 },
+        "high": { "type": "number", "minimum": 0, "maximum": 1, "default": 0.9 }
+      },
+      "additionalProperties": false
+    },
+    "fade": {
+      "type": "object",
+      "description": "0.2 <= minSec <= maxSec <= 10.",
+      "properties": {
+        "minSec": { "type": "number", "minimum": 0.2, "maximum": 10, "default": 1.2 },
+        "maxSec": { "type": "number", "minimum": 0.2, "maximum": 10, "default": 3.0 }
+      },
+      "additionalProperties": false
+    },
+    "stateFadeSec": { "type": "number", "minimum": 0.2, "maximum": 10, "default": 2.0 },
+    "minRunSec": { "type": "number", "minimum": 0, "maximum": 60, "default": 8.0 },
+    "styleHoldCounts": { "type": "integer", "minimum": 4, "maximum": 256, "default": 16 },
+    "styleSwitchRatio": { "type": "number", "minimum": 1, "maximum": 4, "default": 1.25 },
+    "timing": {
+      "type": "object",
+      "properties": {
+        "lockConf": { "$ref": "#/$defs/confidence", "default": 0.8 },
+        "softConf": { "$ref": "#/$defs/confidence", "default": 0.5 },
+        "freeRunAfterSec": { "$ref": "#/$defs/seconds30", "default": 4 },
+        "recoverConf": { "$ref": "#/$defs/confidence", "default": 0.6 },
+        "recoverSec": { "$ref": "#/$defs/seconds30", "default": 2 },
+        "freeRunBpm": { "$ref": "#/$defs/bpm", "default": 90 }
+      },
+      "additionalProperties": false
+    },
+    "warmup": {
+      "type": "object",
+      "properties": {
+        "seconds": { "type": "number", "default": 6 },
+        "lowEnergy": { "type": "number", "default": 0.35 },
+        "maxSeconds": { "type": "number", "default": 20 }
+      },
+      "additionalProperties": false
+    },
+    "peakSeconds": { "type": "number", "minimum": 1, "maximum": 30, "default": 6 },
+    "smoothingSec": { "type": "number", "minimum": 0, "maximum": 1, "default": 0.12 },
+    "maxJointSpeedDegPerSec": { "type": "number", "minimum": 30, "maximum": 3600, "default": 720 },
+    "accentMaxDeg": { "type": "number", "minimum": 0, "maximum": 45, "default": 15 },
+    "accentMaxH": { "type": "number", "minimum": 0, "maximum": 0.1, "default": 0.02 },
+    "latencyMs": { "type": "number", "minimum": -500, "maximum": 500, "default": 0 },
+    "layerBlendCounts": { "type": "number", "minimum": 0, "maximum": 2, "default": 0.5 }
+  },
+  "required": ["schemaVersion"],
+  "additionalProperties": false
+}

@@ -37,10 +37,11 @@
   </PropertyGroup>
   <ItemDefinitionGroup>
     <ClCompile>
-      <PreprocessorDefinitions>WIN32;_CONSOLE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>WIN32;_CONSOLE;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <WarningLevel>Level3</WarningLevel>
       <LanguageStandard>stdcpp17</LanguageStandard>
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <AdditionalIncludeDirectories>$(RepoRoot)third_party;$(RepoRoot)code\vis_milk2;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <Link>
       <SubSystem>Console</SubSystem>
@@ -98,11 +99,59 @@
     <ClCompile Include="..\vis_milk2\features\help_text.cpp" />
     <ClCompile Include="test_desktop_mode.cpp" />
     <ClCompile Include="..\vis_milk2\features\desktop_mode.cpp" />
+    <ClCompile Include="dance\test_vendor.cpp" />
+    <ClCompile Include="dance\test_random.cpp" />
+    <ClCompile Include="..\vis_milk2\dance\seeded_random.cpp" />
+    <ClCompile Include="dance\test_quat.cpp" />
+    <ClCompile Include="..\vis_milk2\dance\quat.cpp" />
+    <ClCompile Include="dance\test_rig_pose.cpp" />
+    <ClCompile Include="..\vis_milk2\dance\mat4.cpp" />
+    <ClCompile Include="..\vis_milk2\dance\rig.cpp" />
+    <ClCompile Include="..\vis_milk2\dance\pose.cpp" />
+    <ClCompile Include="dance\test_content.cpp" />
+    <ClCompile Include="..\vis_milk2\dance\content.cpp" />
+    <ClCompile Include="..\vis_milk2\dance\content_entities.cpp" />
+    <ClCompile Include="dance\test_content_files.cpp" />
+    <ClCompile Include="dance\test_bind.cpp" />
+    <ClCompile Include="..\vis_milk2\dance\bind.cpp" />
+    <ClCompile Include="dance\test_beat.cpp" />
+    <ClCompile Include="..\vis_milk2\dance\beat_tracker.cpp" />
+    <ClCompile Include="dance\test_clock.cpp" />
+    <ClCompile Include="..\vis_milk2\dance\musical_clock.cpp" />
+    <ClCompile Include="dance\test_state.cpp" />
+    <ClCompile Include="..\vis_milk2\dance\dance_state.cpp" />
+    <ClCompile Include="dance\test_timing.cpp" />
+    <ClCompile Include="dance\test_figure_model.cpp" />
+    <ClCompile Include="..\vis_milk2\figure\figure_model.cpp" />
+    <ClCompile Include="dance\test_figure_motion.cpp" />
+    <ClCompile Include="..\vis_milk2\figure\figure_motion.cpp" />
+    <ClCompile Include="dance\test_figure_session.cpp" />
+    <ClCompile Include="..\vis_milk2\figure\figure_session.cpp" />
+    <ClCompile Include="dance\test_clip.cpp" />
+    <ClCompile Include="dance\test_tracks.cpp" />
+    <ClCompile Include="..\vis_milk2\dance\motion.cpp" />
+    <ClCompile Include="dance\test_compose.cpp" />
+    <ClCompile Include="..\vis_milk2\dance\compose.cpp" />
+    <ClCompile Include="dance\test_planner.cpp" />
+    <ClCompile Include="..\vis_milk2\dance\planner.cpp" />
+    <ClCompile Include="dance\test_flow.cpp" />
+    <ClCompile Include="..\vis_milk2\dance\flow.cpp" />
+    <ClCompile Include="dance\test_runs.cpp" />
+    <ClCompile Include="..\vis_milk2\dance\runs.cpp" />
+    <ClCompile Include="dance\test_engine.cpp" />
+    <ClCompile Include="..\vis_milk2\dance\engine.cpp" />
+    <ClCompile Include="dance\test_library.cpp" />
+    <ClCompile Include="dance\dance_preview.cpp" />
+    <ClCompile Include="dance\beat_replay.cpp" />
+    <ClCompile Include="..\vis_milk2\fft.cpp" />
+    <ClCompile Include="dance\dance_probe.cpp" />
+    <ClCompile Include="dance\test_spin.cpp" />
     <ClCompile Include="test_preset_filter.cpp" />
     <ClCompile Include="..\vis_milk2\features\preset_filter.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="mini_test.h" />
+    <ClInclude Include="dance\gltf_builder.h" />
     <ClInclude Include="..\audio\device-watch.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />

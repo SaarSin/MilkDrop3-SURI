@@ -1,0 +1,38 @@
+{
+ "name": "10-ramp-steps-100-110-120-130",
+ "crossfade_s": 2.0,
+ "parts": [
+  {
+   "part": 1,
+   "from_s": 0.0,
+   "to_s": 20.0,
+   "bpm": 100,
+   "source": "01-house-124",
+   "effect": ""
+  },
+  {
+   "part": 2,
+   "from_s": 20.0,
+   "to_s": 40.0,
+   "bpm": 110,
+   "source": "01-house-124",
+   "effect": ""
+  },
+  {
+   "part": 3,
+   "from_s": 40.0,
+   "to_s": 60.0,
+   "bpm": 120,
+   "source": "01-house-124",
+   "effect": ""
+  },
+  {
+   "part": 4,
+   "from_s": 60.0,
+   "to_s": 80.0,
+   "bpm": 130,
+   "source": "01-house-124",
+   "effect": ""
+  }
+ ]
+}

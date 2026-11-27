@@ -156,6 +156,33 @@ A meter that measures the image and suggests Speed, Sensitivity and Anti-flicker
   - The 40 %/s target was checked on Soup (217 %/s at 100% suggests Speed 20%; at 15% the motion is 21 %/s). Presets that swirl the whole image all the time can read high (300 %/s and more) even when they look smooth.
 - **Code:** `features/calm.*` (flicker meter, mesh motion, suggestion).
 
+### Dancing figure (phase 17)
+A 3D skeleton figure that dances to the music, drawn on top of the picture. It is **off by default** and costs nothing while it is off: nothing is loaded until you turn it on.
+- **What it does:** it follows the beat of the music and picks a dance from its library: 7 styles (House, Deep House, Hip-Hop, Chillout, Trance, AIST Pop and AIST House), each with several dances. The tempo is found from the audio. Silence, the first seconds of a song (warm-up) and loud peaks have their own moves. When the dance changes, the old and new moves blend smoothly. The figure is neon-coloured from the preset's wave colour.
+- **Recorded dances:** besides the hand-made moves, the library has real dances recorded with motion capture:
+  - six recordings from Rokoko's free dance packs, each a whole looping dance, in the House, Deep House, Hip-Hop and Chillout styles. Their single steps are in the menu only; the automatic choice plays whole dances;
+  - two styles from the AIST++ dance data, **AIST Pop** (80-100 BPM) and **AIST House** (125-140 BPM), three dances each.
+  - Recorded dances move at the dancer's own speed and may travel on the floor.
+- **Facing:** the figure faces the camera. There is no automatic sway or slow turn any more; the body turns only when the dance turns it, including full spins. The rest pose of the shipped model stands turned about 12 degrees; the whole figure is turned once at the output so its chest faces the camera, and every dance keeps its own footwork.
+- **A lost beat keeps the dance going:** when the beat is lost for a while, the figure keeps dancing its style on its own clock instead of switching to a separate sway. A tempo that matches the remembered one, or a musical ratio of it (half, double, 2/3, 3/4 and so on), counts as the same beat.
+- **Keys:**
+  - **Ctrl+Shift+5** turns the figure on or off (saved in `milk2.ini` as `bFigure`).
+  - **Ctrl+5** sets it for the current preset: follow the global setting, on, or off. The choice is saved in the preset file (`nFigure`).
+  - **Ctrl+6** locks the dance style: Auto, then each style in turn. The lock is kept only until you quit.
+  - The keys do nothing while a text prompt, the preset list or a menu is open. With no model, they show `Figure: no model`; Ctrl+5 with no preset file loaded shows `Figure: no preset file`. Holding a figure key acts once (no auto-repeat).
+- **Menu:** right-click, View, Figure. It has For this preset (Follow global, On, Off), On for all presets, Style and Activity (Low, Medium, High; saved as `nFigureActivity`, default Medium). Style has Auto and a submenu per style: **All dances** locks the style, and each dance under it locks that one dance (it starts at the next beat). Everything is greyed out when there is no model.
+- **Info card (F5):** when the card is shown, it has a line such as `Figure: House · basic-eight · 124 BPM`, with `free` when the dance runs without the beat and `(locked)` when a style is locked. It shows `Figure: Silence`, `Figure: Warm-up` or `Figure: Peak` in those states. It also shows the beat tracker's tempo and confidence, as `[beat X BPM, conf Y]`.
+- **`figure-trace.csv`:** a diagnostics file next to `milk2.ini`, written when the beat is lost. It holds the beat tracker's input and output for the last 2 minutes.
+- **Content and model:**
+  - The dance library is in `content/dance/` (JSON files) and is copied to `plugins\Milkdrop2\dance`.
+  - The model is `skeleton/skeleton-30k-slim.glb` from `content/models/`, copied to `plugins\Milkdrop2\models`. The build and the package copy only the models listed in `content/models/SHIPPED.txt` (`tools/stage-models.ps1`); a build also deletes any other `.glb` from its `models` folder, so an old or local copy is never picked. You can add your own model there (see the user guide).
+  - A broken or missing file never stops the visualizer: the figure turns off with one message.
+- **Packaging and licence:** both zips contain `dance\` and `models\`. The model's licence is **non-commercial**, so every copy of `models\` also carries `MODELS-LICENSE.md`. Read it before you use the program commercially.
+- **`dance-errors.txt`:** when the dance content has errors, a readable list is written next to `milk2.ini` and the figure stays off with the toast `Figure: dance content has errors (see dance-errors.txt)`. The file is deleted after the next successful load.
+- **Flow dance (preview only for now):** a second way of dancing that cuts the recorded dances into 4-count pieces and walks a graph of smooth joins between them, matched to the music's tempo and energy. It stays at least 16 counts in one recording before it jumps to another. It runs in the browser preview (`tools/dance-preview.ps1`); MilkDrop does not use it yet.
+- **Tools:** `tools/dance-lab/` has the converters that made the recorded content (`rokoko_to_content.py`, `aistpp_to_content.py`, `flow_build.py`) and a capture-from-video tool (`video_to_content.py`). `tools/dance-lab/music/` has 14 test tracks with their tempo expectations; `unit_tests.exe --dance-music` runs the engine on a track the way MilkDrop feeds it. Source recordings (FBX, video, datasets) never go into the repository. `content/dance/local/` is for dance content whose licence forbids redistribution: it is git-ignored, loaded only when present, and removed from the package.
+- **Code:** `code/vis_milk2/dance/` (the pure engine) and `code/vis_milk2/figure/` (session, skinning, placement and the D3D renderer). Design: [docs/dance/architecture.md](docs/dance/architecture.md).
+
 ## Content
 
 - **`content/presets/`:** 9,795 presets from the "Cream of the Crop" pack by ISOSCELES, as distributed by projectM. Upstream ships no presets.
@@ -182,6 +209,8 @@ The project was planned on top of the upstream commit above, as a roadmap of pha
 | [Phase 10 design](docs/superpowers/specs/2026-10-25-phase-10-drag-drop-playlist-design.md) and [plan](docs/superpowers/plans/2026-10-25-phase-10-drag-drop-playlist.md) | Drag & drop and Playlist |
 | [Phase 13](docs/superpowers/plans/2026-10-27-phase-13-packaging.md) | Packaging |
 | [Phases 14-15](docs/superpowers/plans/2026-10-27-phase-14-calm-motion.md) | Calm motion and the calm meter (done; manual test 2026-11-06/07, two fix rounds) |
+| [Phase 17 design](docs/superpowers/specs/2026-11-07-phase-17-dance-engine-design.md) | The dancing figure: the design |
+| Phase 17 plans: [M3b library](docs/superpowers/plans/2026-11-09-phase-17-m3b-library.md), [layer blend](docs/superpowers/plans/2026-11-10-phase-17-layer-blend.md), [M5 integration](docs/superpowers/plans/2026-11-10-phase-17-m5-integration.md) | The dance library, the blend at layer switches, and putting the figure into MilkDrop (earlier milestones: `2026-11-07-phase-17-m0-foundation.md` to `2026-11-08-phase-17-m4-choreography.md` in the same folder) |
 
 Not built, by decision: webcam input, sending the image to other programs (Spout), and an x64 build. The Audio device menu is postponed until the audio code exposes device selection.
 

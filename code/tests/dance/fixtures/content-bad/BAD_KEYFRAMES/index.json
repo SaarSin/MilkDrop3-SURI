@@ -1,0 +1,6 @@
+{ "schemaVersion": "3.1.0", "tuning": "tuning.json",
+  "styles": ["styles/core.json", "styles/house.json"],
+  "phrases": ["phrases/core/idle-breathe.json", "phrases/house/basic-eight.json"],
+  "motions": ["motions/core/knee-bounce.json", "motions/core/sway.json",
+              "motions/core/head-nod.json", "motions/house/jacking.json", "motions/core/idle-clip.json"],
+  "characters": ["characters/dog-head.json"] }

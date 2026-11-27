@@ -115,3 +115,9 @@ TEST(TestHelpText_CalmMeterKeys) {   // SURI: calm meter (phase 15)
     CHECK(t.find(L"Ctrl+9\tcalm meter") != std::wstring::npos);
     CHECK(t.find(L"Ctrl+7\tapply the suggested calm values") != std::wstring::npos);
 }
+TEST(TestHelp_FigureKeys) {   // SURI: dancing figure (phase 17)
+    std::wstring t = HelpText();
+    CHECK(t.find(L"Ctrl+5\tfigure for this preset") != std::wstring::npos);
+    CHECK(t.find(L"Ctrl+Shift+5\tfigure on / off for all presets") != std::wstring::npos);
+    CHECK(t.find(L"Ctrl+6\tlock the figure's dance style") != std::wstring::npos);
+}
