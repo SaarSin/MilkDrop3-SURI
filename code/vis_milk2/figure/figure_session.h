@@ -57,6 +57,7 @@ struct FigureCardInfo {
     std::string phrase;      // the playing phrase without its style prefix (ruling 13); "" for the safe motion / neutral
     float bpm;               // the clock's smoothed BPM
     bool locked;             // the style is locked
+    bool flow = false;       // the playing run is a flow piece (flow dance)
     float trackerBpm = 0;    // SURI (spike, diagnostics): the beat tracker's own estimate and confidence (0..1)
     float trackerConf = 0;
 };
@@ -112,6 +113,9 @@ public:
     void SetStyle(const std::string& id);   // "" = Auto
     void SetDance(const std::string& phraseId);   // "" = any dance of the style; takes effect at the next beat
     void SetActivity(float a);              // 0..1
+    // flow plan Task 7: flow dance (the default) or Classic; kept across Start, applied at the engine's next plan
+    void SetFlow(bool on);
+    bool Flow() const { return flow_; }
     const Tuning& TuningProfile() const { return engine_.Content().tuning; }
 
     // True once per Start when the engine's status is NO_ELIGIBLE_CONTENT ("Figure: no dance fits this model").
@@ -146,6 +150,7 @@ private:
     FigureLoadResult cached_;
     bool loaded_ = false;
     bool started_ = false;
+    bool flow_ = true;
     float glow_ = 0.f;
     bool noDancePending_ = false, noDanceTaken_ = false;
     int loadCount_ = 0;

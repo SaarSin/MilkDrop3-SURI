@@ -146,7 +146,7 @@ void DanceEngine::Start(const SessionConfig& s)
     confidence_ = 0;
     runsStarted_ = runsContinued_ = 0;
     in_ = 0;
-    flowOn_ = s.flow && !flow_.Empty();
+    flowOn_ = s.flow && FlowUsable();
     walker_.Reset();
     flowPiece_ = -1;
     styleProvisional_ = false;
@@ -175,6 +175,24 @@ void DanceEngine::SetPhrase(const std::string& phraseId)
 {
     lockedPhrase_ = phraseId.empty() ? -1 : reg_.FindPhrase(phraseId);
     phraseSwitch_ = true;
+}
+
+bool DanceEngine::FlowUsable() const
+{
+    // the bound character can play every piece (a model without the body joints - a hand, the dog - dances Classic,
+    // where the planner skips what it cannot play)
+    if (flow_.Empty()) return false;
+    for (const FlowPiece& p : flow_.pieces)
+        if (p.motion < 0 || p.motion >= (int)bc_.motionUsable.size() || !bc_.motionUsable[p.motion]) return false;
+    return true;
+}
+
+void DanceEngine::SetFlow(bool on)
+{
+    const bool v = on && FlowUsable();
+    if (v == flowOn_) return;
+    flowOn_ = v;
+    if (started_) phraseSwitch_ = true;   // the playing run may be a 58-count recorded dance: switch at the next beat
 }
 
 void DanceEngine::SetActivity(float a)
@@ -462,6 +480,15 @@ void DanceEngine::Update(const MusicSnapshot& m, float dtSec, Pose* out)
     const bool keepPiece = sc.changed && walking && runs_[in_].FlowPiece() >= 0 && lockedPhrase_ < 0 &&
                            FlowFor(lockedStyle_ >= 0 ? lockedStyle_ : style_);
     const bool interrupt = sc.changed && !keepPiece;
+    // flow plan Task 7: Normal that keeps the WarmUp piece has a style at once (the card showed none for a piece), chosen
+    // as at a first plan, and marked as chosen before the beat when the clock follows none yet
+    if (keepPiece && st == DanceState::Normal && style_ < 0 && lockedStyle_ < 0) {
+        style_ = ChooseStyle(reg_, -1, 0, 0, clock_.SmoothedBpm(), energy_, confidence_, reg_.tuning);
+        countsInStyle_ = secondsInStyle_ = 0;
+        const TimingMode m = clock_.Mode();
+        styleProvisional_ = style_ >= 0 && m != TimingMode::Locked;
+        styleWithoutBeat_ = style_ >= 0 && m != TimingMode::Soft && m != TimingMode::Locked;
+    }
     if (interrupt) {
         RunPlan plan;
         const PlanSource src = PlanFor(st, st == DanceState::Normal, &plan);

@@ -362,6 +362,21 @@ TEST(TestCommands_FigureKeysBlockedInPrompts) {
     CHECK(!QueryState(Cmd::FigureActivityHigh, s).enabled);
     CHECK(!QueryState(Cmd::FigurePresetOn, s).enabled);
 }
+// flow plan Task 7: View > Figure > Dance mode > Flow / Classic (radio), greyed with no model or in a prompt
+TEST(TestCommands_FigureDanceMode) {
+    AppSnapshot s; s.figureHasModel = true; s.hasPresetFile = true;
+    CHECK(s.figureFlow);   // flow is the default
+    CHECK(QueryState(Cmd::FigureModeFlow, s).enabled && QueryState(Cmd::FigureModeClassic, s).enabled);
+    CHECK(QueryState(Cmd::FigureModeFlow, s).checked && !QueryState(Cmd::FigureModeClassic, s).checked);
+    s.figureFlow = false;
+    CHECK(!QueryState(Cmd::FigureModeFlow, s).checked && QueryState(Cmd::FigureModeClassic, s).checked);
+    s.textEditActive = true;
+    CHECK(!QueryState(Cmd::FigureModeFlow, s).enabled);
+    s.textEditActive = false; s.figureHasModel = false;
+    CHECK(!QueryState(Cmd::FigureModeClassic, s).enabled);
+    CHECK(FigureModeOf(Cmd::FigureModeFlow) == 1 && FigureModeOf(Cmd::FigureModeClassic) == 0);
+    CHECK(FigureModeOf(Cmd::FigureActivityLow) == -1);
+}
 TEST(TestCommands_FigurePresetNeedsPresetFile) {
     AppSnapshot s; s.figureHasModel = true; s.hasPresetFile = false;
     CHECK(!QueryState(Cmd::FigureToggle, s).enabled);
@@ -409,6 +424,12 @@ TEST(TestCommands_FigureCardLine) {   // ruling 13; U+00B7 is the middle dot
     CHECK(FigureCardLine(c) == L"Figure: House \u00B7 basic-eight \u00B7 124 BPM \u00B7 free");
     c.locked = true;
     CHECK(FigureCardLine(c) == L"Figure: House \u00B7 basic-eight \u00B7 124 BPM \u00B7 free (locked)");
+    {   // flow plan Task 7: a flow piece says "flow"
+        FigureCard f; f.state = 0; f.style = L"House"; f.phrase = L"party-07"; f.bpm = 124.0f; f.flow = true;
+        CHECK(FigureCardLine(f) == L"Figure: House \u00B7 party-07 \u00B7 124 BPM \u00B7 flow");
+        f.state = 1;   // Silence: no style, phrase or mode
+        CHECK(FigureCardLine(f) == L"Figure: Silence \u00B7 124 BPM");
+    }
     c.freeRun = false;
     CHECK(FigureCardLine(c) == L"Figure: House \u00B7 basic-eight \u00B7 124 BPM (locked)");
     c.locked = false; c.phrase.clear();                       // safe motion / neutral pose: no phrase

@@ -35,6 +35,7 @@ enum class Cmd : unsigned short {
     FigureDanceFirst,
     FigureDanceLast = FigureDanceFirst + 8 * 24 - 1,
     FigureActivityLow, FigureActivityMedium, FigureActivityHigh,
+    FigureModeFlow, FigureModeClassic,   // SURI: View > Figure > Dance mode (flow plan Task 7)
     // effects (right-click menu only)
     FxMirrorX, FxMirrorY, FxKaleido, FxRipple, FxZoomIn, FxSwapAxes, FxTunnel,
     FxInvert, FxMono, FxPosterize, FxHueSpin,
@@ -107,6 +108,7 @@ struct AppSnapshot {
     std::wstring figureDanceName[8][24];
     int  figureDanceLock = -1;        // -1 any dance of the locked style, else the locked dance index
     int  figureActivity = 1;          // nFigureActivity: 0 Low, 1 Medium, 2 High
+    bool figureFlow = true;           // bFigureFlow: flow dance (true, the default) or Classic
 };
 // Effect commands <-> FxId (FxMirrorX.. FxHueSpin are in FxId order).
 Cmd  FxCmd(FxId id);
@@ -133,11 +135,13 @@ bool FigureDanceOf(Cmd c, int* style, int* dance);
 Cmd  FigureDanceCmd(int style, int dance);
 std::wstring DanceLockMessage(const std::wstring& styleName, const std::wstring& danceName);   // L"Figure: House - Party (locked)"
 int  FigureActivityOf(Cmd c);                         // Low 0, Medium 1, High 2, else -1
+int  FigureModeOf(Cmd c);                             // FigureModeFlow 1, FigureModeClassic 0, else -1
 std::wstring StyleLockMessage(int lock, const std::wstring& styleName);   // L"Figure: style Auto" / L"Figure: style House (locked)"
 
 // The info card line. state: 0 Normal, 1 Silence, 2 Warm-up, 3 Peak. In a state the state's name
 // replaces the style and the phrase is left out. The phrase has no style prefix.
-struct FigureCard { int state = 0; std::wstring style, phrase; float bpm = 0; bool freeRun = false, locked = false;
+struct FigureCard { int state = 0; std::wstring style, phrase; float bpm = 0; bool freeRun = false, locked = false,
+                    flow = false;   // flow: the playing piece is flow dance (adds "flow", Normal only)
                     float trackerBpm = -1, trackerConf = -1; };   // SURI (spike): diagnostics, < 0 = not shown
 std::wstring FigureCardLine(const FigureCard& c);
 

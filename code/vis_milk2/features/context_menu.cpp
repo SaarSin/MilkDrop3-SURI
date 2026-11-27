@@ -53,6 +53,8 @@ UINT CmdLabelId(Cmd c)
     case Cmd::FigureActivityLow:    return IDS_MENU_FIGURE_LOW;
     case Cmd::FigureActivityMedium: return IDS_MENU_FIGURE_MEDIUM;
     case Cmd::FigureActivityHigh:   return IDS_MENU_FIGURE_HIGH;
+    case Cmd::FigureModeFlow:       return IDS_MENU_FIGURE_FLOW;
+    case Cmd::FigureModeClassic:    return IDS_MENU_FIGURE_CLASSIC;
     case Cmd::FpsLimitCycle:      return IDS_MENU_FPS_LIMIT;
     case Cmd::AutoChangeCycle:    return IDS_MENU_AUTO_CHANGE;
     case Cmd::FxMirrorX: return IDS_MENU_FX_MIRROR_X;
@@ -167,6 +169,10 @@ const std::vector<MenuNode>& MenuLayout()
                     Item(Cmd::FigureActivityLow),
                     Item(Cmd::FigureActivityMedium),
                     Item(Cmd::FigureActivityHigh),
+                }),
+                Submenu(IDS_MENU_FIGURE_MODE, {   // flow plan Task 7: flow dance or Classic (saved as bFigureFlow)
+                    Item(Cmd::FigureModeFlow),
+                    Item(Cmd::FigureModeClassic),
                 }),
             }),
         }),

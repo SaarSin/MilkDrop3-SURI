@@ -232,6 +232,7 @@ TEST(TestFigureSession_FrameOrderMatchesEngine)
     CHECK(e.RegisterCharacter(rig, nullptr, "skeleton-30k-slim.glb").status == "OK");
     SessionConfig cfg;
     cfg.styleId = ""; cfg.seed = 7; cfg.activity = 0.65f;
+    cfg.flow = s.Flow();   // the session's dance mode (flow by default)
     e.Start(cfg);
     s.Start("", 7, 0.65f);
     BeatTracker bt;
@@ -613,6 +614,39 @@ TEST(TestFigureSession_NoAudioRestsInSilence)
     CHECK(mx > 0.99f && mx <= 1.0001f);
 }
 
+// flow plan Task 7: a session dances flow by default (the card says so); SetFlow(false) switches to Classic at the
+// next plan without a restart, SetFlow(true) back
+TEST(TestFigureSession_FlowDefault)
+{
+    FigureSession s;
+    CHECK(s.Load(ShippedModels(), ShippedContent()).ok);
+    if (!s.Loaded()) return;
+    CHECK(s.Flow());
+    s.Start("", 17, 0.65f);
+    Levels lv;
+    int flowFrames[3] = {}, normal[3] = {};
+    for (int f = 0; f < 120 * 60; f++) {
+        const int phase = f < 40 * 60 ? 0 : f < 80 * 60 ? 1 : 2;
+        if (f == 40 * 60) s.SetFlow(false);
+        if (f == 80 * 60) s.SetFlow(true);
+        s.Update(lv.Next());
+        if (f % 30) continue;
+        const FigureCardInfo c = s.Card();
+        if (c.state != DanceState::Normal) continue;
+        // a switch takes effect at the next plan: leave the first 10 s of each phase out
+        if ((f % (40 * 60)) < 10 * 60) continue;
+        normal[phase]++;
+        if (c.flow) flowFrames[phase]++;
+    }
+    printf("  flow / Normal samples: flow on %d/%d, off %d/%d, on again %d/%d\n", flowFrames[0], normal[0],
+           flowFrames[1], normal[1], flowFrames[2], normal[2]);
+    CHECK(normal[0] > 0 && normal[1] > 0 && normal[2] > 0);
+    CHECK(flowFrames[0] == normal[0]);
+    CHECK(flowFrames[1] == 0);
+    CHECK(flowFrames[2] == normal[2]);
+    CHECK(s.Flow());
+}
+
 // Ruling 13: the card's phrase has no style prefix.
 TEST(TestFigureSession_CardPhraseShort)
 {
@@ -633,6 +667,7 @@ TEST(TestFigureSession_CardPhraseShort)
         if (!c.phrase.empty()) withPhrase++;
         bool known = false;
         for (int i = 0; i < s.DanceStyleCount(); i++) if (c.styleName == s.DanceStyleName(i)) known = true;
+        if (!known && !badStyle) printf("  card style not a dance style: \"%s\" (phrase %s)\n", c.styleName.c_str(), c.phrase.c_str());
         if (!known) badStyle = true;
         if (std::fabs(c.bpm - 124.f) > 3.f) badBpm = true;
         CHECK(!c.locked);

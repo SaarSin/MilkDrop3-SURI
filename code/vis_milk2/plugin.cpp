@@ -631,6 +631,7 @@ void CPlugin::MyPreInitialize()
 	m_nFigureStyleLock = -1;
 	m_nFigureDanceLock = -1;
 	m_nFigureActivity = 1;
+	m_bFigureFlow = true;
 	m_figSession = NULL;
 	m_figLastQpc = 0;
 	m_bFigureSkinned = false;
@@ -744,6 +745,7 @@ void CPlugin::MyReadConfig()
 	m_nFigureActivity   = GetPrivateProfileIntW(L"settings",L"nFigureActivity",m_nFigureActivity,pIni);
 	if (m_nFigureActivity < 0) m_nFigureActivity = 0;
 	if (m_nFigureActivity > 2) m_nFigureActivity = 2;
+	m_bFigureFlow       = GetPrivateProfileBoolW(L"settings",L"bFigureFlow",m_bFigureFlow,pIni);   // flow plan Task 7
 	FigureApplyEffective();   // SURI: start-up event (the first preset load repeats it with that preset's own setting)
 
 	int nTemp = GetPrivateProfileBoolW(L"settings",L"bFixPinkBug",-1,pIni);
@@ -3577,6 +3579,7 @@ bool CPlugin::FigureCommand(Cmd c)
     const int nStyles = snap.figureStyleCount;
     const int slot = FigureStyleSlotOf(c);
     const int activity = FigureActivityOf(c);
+    const int mode = FigureModeOf(c);
     if (c == Cmd::FigureToggle || c == Cmd::FigurePresetFollow || c == Cmd::FigurePresetOn || c == Cmd::FigurePresetOff)
     {
         int v = -1;
@@ -3640,6 +3643,14 @@ bool CPlugin::FigureCommand(Cmd c)
         static const wchar_t* const kNames[] = { L"Low", L"Medium", L"High" };
         msg = std::wstring(L"Figure: activity ") + kNames[activity];
     }
+    else if (mode >= 0)
+    {
+        // flow plan Task 7: flow dance or Classic, saved; a running figure switches at its next plan (no restart)
+        m_bFigureFlow = mode == 1;
+        WritePrivateProfileIntW(m_bFigureFlow ? 1 : 0, L"bFigureFlow", GetConfigIniFile(), L"settings");
+        if (m_figSession) m_figSession->SetFlow(m_bFigureFlow);
+        msg = m_bFigureFlow ? L"Figure: dance mode Flow" : L"Figure: dance mode Classic";
+    }
     else
         return false;
 
@@ -3675,6 +3686,7 @@ std::wstring CPlugin::FigureCardText() const
         card.style = FigureWide(info.styleName);
         card.phrase = FigureWide(info.phrase);
         card.locked = info.locked;
+        card.flow = info.flow;
     }
     return FigureCardLine(card);
 }
@@ -3764,6 +3776,7 @@ void CPlugin::FigureUpdate(int redraw)
         const std::string danceId = (m_nFigureDanceLock >= 0) ? m_figSession->DanceId(m_nFigureStyleLock, m_nFigureDanceLock) : std::string();
         const dance::ActivityLevels& lv = m_figSession->TuningProfile().activityLevels;
         const double level = (m_nFigureActivity == 0) ? lv.low : (m_nFigureActivity == 2) ? lv.high : lv.medium;
+        m_figSession->SetFlow(m_bFigureFlow);   // flow plan Task 7: before Start, which passes it to the engine
         m_figSession->Start(lockId, seed, (float)level, danceId);
         LOG(L"Figure: on, seed %llu", (unsigned long long)seed);
         m_figLastQpc = 0;   // the first update uses dt = 0 (ruling 4)
@@ -6726,6 +6739,7 @@ bool CPlugin::DispatchCommand(Cmd c, HWND hWnd)
 	case Cmd::FigureStyleAuto: case Cmd::FigureStyle0: case Cmd::FigureStyle1: case Cmd::FigureStyle2:
 	case Cmd::FigureStyle3: case Cmd::FigureStyle4: case Cmd::FigureStyle5: case Cmd::FigureStyle6:
 	case Cmd::FigureStyle7: case Cmd::FigureActivityLow: case Cmd::FigureActivityMedium: case Cmd::FigureActivityHigh:
+	case Cmd::FigureModeFlow: case Cmd::FigureModeClassic:
 		return FigureCommand(c);
 
 	case Cmd::MessageRandom:
@@ -6800,6 +6814,7 @@ AppSnapshot CPlugin::GetAppSnapshot(bool bFigureModel) const
 	s.figureStyleLock    = m_nFigureStyleLock;
 	s.figureDanceLock    = m_nFigureDanceLock;
 	s.figureActivity     = m_nFigureActivity;
+	s.figureFlow         = m_bFigureFlow;
 	// SURI: sprites (phase 9)
 	for (int i=0; i<NUM_TEX; i++)
 		if (m_texmgr.m_tex[i].pSurface)

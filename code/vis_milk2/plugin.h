@@ -512,6 +512,7 @@ public:
         int            m_nFigureStyleLock;              // -1 Auto, else the locked dance style (this session only)
         int            m_nFigureDanceLock;              // SURI (spike): -1 any dance of the style, else the locked dance
         int            m_nFigureActivity;               // nFigureActivity in milk2.ini: 0 Low, 1 Medium, 2 High
+        bool           m_bFigureFlow;                   // bFigureFlow in milk2.ini: flow dance (default) or Classic
         dance::FigureSession* m_figSession;             // made on the first turn-on, deleted in CleanUpMyNonDx9Stuff; NULL until then
         FigureRenderer m_figRender;                     // D3D resources (released in CleanUpMyDX9Stuff and on turn-off)
         long long      m_figLastQpc;                    // QueryPerformanceCounter of the last update; 0 = the first frame after a turn-on (dt 0)

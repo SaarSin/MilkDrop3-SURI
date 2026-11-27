@@ -526,6 +526,9 @@
 #define IDS_MENU_FIGURE_LOW             865
 #define IDS_MENU_FIGURE_MEDIUM          866
 #define IDS_MENU_FIGURE_HIGH            867
+#define IDS_MENU_FIGURE_MODE            868
+#define IDS_MENU_FIGURE_FLOW            869
+#define IDS_MENU_FIGURE_CLASSIC         870
 
 // Next default values for new objects
 // 

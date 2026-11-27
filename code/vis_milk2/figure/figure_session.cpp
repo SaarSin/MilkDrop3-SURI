@@ -238,6 +238,7 @@ void FigureSession::Start(const std::string& styleId, uint64_t seed, float activ
     s.phraseId = phraseId;
     s.seed = seed;
     s.activity = activity;
+    s.flow = flow_;
     engine_.Start(s);
     started_ = true;
     CheckNoDance();
@@ -333,6 +334,7 @@ FigureCardInfo FigureSession::Card() const
     c.phrase = dot ? dot + 1 : ph;
     c.bpm = std::isfinite(st.bpm) ? st.bpm : 0.f;
     c.locked = st.styleLocked;
+    c.flow = st.flow;
     c.trackerBpm = std::isfinite(lastSnap_.bpm) ? lastSnap_.bpm : 0.f;
     c.trackerConf = std::isfinite(lastSnap_.confidence) ? lastSnap_.confidence : 0.f;
     return c;
@@ -380,6 +382,12 @@ void FigureSession::SetStyle(const std::string& id) { engine_.SetStyle(id); }
 void FigureSession::SetDance(const std::string& phraseId) { engine_.SetPhrase(phraseId); }
 
 void FigureSession::SetActivity(float a) { engine_.SetActivity(a); }
+
+void FigureSession::SetFlow(bool on)
+{
+    flow_ = on;
+    engine_.SetFlow(on);
+}
 
 bool FigureSession::TakeNoDanceToast()
 {

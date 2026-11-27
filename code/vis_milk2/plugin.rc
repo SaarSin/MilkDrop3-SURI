@@ -910,6 +910,9 @@ BEGIN
     IDS_MENU_FIGURE_LOW             "Low"
     IDS_MENU_FIGURE_MEDIUM          "Medium"
     IDS_MENU_FIGURE_HIGH            "High"
+    IDS_MENU_FIGURE_MODE            "Dance mode"
+    IDS_MENU_FIGURE_FLOW            "Flow"
+    IDS_MENU_FIGURE_CLASSIC         "Classic"
 END
 
 #endif    // English (United Kingdom) resources

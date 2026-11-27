@@ -205,6 +205,9 @@ CmdState QueryState(Cmd c, const AppSnapshot& s)
     case Cmd::FigureActivityLow: case Cmd::FigureActivityMedium: case Cmd::FigureActivityHigh:
         st.enabled = s.figureHasModel && !s.textEditActive && !s.inputModeOpen;
         st.checked = s.figureActivity == FigureActivityOf(c); break;
+    case Cmd::FigureModeFlow: case Cmd::FigureModeClassic:
+        st.enabled = s.figureHasModel && !s.textEditActive && !s.inputModeOpen;
+        st.checked = (s.figureFlow ? 1 : 0) == FigureModeOf(c); break;
     case Cmd::FigureStyleLockCycle:
     case Cmd::FigureStyleAuto:
     case Cmd::FigureStyle0: case Cmd::FigureStyle1: case Cmd::FigureStyle2: case Cmd::FigureStyle3:
@@ -363,6 +366,13 @@ int FigureStyleSlotOf(Cmd c)
     return -2;
 }
 
+int FigureModeOf(Cmd c)
+{
+    if (c == Cmd::FigureModeFlow) return 1;
+    if (c == Cmd::FigureModeClassic) return 0;
+    return -1;
+}
+
 int FigureActivityOf(Cmd c)
 {
     if (c >= Cmd::FigureActivityLow && c <= Cmd::FigureActivityHigh)
@@ -387,6 +397,7 @@ std::wstring FigureCardLine(const FigureCard& c)
     int bpm = (int)(c.bpm + 0.5f);
     if (c.bpm > 0.0f && bpm > 0)
         s += dot + std::to_wstring(bpm) + L" BPM";
+    if (c.state == 0 && c.flow) s += dot + L"flow";
     if (c.freeRun) s += dot + L"free";
     if (c.locked)  s += L" (locked)";
     if (c.trackerConf >= 0.0f) {   // SURI (spike, diagnostics): what the beat tracker hears
