@@ -165,6 +165,7 @@ A 3D skeleton figure that dances to the music, drawn on top of the picture. It i
 - **The style follows the found beat:** a style picked at the start of a song, before the beat is found (while the tempo is still a guess), is picked again as soon as the beat is found, also when a Peak comes in between. Before, a style for 80-100 could keep dancing on 135 BPM music, 1.5 times too fast.
   - Recorded dances move at the dancer's own speed and may travel on the floor.
 - **Facing:** the figure faces the camera. There is no automatic sway or slow turn any more; the body turns only when the dance turns it, including full spins. The rest pose of the shipped model stands turned about 12 degrees; the whole figure is turned once at the output so its chest faces the camera, and every dance keeps its own footwork.
+- **Peak only on a real drop:** the Peak moves (arms up) come only when the music returns after a real breakdown or a short silence, also after a build-up. Before, rhythmic music (hip-hop) set them off every few seconds.
 - **A lost beat keeps the dance going:** when the beat is lost for a while, the figure keeps dancing its style on its own clock instead of switching to a separate sway. A tempo that matches the remembered one, or a musical ratio of it (half, double, 2/3, 3/4 and so on), counts as the same beat.
 - **Keys:**
   - **Ctrl+Shift+5** turns the figure on or off (saved in `milk2.ini` as `bFigure`).

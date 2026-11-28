@@ -724,7 +724,7 @@ The tracker is re-implemented from phase 16, where the design was proven.
 - **Confidence:** the normalised height of the autocorrelation peak (the regularity).
 - **Loudness:** with τ = 1 s. `energy` is the loudness divided by its sliding 30 s peak, clamped to 0..1.
 - **Silence:** after at least 1.5 s at an adaptive noise floor, and also at start-up.
-- **Drop:** a loud return after a quiet passage.
+- **Drop:** a loud return after a quiet passage. Changed 2026-11-28 (false Peaks in rhythmic music, missed drops after a build-up): the quiet passage is the 1 s loudness under 0.5x the level before it for 2 s at a stretch, reaching 0.35x at least once; the drop is the loudness back at 0.7x that level, at most 16 s after the quiet passage ended (a build-up may come between).
 - **Beat phase:** taken from the onset peaks.
 
 **Latency:** `latencyMs` shifts `beatPhase` by `latencyMs · bpmS / 60000`.
