@@ -27,6 +27,10 @@ Everything below was added or changed on top of that commit. How each part was p
 
 ## Fixes
 
+- **Digits after K (2026-11-28):** after K, the digit keys kept launching sprites until a restart. Now only the two digits typed after K (or Shift+K) go to sprites. Two digits on their own show a custom message again.
+- **Ctrl+Y** (stop the message) compared the key with an array that was never filled, so it did nothing. It works now, and the array is removed.
+- **Tray icon:** the small tray icon is released when MilkDrop exits.
+- **A hidden window stops drawing:** while a restarted MilkDrop waits hidden to go back to the desktop background, it waits for messages instead of drawing at full speed.
 - **Build error C2169:** VS2022 reserves the name `__floor`. It was renamed in `nseel-compiler.c`.
 - **Audio capture on multichannel devices:** a 7.1 headset (8 channels, float, 48kHz) made `IAudioClient::Initialize` fail with `AUDCLNT_E_UNSUPPORTED_FORMAT`, and the program exited silently with code -520. Capture now logs the mix format. If the device rejects it, capture retries as stereo float with `AUTOCONVERTPCM`.
 - **A log file:** `LOG`/`ERR` output is also written to `MilkDrop3.log` next to the exe. Before, it went only to `OutputDebugString`.

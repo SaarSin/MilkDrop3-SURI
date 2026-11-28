@@ -165,8 +165,7 @@ Detailed plan: [superpowers/plans/2026-10-25-phase-5-7-effects-screens-desktop.m
 
 ### Known issues
 
-- Existing bug: `keyMappings` is not filled, so after pressing K the digits keep triggering sprites until the program restarts.
-- The tray icon is not released (`DestroyIcon`). The detached window keeps rendering even when hidden.
+- Fixed 2026-11-28: after K the digits kept triggering sprites until a restart (now only inside the K prompt); the tray icon is released at exit; a hidden window no longer draws.
 
 ---
 
