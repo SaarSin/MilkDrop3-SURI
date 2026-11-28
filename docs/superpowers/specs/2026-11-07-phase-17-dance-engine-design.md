@@ -1045,7 +1045,7 @@ Each milestone gets its own plan and review. A milestone starts only after the p
 | M4 Choreography | Sections 8.3–8.5, 10 and 13.2 | T4–T7, PL1–PL4, E2 |
 | M5 Integration | Figure layer (16), controls (17), CHANGES.md | E4; user's manual test V2, V3 |
 | M3b Library | The remaining 12 motions and 2 styles | C1, V1; user review |
-| M6 Hardening | Reload (13.5), negative tests, benchmark, `docs/dance/content-authoring.md` | E3, B1; acceptance signed off. Built 2026-11-28 (E3 and B1 pass); waiting for the user's check of Reload |
+| M6 Hardening | Reload (13.5), negative tests, benchmark, `docs/dance/content-authoring.md` | E3, B1; acceptance signed off. Done 2026-11-28: E3 and B1 pass, and the user's check of Reload passed |
 
 ## 22. Relation to phase 16
 

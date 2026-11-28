@@ -205,7 +205,7 @@ Decisions made during the phase:
 
 - **What:** a new dance engine in C++, built from the user's Dynamic Dance Engine spec: a canonical rig, dance content in data files, a live beat tracker and a musical clock, and phrases layered per body region. The model is a slimmed Meshy skeleton (non-commercial, see `content/MODELS-LICENSE.md` on the branch).
 
-**Status (2026-11-28):** M0–M5 are done and in `main`. The user's manual tests V2 and V3 passed on 2026-11-28. The recorded dances and the flow dance are in `main` too. M6 (reload, hardening, the authoring guide) is built on `suri/p17-m6` and waits for the user's check. The design and the milestone plans are under `docs/superpowers/`.
+**Status (2026-11-28):** M0–M5 are done and in `main`. The user's manual tests V2 and V3 passed on 2026-11-28. The recorded dances and the flow dance are in `main` too. M6 (reload, hardening, the authoring guide) is done and in `main`; the user's check passed on 2026-11-28. Phase 17 is done. The design and the milestone plans are under `docs/superpowers/`.
 
 ---
 
@@ -229,5 +229,5 @@ Decisions made during the phase:
 | 14 Calm motion | 0 | Medium | Done and manually tested, merged 2026-11-07 ([plan](2026-10-27-phase-14-calm-motion.md)) |
 | 15 Calm meter | 14 | Medium | Done and manually tested, merged 2026-11-07; suggests only, applies on Ctrl+7 ([plan](2026-10-27-phase-14-calm-motion.md)) |
 | 16 Dancing figure | 0 | Large | Feasibility study on `suri/phase-16`; kept, not to be merged |
-| 17 Dance engine | 16 (lessons) | Large | M0–M5 done and in `main`; M6 built, waiting for the user's check |
+| 17 Dance engine | 16 (lessons) | Large | Done (M0–M6 in `main`, 2026-11-28) |
 | ~~Webcam~~ | – | – | **Not in the plan, by the user's decision** |
