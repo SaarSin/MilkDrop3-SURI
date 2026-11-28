@@ -395,10 +395,12 @@ struct Exporter {
                 log->append(buf);
                 nextLog += 1.0;
             }
+            // DANCE_REC_ALL=1 (diagnostics): every engine frame (60 fps), so a one-frame freeze shows
+            static const bool recAll = [] { const char* v = getenv("DANCE_REC_ALL"); return v && v[0] == '1'; }();
             if (trace) {
-                if (t < nextRec) continue;
+                if (!recAll && t < nextRec) continue;
                 nextRec += 1.0 / 30.0;
-            } else if (k % 2) continue;
+            } else if (!recAll && (k % 2)) continue;
             const std::string state = DanceStateName(st.state), phrase = st.phraseId ? st.phraseId : "";
             if (entries == 0 || state != lastState || phrase != lastPhrase || st.fading != lastFading) {
                 if (entries++) timeline.push_back(',');

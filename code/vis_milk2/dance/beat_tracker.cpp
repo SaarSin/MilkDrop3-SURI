@@ -25,8 +25,9 @@
 //             tracker has 1.5 s of history it reports silent (a fresh start is not music yet).
 //   Scale: the input is raw imm of arbitrary scale. There are no absolute level constants
 //   except a digital-zero epsilon; everything is relative to the reference level.
-//   drop    = energy (tau 0.25 s) climbs over 2x its 4 s average after >= 2 s clearly below it
-//             (< 0.8x); the flag stays up for 1 s.
+//   drop    = the loudness (tau 1 s) returns to 0.7x the level before a quiet part (under 0.5x for >= 2 s at a
+//             stretch, down to 0.35x at least once), at most 16 s after it ended (a build-up may come between);
+//             the flag stays up for 1 s.
 
 #include "dance/beat_tracker.h"
 #include "dance/frame.h"
@@ -66,7 +67,6 @@ void BeatTracker::Add(float bass, float mid, float treb, float dtSec) {
         float e = m_in[0] + m_in[1] + m_in[2];
         // the silence tracker starts from zero so a single first (click) sample cannot inflate
         // the reference level
-        m_mid = m_avg4 = e;
         // loudness (and so its 30 s peak) climbs from zero: a first click sample must not set a
         // peak that the steady level then never reaches
         m_fast = m_ref = m_floor = 0.f;
@@ -131,19 +131,28 @@ void BeatTracker::Tick(float frac, bool rebase) {
     m_silent = m_tick < kMinJudgeTicks || m_quietSec >= 1.499f;
 
     // --- drop ---
-    m_mid += (e - m_mid) * Alpha(0.25f);
-    if (m_mid < 0.8f * m_avg4) { m_belowSec += kDt; m_sinceBelow = 0.f; }
-    else { m_sinceBelow += kDt; if (m_sinceBelow > 1.0f) m_belowSec = 0.f; }
+    // user 2026-11-28: the quiet part is judged on the 1 s loudness against the level before it (the 30 s peak when
+    // it began), not on the 0.25 s energy against its own 4 s mean - in rhythmic music the gaps between kicks added up
+    // to the "2 s below" and any loud kick fired a Peak (03-hiphop-92: 7 a minute with loud == its 30 s peak); a
+    // build-up after the breakdown no longer cancels the drop (08: the drop after the build-up was missed)
     if (m_dropSec > 0.f) m_dropSec -= kDt;
-    if (m_mid > 2.0f * m_avg4 && m_avg4 > 0.02f * m_ref && m_belowSec >= 2.0f && m_sinceBelow <= 1.0f) {
+    const float full = m_quietLoudSec > 0.f ? m_fullLevel : m_peak30;
+    if (m_loud < 0.5f * full && full > 0.02f * m_ref) {
+        if (m_quietLoudSec <= 0.f) { m_fullLevel = m_peak30; m_quietMin = m_loud; }   // the level before the quiet part
+        m_quietLoudSec += kDt;
+        if (m_loud < m_quietMin) m_quietMin = m_loud;
+    } else {
+        // a quiet part of 2 s+ that went deep (a breakdown or a short silence reaches 0.1-0.15x; a softer passage at
+        // ~0.45x of the user's 135 BPM song is no breakdown) just ended: a build-up may follow
+        if (m_quietLoudSec >= 2.0f && m_quietMin <= 0.35f * m_fullLevel) m_armedSec = 0.f;
+        m_quietLoudSec = 0.f;
+    }
+    if (m_armedSec >= 0.f && (m_armedSec += kDt) > 16.0f) m_armedSec = -1.f;   // a build-up lasts up to 16 s
+    if (m_armedSec >= 0.f && m_loud > 0.7f * m_fullLevel) {   // back near the level before the quiet part
         m_dropSec = 1.0f;
-        m_belowSec = 0.f;
+        m_armedSec = -1.f;
     }
     m_drop = m_dropSec > 0.f;
-    // running mean while the history is shorter than the time constant (a single first
-    // sample must not dominate the average)
-    float a4 = Alpha(4.0f), run = 1.0f / (float)(m_tick < 1 ? 1 : m_tick);
-    m_avg4 += (m_mid - m_avg4) * (run > a4 ? run : a4);
 
     // --- tempo ---
     if (m_count >= kMinHistory && (m_tick % kTempoEvery) == 0) UpdateTempo();

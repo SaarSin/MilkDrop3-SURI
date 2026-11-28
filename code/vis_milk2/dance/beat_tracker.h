@@ -66,12 +66,13 @@ private:
     float m_loud = 0.f;               // tau 1 s
     float m_peak30 = 0.f;             // rises at once, decays with tau 30 s
     float m_fast = 0.f;               // tau 0.05 s (silence)
-    float m_mid = 0.f;                // tau 0.25 s (drop numerator)
-    float m_avg4 = 0.f;               // tau 4 s of m_mid
     float m_ref = 0.f;                // slow peak tracker of m_fast (reference level)
     float m_floor = 0.f;              // fast-falling, slow-rising minimum of m_fast
     float m_quietSec = 0.f;
-    float m_belowSec = 0.f, m_sinceBelow = 0.f;
+    float m_quietLoudSec = 0.f;       // drop: how long m_loud has been under 0.5x the level before it
+    float m_quietMin = 0.f;           // drop: the lowest m_loud of that quiet part
+    float m_fullLevel = 0.f;          // drop: m_peak30 when that quiet part began
+    float m_armedSec = -1.f;          // drop: seconds since a quiet part of 2 s+ ended (-1 = none)
     float m_dropSec = 0.f;
     bool  m_silent = true;            // no history yet reads as silence
     bool  m_drop = false;

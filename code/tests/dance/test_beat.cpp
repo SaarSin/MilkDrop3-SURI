@@ -187,6 +187,66 @@ TEST(TestBeat_ShortDipIsNoDrop) {
     CHECK(!any);
 }
 
+// user 2026-11-28 (03-hiphop-92: a Peak every ~10 s, 08: a Peak at 15 s in steady music): rhythmic music whose beats
+// and bars vary in loudness (accents, soft bars, a skipped kick) is no drop - the gaps between beats used to add up to
+// the "2 s below" of the rule and any loud kick then fired it
+TEST(TestBeat_NoDropInRhythmicMusic) {
+    BeatTracker bt;
+    const double bpm = 92.0, fps = 60.0;
+    const float beatLevel[8] = { 1.0f, 0.45f, 0.8f, 0.3f, 1.0f, 0.0f, 0.7f, 0.35f };   // two bars, a skipped kick
+    long lastBeat = -1;
+    int drops = 0;
+    bool prev = false;
+    for (int i = 0; i < (int)(60 * fps); i++) {
+        const double t = i / fps;
+        const long beat = (long)floor(t * bpm / 60.0);
+        const int bar = (int)(beat / 4);
+        float lv = beatLevel[beat % 8] * ((bar % 4) == 3 ? 0.5f : 1.0f);   // every 4th bar softer
+        const bool click = beat != lastBeat;
+        lastBeat = beat;
+        if (click) bt.Add(lv * 1.0f, lv * 0.6f, lv * 0.4f, (float)(1.0 / fps));
+        else bt.Add(0.05f + lv * 0.05f, 0.05f, 0.03f, (float)(1.0 / fps));
+        const bool d = bt.Snapshot(0.f).drop;
+        if (d && !prev && t > 3.0) drops++;
+        prev = d;
+    }
+    printf("  rhythmic 92 BPM, 60 s: %d drops\n", drops);
+    CHECK(drops == 0);
+}
+
+// user 2026-11-28 (08-breakdown-drop-128: the drop at ~45 s after the breakdown's build-up was missed): a breakdown,
+// then a build-up that rises for several seconds, then the full beat again - a drop when the full level returns
+TEST(TestBeat_DropAfterBuildUp) {
+    BeatTracker bt;
+    Clicks c(128, 60.0, 1.f);
+    bool early = false, late = false;
+    for (int i = 0; i < 60 * 12; i++) { c.level = 1.0f; c.Step(bt); early = early || bt.Snapshot(0.f).drop; }
+    for (int i = 0; i < 60 * 8; i++) { c.level = 0.12f; c.Step(bt); early = early || bt.Snapshot(0.f).drop; }
+    for (int i = 0; i < 60 * 8; i++) { c.level = 0.12f + 0.3f * (float)i / (60.f * 8.f); c.Step(bt); early = early || bt.Snapshot(0.f).drop; }
+    CHECK(!early);
+    for (int i = 0; i < 60 * 3; i++) { c.level = 1.0f; c.Step(bt); late = late || bt.Snapshot(0.f).drop; }
+    printf("  breakdown + 8 s build-up + full beat: drop %s\n", late ? "yes" : "no");
+    CHECK(late);
+    // a softer passage (about 0.45x for 5 s) is no breakdown: no drop when the full beat returns
+    {
+        BeatTracker b2; Clicks c2(128, 60.0, 1.f);
+        bool any = false;
+        for (int i = 0; i < 60 * 12; i++) { c2.level = 1.0f; c2.Step(b2); }
+        for (int i = 0; i < 60 * 5; i++) { c2.level = 0.45f; c2.Step(b2); any = any || b2.Snapshot(0.f).drop; }
+        for (int i = 0; i < 60 * 4; i++) { c2.level = 1.0f; c2.Step(b2); any = any || b2.Snapshot(0.f).drop; }
+        CHECK(!any);
+    }
+    // a 3 s silence, then the full beat (13-breakdown-silence-drop-124): a drop
+    {
+        BeatTracker b3; Clicks c3(124, 60.0, 1.f);
+        bool drop = false;
+        for (int i = 0; i < 60 * 12; i++) { c3.level = 1.0f; c3.Step(b3); }
+        for (int i = 0; i < 60 * 3; i++) b3.Add(0.f, 0.f, 0.f, 1.f / 60.f);
+        for (int i = 0; i < 60 * 3; i++) { c3.level = 1.0f; c3.Step(b3); drop = drop || b3.Snapshot(0.f).drop; }
+        CHECK(drop);
+    }
+}
+
 TEST(TestBeat_RobustToBadDtAndReset) {
     BeatTracker bt;
     bt.Add(1, 1, 1, 0.f);
