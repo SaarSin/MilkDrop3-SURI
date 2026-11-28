@@ -74,6 +74,15 @@ public:
     // RegisterCharacter; size the skin buffers. A second Load after a success returns the cached result. Never throws.
     FigureLoadResult Load(const std::filesystem::path& modelsDir, const std::filesystem::path& contentDir);
     bool Loaded() const { return loaded_; }
+    // M6, 13.5 (View > Figure > Reload dance content): loads the dance content again; the model stays. Not loaded
+    // yet: Load. On an error (content, or content that cannot pose the model) nothing changes: ok false, the toast
+    // "dance content has errors (see dance-errors.txt)" and errorsText. On success the toast "dance content reloaded";
+    // the new content is active at once when stopped, else at the dance's next run end (Update rebuilds the style
+    // list then). Not per frame.
+    FigureLoadResult Reload(const std::filesystem::path& modelsDir, const std::filesystem::path& contentDir);
+    // True once after a reload removed the locked style (the engine went back to Auto); *styleName gets its name
+    bool TakeLockLost(std::string* styleName);
+    long long ContentGeneration() const { return contentGen_; }   // changes when reloaded content became active
 
     // A new session: tracker Reset, engine Start, glow 0, colour smoothing reset. activity is 0..1 (the caller maps
     // Low / Medium / High through TuningProfile().activityLevels). Does nothing unless Loaded().
@@ -133,6 +142,8 @@ private:
     FigureLoadResult LoadImpl(const std::filesystem::path& modelsDir, const std::filesystem::path& contentDir);
     void Clear();
     void CheckNoDance();
+    void RebuildStyles();   // danceStyles_ from the engine's content
+    void AfterSwap();       // after a content swap: the style list, the flow setting, the lost lock
 
     FigureModel model_;
     RigModel rig_;               // the engine keeps a pointer to it
@@ -154,6 +165,9 @@ private:
     float glow_ = 0.f;
     bool noDancePending_ = false, noDanceTaken_ = false;
     int loadCount_ = 0;
+    long long contentGen_ = -1;
+    bool lockLost_ = false;
+    std::string lockLostName_;
 
     struct TraceRow {
         double t;

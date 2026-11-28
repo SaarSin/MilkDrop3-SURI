@@ -55,6 +55,7 @@ UINT CmdLabelId(Cmd c)
     case Cmd::FigureActivityHigh:   return IDS_MENU_FIGURE_HIGH;
     case Cmd::FigureModeFlow:       return IDS_MENU_FIGURE_FLOW;
     case Cmd::FigureModeClassic:    return IDS_MENU_FIGURE_CLASSIC;
+    case Cmd::FigureReload:         return IDS_MENU_FIGURE_RELOAD;
     case Cmd::FpsLimitCycle:      return IDS_MENU_FPS_LIMIT;
     case Cmd::AutoChangeCycle:    return IDS_MENU_AUTO_CHANGE;
     case Cmd::FxMirrorX: return IDS_MENU_FX_MIRROR_X;
@@ -174,6 +175,7 @@ const std::vector<MenuNode>& MenuLayout()
                     Item(Cmd::FigureModeFlow),
                     Item(Cmd::FigureModeClassic),
                 }),
+                Item(Cmd::FigureReload),   // M6 (spec 13.5, 17)
             }),
         }),
         Submenu(IDS_MENU_EFFECTS, {

@@ -513,6 +513,11 @@ public:
         int            m_nFigureDanceLock;              // SURI (spike): -1 any dance of the style, else the locked dance
         int            m_nFigureActivity;               // nFigureActivity in milk2.ini: 0 Low, 1 Medium, 2 High
         bool           m_bFigureFlow;                   // bFigureFlow in milk2.ini: flow dance (default) or Classic
+        std::string    m_figReloadStyleId;              // M6: the locked style and dance when Reload ran (found again
+        std::string    m_figReloadDanceId;              //     by id after the swap: the slots may move)
+        long long      m_figContentGen;                 // the session's content generation the slots belong to
+        bool           m_bFigureReloadPending;          // a Reload succeeded and its swap has not been handled yet
+        void           FigureAfterSwap();               // M6: after a content swap, the lock slots and the toasts
         dance::FigureSession* m_figSession;             // made on the first turn-on, deleted in CleanUpMyNonDx9Stuff; NULL until then
         FigureRenderer m_figRender;                     // D3D resources (released in CleanUpMyDX9Stuff and on turn-off)
         long long      m_figLastQpc;                    // QueryPerformanceCounter of the last update; 0 = the first frame after a turn-on (dt 0)

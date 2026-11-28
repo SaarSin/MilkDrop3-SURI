@@ -97,7 +97,7 @@ TEST(TestMenu_FigureSubmenuInView) {   // SURI: dancing figure (phase 17)
     }
     CHECK(fig != nullptr);
     CHECK(motionAt != 0 && figureAt == motionAt + 1);   // right after Motion
-    if (!fig || fig->children.size() != 5) { CHECK(!"Figure submenu shape"); return; }
+    if (!fig || fig->children.size() != 6) { CHECK(!"Figure submenu shape"); return; }
     const MenuNode& pre = fig->children[0];
     CHECK(pre.kind == MenuNodeKind::Submenu && pre.labelId == IDS_MENU_FIGURE_PRESET && pre.children.size() == 3);
     if (pre.children.size() == 3) {
@@ -126,6 +126,8 @@ TEST(TestMenu_FigureSubmenuInView) {   // SURI: dancing figure (phase 17)
         CHECK(mode.children[0].cmd == Cmd::FigureModeFlow);
         CHECK(mode.children[1].cmd == Cmd::FigureModeClassic);
     }
+    // M6: Reload dance content, last
+    CHECK(fig->children[5].kind == MenuNodeKind::Item && fig->children[5].cmd == Cmd::FigureReload);
 }
 TEST(TestMenu_StyleSlotsHidden) {
     AppSnapshot s; s.figureStyleCount = 3;

@@ -208,6 +208,8 @@ CmdState QueryState(Cmd c, const AppSnapshot& s)
     case Cmd::FigureModeFlow: case Cmd::FigureModeClassic:
         st.enabled = s.figureHasModel && !s.textEditActive && !s.inputModeOpen;
         st.checked = (s.figureFlow ? 1 : 0) == FigureModeOf(c); break;
+    case Cmd::FigureReload:   // M6: loads the dance content again (the figure may be on or off)
+        st.enabled = s.figureHasModel && !s.textEditActive && !s.inputModeOpen; break;
     case Cmd::FigureStyleLockCycle:
     case Cmd::FigureStyleAuto:
     case Cmd::FigureStyle0: case Cmd::FigureStyle1: case Cmd::FigureStyle2: case Cmd::FigureStyle3:

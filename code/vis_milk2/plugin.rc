@@ -913,6 +913,7 @@ BEGIN
     IDS_MENU_FIGURE_MODE            "Dance mode"
     IDS_MENU_FIGURE_FLOW            "Flow"
     IDS_MENU_FIGURE_CLASSIC         "Classic"
+    IDS_MENU_FIGURE_RELOAD          "Reload dance content"
 END
 
 #endif    // English (United Kingdom) resources

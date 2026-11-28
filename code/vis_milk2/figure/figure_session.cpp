@@ -213,8 +213,8 @@ FigureLoadResult FigureSession::LoadImpl(const fs::path& modelsDir, const fs::pa
     }
 
     // 7. every per-frame buffer
-    for (size_t i = 0; i < reg.styles.size(); i++)
-        if (reg.styles[i].role != "core") danceStyles_.push_back((int)i);
+    danceStyles_.reserve(512);   // a reload rebuilds the list in Update without allocating (at most 512 styles)
+    RebuildStyles();
     pose_ = RestPose(rig_);
     globals_.assign(rig_.joints.size(), Mat4Identity());
     pos_.assign(model_.vertices.size() * 3, 0.f);
@@ -264,6 +264,7 @@ void FigureSession::Update(const FigureFrameInput& in)
     const MusicSnapshot snap = tracker_.Snapshot((float)engine_.Content().tuning.latencyMs);
     engine_.Update(snap, in.dtSec, &pose_);
     lastSnap_ = snap;
+    AfterSwap();   // M6: reloaded content swapped at a run end (rare; the style list keeps its capacity)
 
     // SURI (spike, diagnostics): the trace ring, and a write when the clock enters free-run
     if (trace_.size() == kTraceRows) {   // sized in LoadImpl with the other per-frame buffers
@@ -382,6 +383,59 @@ void FigureSession::SetStyle(const std::string& id) { engine_.SetStyle(id); }
 void FigureSession::SetDance(const std::string& phraseId) { engine_.SetPhrase(phraseId); }
 
 void FigureSession::SetActivity(float a) { engine_.SetActivity(a); }
+
+void FigureSession::RebuildStyles()
+{
+    const Registry& reg = engine_.Content();
+    danceStyles_.clear();
+    for (size_t i = 0; i < reg.styles.size(); i++)
+        if (reg.styles[i].role != "core") danceStyles_.push_back((int)i);
+    contentGen_ = engine_.ContentGeneration();
+}
+
+void FigureSession::AfterSwap()
+{
+    if (engine_.ContentGeneration() == contentGen_) return;
+    RebuildStyles();
+    engine_.SetFlow(flow_);   // the new content may have a flow graph again
+    std::string name;
+    if (engine_.TakeLockLost(&name)) { lockLost_ = true; lockLostName_ = name; }
+}
+
+FigureLoadResult FigureSession::Reload(const fs::path& modelsDir, const fs::path& contentDir)
+{
+    if (!loaded_) return Load(modelsDir, contentDir);
+    FigureLoadResult r;
+    Diagnostics diag;
+    bool ok = false;
+    try {
+        ok = engine_.QueueContent(contentDir.wstring(), &diag);
+    } catch (...) {
+        ok = false;
+        diag.Add("PARSE_ERROR", "", "", "the dance content could not be loaded");
+    }
+    if (!ok) {
+        if (diag.items.empty()) diag.Add("PARSE_ERROR", "", "", "the dance content could not be loaded");
+        r.toast = kContentErrors;
+        r.errorsText = diag.ToText();
+        r.log.push_back("Figure: reload: dance content has errors, the old content stays");
+        return r;
+    }
+    AfterSwap();   // stopped: the engine swapped at once
+    r.ok = true;
+    r.toast = "dance content reloaded";
+    r.log.push_back(engine_.ContentPending() ? "Figure: reload: new dance content at the next run end"
+                                             : "Figure: reload: new dance content");
+    return r;
+}
+
+bool FigureSession::TakeLockLost(std::string* styleName)
+{
+    if (!lockLost_) return false;
+    lockLost_ = false;
+    if (styleName) *styleName = lockLostName_;
+    return true;
+}
 
 void FigureSession::SetFlow(bool on)
 {

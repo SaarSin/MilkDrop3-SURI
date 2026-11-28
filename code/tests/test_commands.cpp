@@ -377,6 +377,20 @@ TEST(TestCommands_FigureDanceMode) {
     CHECK(FigureModeOf(Cmd::FigureModeFlow) == 1 && FigureModeOf(Cmd::FigureModeClassic) == 0);
     CHECK(FigureModeOf(Cmd::FigureActivityLow) == -1);
 }
+// M6: View > Figure > Reload dance content: with a model, the figure on or off; greyed in a prompt or with no model
+TEST(TestCommands_FigureReload) {
+    AppSnapshot s; s.figureHasModel = true;
+    CHECK(QueryState(Cmd::FigureReload, s).enabled);
+    s.figureOn = true;
+    CHECK(QueryState(Cmd::FigureReload, s).enabled);
+    CHECK(!QueryState(Cmd::FigureReload, s).checked);
+    s.inputModeOpen = true;
+    CHECK(!QueryState(Cmd::FigureReload, s).enabled);
+    s.inputModeOpen = false; s.textEditActive = true;
+    CHECK(!QueryState(Cmd::FigureReload, s).enabled);
+    s.textEditActive = false; s.figureHasModel = false;
+    CHECK(!QueryState(Cmd::FigureReload, s).enabled);
+}
 TEST(TestCommands_FigurePresetNeedsPresetFile) {
     AppSnapshot s; s.figureHasModel = true; s.hasPresetFile = false;
     CHECK(!QueryState(Cmd::FigureToggle, s).enabled);

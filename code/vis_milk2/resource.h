@@ -529,6 +529,7 @@
 #define IDS_MENU_FIGURE_MODE            868
 #define IDS_MENU_FIGURE_FLOW            869
 #define IDS_MENU_FIGURE_CLASSIC         870
+#define IDS_MENU_FIGURE_RELOAD          871
 
 // Next default values for new objects
 // 

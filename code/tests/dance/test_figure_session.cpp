@@ -678,3 +678,102 @@ TEST(TestFigureSession_CardPhraseShort)
     CHECK(!badStyle);
     CHECK(!badBpm);
 }
+
+// ---- M6: View > Figure > Reload dance content (spec 13.5) ----
+
+namespace {
+bool DropTranceStyle(const fs::path& content)
+{
+    const fs::path idx = content / "index.json";
+    const std::vector<unsigned char> b = ReadBytes(idx);
+    std::string s(b.begin(), b.end());
+    const std::string entry = "\"styles/trance.json\", ";
+    const size_t at = s.find(entry);
+    if (at == std::string::npos) return false;
+    s.erase(at, entry.size());
+    std::error_code ec;
+    fs::remove(content / "styles" / "trance.json", ec);
+    return WriteText(idx, s);
+}
+int StyleIndex(const FigureSession& s, const char* id)
+{
+    for (int i = 0; i < s.DanceStyleCount(); i++) if (s.DanceStyleId(i) == id) return i;
+    return -1;
+}
+}  // namespace
+
+TEST(TestFigureSession_ReloadErrorKeepsContent)
+{
+    TempDir tmp("reloadbad");
+    const fs::path content = tmp.path / "dance";
+    CHECK(CopyContent(content));
+    FigureSession s;
+    CHECK(s.Load(ShippedModels(), content).ok);
+    const int styles = s.DanceStyleCount();
+    s.Start("", 1, 0.65f);
+    Levels lv;
+    for (int f = 0; f < 120; f++) s.Update(lv.Next());
+    CHECK(WriteText(content / "styles" / "house.json", "{ \"schemaVersion\": \"3.1.0\", broken"));
+    const FigureLoadResult r = s.Reload(ShippedModels(), content);
+    CHECK(!r.ok);
+    CHECK(r.toast == "dance content has errors (see dance-errors.txt)");
+    CHECK(StartsWith(r.errorsText, "PARSE_ERROR"));
+    CHECK(Contains(r.errorsText, "styles/house.json"));
+    CHECK(s.Loaded() && s.Started());
+    for (int f = 0; f < 30 * 60; f++) s.Update(lv.Next());
+    CHECK(s.DanceStyleCount() == styles);
+    CHECK(AllFinite(s.Positions()));
+}
+
+TEST(TestFigureSession_ReloadSwapsWhileDancing)
+{
+    TempDir tmp("reloadswap");
+    const fs::path content = tmp.path / "dance";
+    CHECK(CopyContent(content));
+    FigureSession s;
+    CHECK(s.Load(ShippedModels(), content).ok);
+    const int styles = s.DanceStyleCount();
+    CHECK(StyleIndex(s, "trance.style") >= 0);
+    s.Start("trance.style", 2, 0.65f);
+    Levels lv(138.0);
+    for (int f = 0; f < 20 * 60; f++) s.Update(lv.Next());
+    CHECK(DropTranceStyle(content));
+    const FigureLoadResult r = s.Reload(ShippedModels(), content);
+    CHECK(r.ok);
+    CHECK(r.toast == "dance content reloaded");
+    CHECK(s.DanceStyleCount() == styles);   // the old content dances on until the run end
+    std::string lost;
+    int f = 0;
+    for (; f < 120 * 60 && s.DanceStyleCount() == styles; f++) s.Update(lv.Next());
+    printf("  reload swapped after %.1f s\n", f / 60.0);
+    CHECK(s.DanceStyleCount() == styles - 1);
+    CHECK(StyleIndex(s, "trance.style") < 0);
+    CHECK(s.TakeLockLost(&lost));
+    CHECK(lost == "Trance");
+    CHECK(!s.TakeLockLost(&lost));
+    for (int k = 0; k < 10 * 60; k++) s.Update(lv.Next());
+    s.Skin();
+    CHECK(AllFinite(s.Positions()));
+    CHECK(s.LoadCount() == 1);   // the model was not loaded again
+}
+
+TEST(TestFigureSession_ReloadStoppedOrNotLoaded)
+{
+    TempDir tmp("reloadstopped");
+    const fs::path content = tmp.path / "dance";
+    CHECK(CopyContent(content));
+    FigureSession s;
+    const FigureLoadResult first = s.Reload(ShippedModels(), content);   // not loaded yet: a full Load
+    CHECK(first.ok && s.Loaded() && s.LoadCount() == 1);
+    const int styles = s.DanceStyleCount();
+    CHECK(DropTranceStyle(content));
+    const FigureLoadResult r = s.Reload(ShippedModels(), content);
+    CHECK(r.ok);
+    CHECK(s.DanceStyleCount() == styles - 1);   // stopped: at once
+    std::string lost;
+    CHECK(!s.TakeLockLost(&lost));
+    s.Start("", 3, 0.65f);
+    Levels lv;
+    for (int f = 0; f < 10 * 60; f++) s.Update(lv.Next());
+    CHECK(s.Started());
+}

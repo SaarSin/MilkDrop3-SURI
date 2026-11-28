@@ -632,6 +632,8 @@ void CPlugin::MyPreInitialize()
 	m_nFigureDanceLock = -1;
 	m_nFigureActivity = 1;
 	m_bFigureFlow = true;
+	m_figContentGen = -1;
+	m_bFigureReloadPending = false;
 	m_figSession = NULL;
 	m_figLastQpc = 0;
 	m_bFigureSkinned = false;
@@ -3643,6 +3645,40 @@ bool CPlugin::FigureCommand(Cmd c)
         static const wchar_t* const kNames[] = { L"Low", L"Medium", L"High" };
         msg = std::wstring(L"Figure: activity ") + kNames[activity];
     }
+    else if (c == Cmd::FigureReload)
+    {
+        // M6 (spec 13.5): the dance content again, the model stays; an error keeps the old content and writes
+        // dance-errors.txt; the new content dances from the next run end (at once when the figure is off)
+        if (!m_figSession || !m_figSession->Loaded())
+        {
+            msg = L"Figure: the dance content is read when the figure is turned on";
+            AddError(&msg[0], 2.5f, ERR_NOTIFY, false);
+            return true;
+        }
+        m_figReloadStyleId = (m_nFigureStyleLock >= 0) ? m_figSession->DanceStyleId(m_nFigureStyleLock) : std::string();
+        m_figReloadDanceId = (m_nFigureStyleLock >= 0 && m_nFigureDanceLock >= 0)
+                           ? m_figSession->DanceId(m_nFigureStyleLock, m_nFigureDanceLock) : std::string();
+        const std::wstring root = m_szMilkdrop2Path;
+        dance::FigureLoadResult r;
+        try
+        {
+            r = m_figSession->Reload(std::filesystem::path(root + L"models"), std::filesystem::path(root + L"dance"));
+        }
+        catch (...)
+        {
+            r = dance::FigureLoadResult();
+            r.toast = "the dance content could not be loaded";
+        }
+        if (r.ok)
+            m_bFigureReloadPending = true;
+        FigureWriteErrorsFile(GetConfigIniFile(), r.errorsText, r.ok || r.errorsText.empty());
+        for (size_t i = 0; i < r.log.size(); i++)
+            LOG(L"%.400s", FigureWide(r.log[i]).c_str());
+        FigureAfterSwap();   // a stopped figure swapped at once
+        msg = L"Figure: " + FigureWide(r.toast);
+        AddError(&msg[0], 2.5f, ERR_NOTIFY, false);
+        return true;
+    }
     else if (mode >= 0)
     {
         // flow plan Task 7: flow dance or Classic, saved; a running figure switches at its next plan (no restart)
@@ -3657,6 +3693,33 @@ bool CPlugin::FigureCommand(Cmd c)
     FigureApplyEffective();
     AddError(&msg[0], 2.5f, ERR_NOTIFY, false);
     return true;
+}
+
+// SURI (phase 17 M6): after reloaded content became active. The style and dance slots of the menu may have moved:
+// the locks are found again by the ids saved when Reload ran; a locked style that is gone goes back to Auto (the
+// engine did the same) with a toast.
+void CPlugin::FigureAfterSwap()
+{
+    if (!m_figSession || m_figSession->ContentGeneration() == m_figContentGen)
+        return;
+    m_figContentGen = m_figSession->ContentGeneration();
+    if (!m_bFigureReloadPending)
+        return;   // the first load: the slots are the session's own
+    m_bFigureReloadPending = false;
+    int slot = -1, dance = -1;
+    for (int i = 0; i < m_figSession->DanceStyleCount() && !m_figReloadStyleId.empty(); i++)
+        if (m_figSession->DanceStyleId(i) == m_figReloadStyleId) slot = i;
+    if (slot >= 0)
+        for (int i = 0; i < m_figSession->DanceCount(slot) && !m_figReloadDanceId.empty(); i++)
+            if (m_figSession->DanceId(slot, i) == m_figReloadDanceId) dance = i;
+    m_nFigureStyleLock = slot;
+    m_nFigureDanceLock = dance;
+    std::string lost;
+    if (m_figSession->TakeLockLost(&lost))
+    {
+        std::wstring msg = L"Figure: the style " + FigureWide(lost) + L" is gone, back to Auto";
+        AddError(&msg[0], 3.0f, ERR_NOTIFY, false);
+    }
 }
 
 // SURI: the info-card line while the figure is on (ruling 13). Card() allocates, so this runs only while the
@@ -3807,6 +3870,8 @@ void CPlugin::FigureUpdate(int redraw)
     in.wave[2] = (float)*m_pState->var_pf_wave_b;
     in.bassRel = mysound.imm_rel[0];
     m_figSession->Update(in);
+    if (m_figSession->ContentGeneration() != m_figContentGen)
+        FigureAfterSwap();   // M6: reloaded content became active at a run end (rare)
 
     if (m_figSession->TakeNoDanceToast())
     {
@@ -6739,7 +6804,7 @@ bool CPlugin::DispatchCommand(Cmd c, HWND hWnd)
 	case Cmd::FigureStyleAuto: case Cmd::FigureStyle0: case Cmd::FigureStyle1: case Cmd::FigureStyle2:
 	case Cmd::FigureStyle3: case Cmd::FigureStyle4: case Cmd::FigureStyle5: case Cmd::FigureStyle6:
 	case Cmd::FigureStyle7: case Cmd::FigureActivityLow: case Cmd::FigureActivityMedium: case Cmd::FigureActivityHigh:
-	case Cmd::FigureModeFlow: case Cmd::FigureModeClassic:
+	case Cmd::FigureModeFlow: case Cmd::FigureModeClassic: case Cmd::FigureReload:
 		return FigureCommand(c);
 
 	case Cmd::MessageRandom:
