@@ -565,7 +565,7 @@ TEST(TestLibrary_PhrasesV1)
             CHECK(false);
         }
     }
-    CHECK(checked >= 19);
+    CHECK(checked >= 18);   // 19 before core.free-run left the library
 }
 
 TEST(TestLibrary_Calm)
