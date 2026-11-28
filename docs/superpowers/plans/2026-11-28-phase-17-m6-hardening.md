@@ -94,9 +94,7 @@ Each gives its error code at its JSON pointer.
 
 `timing.freeRunAfterSec` must be greater than 0; it was 0..30. 0 now gives `OUT_OF_RANGE`.
 
-**PL4 through the engine:**
-- At 1.3× the score, the style switches only at a run end after 16 counts.
-- At 1.2× it never switches.
+**PL4 through the engine:** already covered. `TestEngine_PL4_StyleSwitchAtRunEnd` (M4) checks that a switch comes only at a run end, after 16 counts and 8 s. `TestPlanner_PL4_Hysteresis` checks the 1.2× and 1.3× boundary. No new test.
 
 ### Task 5: content authoring guide
 

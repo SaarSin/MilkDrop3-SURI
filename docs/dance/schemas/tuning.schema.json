@@ -39,7 +39,7 @@
       "properties": {
         "lockConf": { "$ref": "#/$defs/confidence", "default": 0.8 },
         "softConf": { "$ref": "#/$defs/confidence", "default": 0.5 },
-        "freeRunAfterSec": { "$ref": "#/$defs/seconds30", "default": 4 },
+        "freeRunAfterSec": { "type": "number", "minimum": 0.5, "maximum": 30, "default": 4 },
         "recoverConf": { "$ref": "#/$defs/confidence", "default": 0.6 },
         "recoverSec": { "$ref": "#/$defs/seconds30", "default": 2 },
         "freeRunBpm": { "$ref": "#/$defs/bpm", "default": 90 }

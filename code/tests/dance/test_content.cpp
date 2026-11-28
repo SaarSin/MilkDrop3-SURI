@@ -425,6 +425,37 @@ TEST(TestContent_CharacterExample)
     CHECK(c.capabilities.size() == 1 && c.fallback.size() == 1 && c.neutralTime == 0);
 }
 
+// M6: the rest of the style ranges, each at its JSON pointer
+TEST(TestContent_StyleRangesMore)
+{
+    CHECK(StyleCount(StyleWith("bpmRange", "{\"min\":30,\"max\":120}"), "OUT_OF_RANGE", "/bpmRange/min") == 1);
+    CHECK(StyleCount(StyleWith("bpmRange", "{\"min\":100,\"max\":230}"), "OUT_OF_RANGE", "/bpmRange/max") == 1);
+    CHECK(StyleCount(StyleWith("bpmRange", "{\"min\":120,\"max\":120}"), "OUT_OF_RANGE", "/bpmRange") == 1);
+    CHECK(StyleCount(StyleWith("countRates", "[0.75]"), "OUT_OF_RANGE", "/countRates/0") == 1);
+    CHECK(StyleCount(StyleWith("phrasePool", "[{\"phrase\":\"house.a\",\"weight\":101}]"), "OUT_OF_RANGE", "/phrasePool/0/weight") == 1);
+    CHECK(StyleCount(StyleWith("phrasePool", "[{\"phrase\":\"house.a\",\"weight\":1},{\"phrase\":\"house.a\",\"weight\":1}]"),
+                     "OUT_OF_RANGE", "/phrasePool/1/phrase") == 1);
+    CHECK(StyleCount(StyleWith("energy", "{\"target\":1.5,\"width\":0.3}"), "OUT_OF_RANGE", "/energy/target") == 1);
+    CHECK(StyleCount(StyleWith("energy", "{\"target\":0.5,\"width\":0.01}"), "OUT_OF_RANGE", "/energy/width") == 1);
+    CHECK(StyleCount(StyleWith("minConfidence", "1.5"), "OUT_OF_RANGE", "/minConfidence") == 1);
+    CHECK(StyleCount(StyleWith("name", "\"\""), "OUT_OF_RANGE", "/name") == 1);
+    CHECK(StyleCount(StyleWith("name", "\"0123456789012345678901234567890123\""), "OUT_OF_RANGE", "/name") == 1);
+}
+
+// M6: freeRunAfterSec must be more than 0
+TEST(TestContent_FreeRunAfterSecMin)
+{
+    Diagnostics d;
+    Tuning t;
+    ParseTuning(J("{\"schemaVersion\":\"3.1.0\",\"timing\":{\"freeRunAfterSec\":0}}"), "tuning.json", &t, &d);
+    CHECK(Count(d, "OUT_OF_RANGE", "/timing/freeRunAfterSec") == 1);
+    Diagnostics d2;
+    Tuning t2;
+    ParseTuning(J("{\"schemaVersion\":\"3.1.0\",\"timing\":{\"freeRunAfterSec\":0.5}}"), "tuning.json", &t2, &d2);
+    CHECK(Count(d2, "OUT_OF_RANGE", "/timing/freeRunAfterSec") == 0);
+    CHECK(t2.timing.freeRunAfterSec == 0.5);
+}
+
 TEST(TestContent_CharacterRanges)
 {
     nlohmann::json j = J(kDog);
@@ -455,6 +486,27 @@ TEST(TestContent_CharacterRanges)
     j = J(kDog);
     j["joints"]["Neck"].erase("bone");
     CHECK(CharCount(j, "MISSING_FIELD", "/joints/Neck/bone") == 1);
+
+    // M6: the rest of the character ranges
+    j = J(kDog);
+    j["joints"]["Neck"]["limitsDeg"]["y"] = J("[-190,30]");
+    CHECK(CharCount(j, "OUT_OF_RANGE", "/joints/Neck/limitsDeg/y") == 1);
+
+    j = J(kDog);
+    j["joints"]["Head"]["bone"] = J("\"dog_neck_01\"");   // two canonical joints on one bone
+    CHECK(CharCount(j, "OUT_OF_RANGE", "/joints/Neck/bone") + CharCount(j, "OUT_OF_RANGE", "/joints/Head/bone") == 1);
+
+    j = J(kDog);
+    j["capabilities"] = J("[\"Head Isolation\"]");
+    CHECK(CharCount(j, "OUT_OF_RANGE", "/capabilities/0") == 1);
+
+    j = J(kDog);
+    j["fallback"] = J("[\"Not An Id\"]");
+    CHECK(CharCount(j, "OUT_OF_RANGE", "/fallback/0") == 1);
+
+    j = J(kDog);
+    j["neutral"] = J("{\"offsets\":{\"Wing\":[1,2,3]}}");
+    CHECK(CharCount(j, "OUT_OF_RANGE", "/neutral/offsets/Wing") == 1);
 }
 
 // ================================================================================================

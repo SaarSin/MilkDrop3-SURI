@@ -686,7 +686,8 @@ bool ParseTuning(const json& j, const std::string& file, Tuning* out, Diagnostic
     if (const json* t = SubObj(j, "timing")) {
         RangedNum(*t, "lockConf", "/timing/lockConf", 0, 1, &out->timing.lockConf, file, d);
         RangedNum(*t, "softConf", "/timing/softConf", 0, 1, &out->timing.softConf, file, d);
-        RangedNum(*t, "freeRunAfterSec", "/timing/freeRunAfterSec", 0, 30, &out->timing.freeRunAfterSec, file, d);
+        // M6: more than 0 (0 would free-run on the first held frame)
+        RangedNum(*t, "freeRunAfterSec", "/timing/freeRunAfterSec", 0.5, 30, &out->timing.freeRunAfterSec, file, d);
         RangedNum(*t, "recoverConf", "/timing/recoverConf", 0, 1, &out->timing.recoverConf, file, d);
         RangedNum(*t, "recoverSec", "/timing/recoverSec", 0, 30, &out->timing.recoverSec, file, d);
         RangedNum(*t, "freeRunBpm", "/timing/freeRunBpm", 40, 220, &out->timing.freeRunBpm, file, d);

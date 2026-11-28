@@ -263,7 +263,7 @@ At most one track per joint and property in a motion.
 | `minRunSec` | number | 8.0 | 0..60 | 8.4 |
 | `styleHoldCounts` | integer | 16 | 4..256 | 10.3 |
 | `styleSwitchRatio` | number | 1.25 | 1..4 | 10.3 |
-| `timing` | `{lockConf, softConf, freeRunAfterSec, recoverConf, recoverSec, freeRunBpm}` | 0.8, 0.5, 4, 0.6, 2, 90 | conf 0..1, sec 0..30, bpm 40..220 | 8.2 |
+| `timing` | `{lockConf, softConf, freeRunAfterSec, recoverConf, recoverSec, freeRunBpm}` | 0.8, 0.5, 4, 0.6, 2, 90 | conf 0..1, sec 0..30 (`freeRunAfterSec` 0.5..30), bpm 40..220 | 8.2 |
 | `warmup` | `{seconds, lowEnergy, maxSeconds}` | 6, 0.35, 20 | — | 12 |
 | `peakSeconds` | number | 6 | 1..30 | 12 |
 | `smoothingSec` | number | 0.12 | 0..1 | 7.6 |
