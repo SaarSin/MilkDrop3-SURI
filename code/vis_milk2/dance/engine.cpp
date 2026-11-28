@@ -79,6 +79,85 @@ bool DanceEngine::LoadContent(const std::wstring& root, Diagnostics* diag)
     coreStyle_ = CoreStyle();
     clock_ = MusicalClock(reg_.tuning.timing);
     state_ = DanceStateMachine(reg_.tuning);
+    pending_.reset();
+    contentGen_++;
+    return true;
+}
+
+bool DanceEngine::QueueContent(const std::wstring& root, Diagnostics* diag)
+{
+    if (!registered_ || !rig_) {
+        if (started_) return false;   // cannot happen: Start needs a registered character
+        return LoadContent(root, diag);
+    }
+    Diagnostics local;
+    Diagnostics* d = diag ? diag : &local;
+    std::unique_ptr<PendingContent> p(new PendingContent());
+    if (!dance::LoadContent(std::filesystem::path(root), &p->reg, d)) return false;
+    {
+        Diagnostics fd;   // as LoadContent: a broken flow graph only disables flow mode
+        if (!LoadFlowGraph(std::filesystem::path(root), p->reg, &p->flow, &fd)) p->flow = FlowGraph{};
+    }
+    const DescriptorChoice ch = ChooseDescriptor(*rig_, modelFile_, hasSidecar_ ? &sidecar_ : nullptr, p->reg);
+    const CompatibilityReport rep = BindCharacter(*rig_, ch.desc, p->reg, &p->bc);
+    if (rep.status != "OK") {
+        d->Add(rep.status.c_str(), "index.json", "", "the new dance content cannot pose this model");
+        return false;
+    }
+    if (p->bc.neutral.local.size() != rig_->joints.size()) p->bc.neutral = RestPose(*rig_);
+    pending_ = std::move(p);   // replaces a pending one
+    if (!started_) ApplyPending();
+    return true;
+}
+
+void DanceEngine::ApplyPending()
+{
+    if (!pending_ || !rig_) return;
+    // the locks and the current style by id: the indices belong to the old registry
+    auto styleIdOf = [&](int s) { return (s >= 0 && s < (int)reg_.styles.size()) ? reg_.styles[s].id : std::string(); };
+    const std::string lockedId = styleIdOf(lockedStyle_);
+    const std::string lockedName = (lockedStyle_ >= 0 && lockedStyle_ < (int)reg_.styles.size())
+                                 ? reg_.styles[lockedStyle_].name : std::string();
+    const std::string styleId = styleIdOf(style_);
+    const std::string pendingId = styleIdOf(pendingStyle_);
+    const std::string phraseId = (lockedPhrase_ >= 0 && lockedPhrase_ < (int)reg_.phrases.size())
+                               ? reg_.phrases[lockedPhrase_].id : std::string();
+
+    reg_ = std::move(pending_->reg);
+    flow_ = std::move(pending_->flow);
+    bc_ = std::move(pending_->bc);
+    pending_.reset();
+    content_ = true;
+    coreStyle_ = CoreStyle();
+
+    auto danceStyle = [&](const std::string& id) {
+        if (id.empty()) return -1;
+        const int s = reg_.FindStyle(id);
+        return (s >= 0 && reg_.styles[s].role != "core") ? s : -1;
+    };
+    lockedStyle_ = danceStyle(lockedId);
+    if (!lockedId.empty() && lockedStyle_ < 0) { lockLost_ = true; lostStyleName_ = lockedName.empty() ? lockedId : lockedName; }
+    style_ = danceStyle(styleId);
+    if (style_ < 0) { style_ = lockedStyle_; countsInStyle_ = secondsInStyle_ = 0; }
+    pendingStyle_ = danceStyle(pendingId);
+    lockedPhrase_ = phraseId.empty() ? -1 : reg_.FindPhrase(phraseId);
+
+    // the same rig: the buffers keep their sizes; the players and the composer point into the new content
+    runs_[0].Bind(*rig_, reg_, bc_);
+    runs_[1].Bind(*rig_, reg_, bc_);
+    composer_.Rebind(*rig_, bc_, reg_.tuning);
+    history_.Clear();
+    walker_.Reset();
+    flowPiece_ = -1;
+    if (flowOn_ && !FlowUsable()) flowOn_ = false;
+    contentGen_++;
+}
+
+bool DanceEngine::TakeLockLost(std::string* name)
+{
+    if (!lockLost_) return false;
+    lockLost_ = false;
+    if (name) *name = lostStyleName_;
     return true;
 }
 
@@ -93,6 +172,10 @@ CompatibilityReport DanceEngine::RegisterCharacter(const RigModel& rig, const Ch
                                                    const std::string& modelFileName)
 {
     Stop();
+    pending_.reset();   // bound for the old character
+    modelFile_ = modelFileName;
+    hasSidecar_ = sidecar != nullptr;
+    if (sidecar) sidecar_ = *sidecar;
     const DescriptorChoice ch = ChooseDescriptor(rig, modelFileName, sidecar, reg_);
     CompatibilityReport rep = BindCharacter(rig, ch.desc, reg_, &bc_);
     rig_ = &rig;
@@ -522,7 +605,19 @@ void DanceEngine::Update(const MusicSnapshot& m, float dtSec, Pose* out)
     int nIn = 0;
     int nOut = 0;
     bool outDone = false;
-    if (!interrupt && runs_[in_].AtEnd(beat, nowSec_)) {
+    if (!interrupt && pending_ && runs_[in_].AtEnd(beat, nowSec_)) {
+        // M6 (13.5): reloaded content swaps at the run end; the old runs belong to the old content, so the new run
+        // fades from the frozen visible pose
+        const double endBeat = runs_[in_].EndBeat(nowSec_);
+        ApplyPending();
+        RunPlan plan;
+        const PlanSource src = PlanFor(st, false, &plan);
+        const float counts = plan.phrase >= 0 ? reg_.phrases[plan.phrase].crossfadeCounts : kSafeCrossfadeCounts;
+        fade_.Retarget(visible_, CrossfadeSeconds(counts, bpmS, reg_.tuning.fade));
+        StartRun(plan, src, endBeat, false);
+        nIn = UpdateRun(in_, dt, layersIn_);
+        outDone = true;
+    } else if (!interrupt && runs_[in_].AtEnd(beat, nowSec_)) {
         const double endBeat = runs_[in_].EndBeat(nowSec_);
         RunPlan plan;
         const PlanSource src = PlanFor(st, false, &plan);

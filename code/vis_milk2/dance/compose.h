@@ -62,6 +62,8 @@ public:
     // Sizes every buffer once (poses, globals, filter state). Call again after a rebind.
     // rig and bc must outlive the composer (or the next Bind).
     void Bind(const RigModel& rig, const BoundCharacter& bc, const Tuning& t);
+    // M6 (13.5 reload): Bind for new content on the same rig, keeping the speed limit and smoothing state (no snap)
+    void Rebind(const RigModel& rig, const BoundCharacter& bc, const Tuning& t);
 
     // The layer pass of one frame (7.4 and 7.6 step 1), no filter state. layers: at most 4 (extra ones are ignored),
     // already filtered to usable motions. intensityFactor: MusicalClock::IntensityFactorSmoothed(). Steps: neutral ->

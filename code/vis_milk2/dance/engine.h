@@ -21,6 +21,7 @@
 #include "dance/rig.h"
 #include "dance/runs.h"
 #include "dance/seeded_random.h"
+#include <memory>
 #include <stdint.h>
 #include <string>
 
@@ -82,6 +83,20 @@ public:
     // drops the registered character (call RegisterCharacter again: its indices belong to the old registry) and the
     // style lock, the pending SetStyle and the current style.
     bool LoadContent(const std::wstring& root, Diagnostics* diag);
+
+    // M6, 13.5 reload (any time, not per frame: it parses files and allocates). Loads and validates root into a new
+    // registry and flow graph, and binds the registered character to it; the active content is not touched. False on a
+    // content error or when the new content cannot pose the character (diag gets why; nothing changes). On success the
+    // content is active at once when the engine is stopped, else pending until the next run end inside Update, where
+    // it swaps: the new run fades from the frozen visible pose, the clock and the states run on (their tuning applies
+    // at the next Start), the style lock, the dance lock and the current style are found again by id. A locked style
+    // that is gone goes back to Auto (TakeLockLost). A second call while one is pending replaces it (two registries at
+    // most). Without a registered character it is LoadContent.
+    bool QueueContent(const std::wstring& root, Diagnostics* diag);
+    bool ContentPending() const { return (bool)pending_; }
+    long long ContentGeneration() const { return contentGen_; }   // +1 at every content swap (and LoadContent)
+    // True once after a swap dropped the style lock because its style is gone; *name gets that style's name
+    bool TakeLockLost(std::string* name);
 
     // 5.3: ChooseDescriptor(rig, modelFileName, sidecar, registry) then BindCharacter, and sizes every per-frame
     // buffer (two run players, the composer, the crossfade, the raw poses and the visible pose). The engine keeps a
@@ -152,6 +167,17 @@ private:
     int NaturalNext(int piece) const;                     // the piece's natural successor edge, -1
     float PieceRate() const { return flowTune_.halfTime ? 0.5f : 1.f; }   // piece counts per beat
     void UpdateFlowRoot(float dt, float bpmS);            // re-centre (per frame, allocation-free)
+
+    // M6 (13.5 reload)
+    struct PendingContent { Registry reg; FlowGraph flow; BoundCharacter bc; };
+    void ApplyPending();
+    std::unique_ptr<PendingContent> pending_;
+    long long contentGen_ = 0;
+    bool lockLost_ = false;
+    std::string lostStyleName_;
+    std::string modelFile_;                      // RegisterCharacter's model file name and sidecar, for a rebind
+    bool hasSidecar_ = false;
+    Character sidecar_;
 
     // content and character
     Registry reg_;

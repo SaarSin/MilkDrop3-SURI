@@ -221,6 +221,23 @@ void PoseComposer::Bind(const RigModel& rig, const BoundCharacter& bc, const Tun
     out_.local = pose_.local;
 }
 
+void PoseComposer::Rebind(const RigModel& rig, const BoundCharacter& bc, const Tuning& t)
+{
+    // M6 (13.5 reload): Bind resets the speed limit and the smoothing, so the first frame would snap to the raw pose;
+    // the state of the same rig carries over
+    const bool had = hasState_;
+    Pose lim = lim_, out = out_;
+    const int nonFinite = nonFinite_;
+    const int n = n_;
+    Bind(rig, bc, t);
+    if (had && n_ == n && n_ > 0 && lim.local.size() == lim_.local.size() && out.local.size() == out_.local.size()) {
+        lim_.local = lim.local;
+        out_.local = out.local;
+        hasState_ = true;
+    }
+    nonFinite_ = nonFinite;
+}
+
 void PoseComposer::ResetFilter() { hasState_ = false; }
 
 size_t PoseComposer::CapacitySignature() const

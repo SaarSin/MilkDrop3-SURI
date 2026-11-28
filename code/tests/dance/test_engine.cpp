@@ -1729,3 +1729,167 @@ TEST(TestFlow_StateChangeKeepsPiece)
     CHECK(peaks >= 2);
     CHECK(cut == 0);
 }
+
+// ---- M6: content reload (spec 13.5, E3) ----
+
+namespace {
+
+// a temp copy of the shipped content, changed by `edit` (per process: parallel worktrees)
+std::wstring ReloadCopy(const char* name, void (*edit)(const fs::path&))
+{
+    const fs::path dst = fs::temp_directory_path() / ("md3-reload-" + std::string(name) + "-" + std::to_string(_getpid()));
+    std::error_code ec;
+    fs::remove_all(dst, ec);
+    fs::copy(Repo() / "content" / "dance", dst, fs::copy_options::recursive, ec);
+    fs::remove_all(dst / "local", ec);   // local-only content stays out of the tests
+    if (edit) edit(dst);
+    return dst.wstring();
+}
+
+void DropTrance(const fs::path& root)
+{
+    std::ifstream in(root / "index.json");
+    nlohmann::json idx = nlohmann::json::parse(in, nullptr, false);
+    in.close();
+    nlohmann::json keep = nlohmann::json::array();
+    for (const auto& s : idx["styles"]) if (s.get<std::string>() != "styles/trance.json") keep.push_back(s);
+    idx["styles"] = keep;
+    std::ofstream(root / "index.json", std::ios::trunc) << idx.dump(2);
+    std::error_code ec;
+    fs::remove(root / "styles" / "trance.json", ec);
+}
+
+void BreakTuning(const fs::path& root) { std::ofstream(root / "tuning.json", std::ios::trunc) << "{ \"schemaVersion\": "; }
+
+// steady 138 BPM music (Trance's band) until Normal
+bool PlayUntilNormal(DanceEngine* e, Music* mu, Pose* out)
+{
+    for (int f = 0; f < 40 * 60; f++) {
+        e->Update(mu->Step(1.f / 60, 138.f, 0.9f, 0.6f), 1.f / 60, out);
+        if (e->Status().state == DanceState::Normal && f > 60) return true;
+    }
+    return false;
+}
+
+float MaxStepDeg(const Pose& a, const Pose& b)
+{
+    float w = 0;
+    for (size_t j = 0; j < a.local.size() && j < b.local.size(); j++) w = std::max(w, AngleBetweenDeg(a.local[j].r, b.local[j].r));
+    return w;
+}
+
+}  // namespace
+
+TEST(TestEngine_E3_ReloadErrorKeepsOldContent)
+{
+    DanceEngine e;
+    CHECK(Setup(&e, HumanRig(), "skeleton-30k-slim.glb"));
+    e.Start(Session(11, "trance.style"));
+    Music mu;
+    Pose out;
+    CHECK(PlayUntilNormal(&e, &mu, &out));
+    const long long gen = e.ContentGeneration();
+    Diagnostics d;
+    CHECK(!e.QueueContent(ReloadCopy("bad", BreakTuning), &d));
+    CHECK(d.HasErrors());
+    CHECK(!e.ContentPending());
+    CHECK(e.ContentGeneration() == gen);
+    for (int f = 0; f < 20 * 60; f++) e.Update(mu.Step(1.f / 60, 138.f, 0.9f, 0.6f), 1.f / 60, &out);
+    CHECK(e.ContentGeneration() == gen);
+    CHECK(e.Status().styleLocked);
+    CHECK(std::strcmp(e.Status().styleId, "trance.style") == 0);
+    CHECK(std::strcmp(e.Status().status, "OK") == 0);
+    CHECK(PoseFinite(out));
+}
+
+TEST(TestEngine_E3_ReloadSwapsAtRunEnd)
+{
+    DanceEngine e;
+    CHECK(Setup(&e, HumanRig(), "skeleton-30k-slim.glb"));
+    e.Start(Session(12, "trance.style"));
+    Music mu;
+    Pose out, prev;
+    CHECK(PlayUntilNormal(&e, &mu, &out));
+    const long long gen = e.ContentGeneration();
+    Diagnostics d;
+    CHECK(e.QueueContent(ReloadCopy("notrance", DropTrance), &d));
+    CHECK(e.ContentPending());
+    CHECK(e.ContentGeneration() == gen);            // not before the run end
+    CHECK(e.Content().FindStyle("trance.style") >= 0);
+    EngineRunInfo before = e.RunInfo();
+    bool swapped = false, endedBefore = false;
+    float swapStep = 0, limit = 0;
+    for (int f = 0; f < 60 * 60 && !swapped; f++) {
+        prev = out;
+        const float dt = 1.f / 60;
+        e.Update(mu.Step(dt, 138.f, 0.9f, 0.6f), dt, &out);
+        const EngineRunInfo r = e.RunInfo();
+        if (e.ContentGeneration() != gen) {
+            swapped = true;
+            CHECK(r.runsStarted == before.runsStarted + 1);   // the swap starts the new run at the boundary
+            CHECK(r.fadeFromFrozen);
+            swapStep = MaxStepDeg(prev, out);
+            limit = (float)e.Content().tuning.maxJointSpeedDegPerSec * dt;
+        } else if (r.runsStarted != before.runsStarted || r.runsContinued != before.runsContinued) {
+            endedBefore = true;   // a run ended without the swap
+        }
+    }
+    CHECK(swapped);
+    CHECK(!endedBefore);
+    CHECK(!e.ContentPending());
+    for (int f = 0; f < 60; f++) {   // the second after the swap: the fade and the filter carry on (no snap)
+        prev = out;
+        e.Update(mu.Step(1.f / 60, 138.f, 0.9f, 0.6f), 1.f / 60, &out);
+        swapStep = std::max(swapStep, MaxStepDeg(prev, out));
+    }
+    printf("  reload swap: largest joint step in the next second %.2f deg (limit %.2f)\n", swapStep, limit);
+    CHECK(swapStep <= limit + 1e-3f);   // no snap: the speed limit and smoothing carry over
+    CHECK(e.Content().FindStyle("trance.style") < 0);
+    // the locked style is gone: back to Auto, reported once
+    CHECK(!e.Status().styleLocked);
+    std::string name;
+    CHECK(e.TakeLockLost(&name));
+    CHECK(name == "Trance");
+    CHECK(!e.TakeLockLost(&name));
+    for (int f = 0; f < 20 * 60; f++) e.Update(mu.Step(1.f / 60, 138.f, 0.9f, 0.6f), 1.f / 60, &out);
+    CHECK(std::strcmp(e.Status().status, "OK") == 0);
+    CHECK(PoseFinite(out));
+}
+
+TEST(TestEngine_E3_ReloadWhileStoppedSwapsAtOnce)
+{
+    DanceEngine e;
+    CHECK(Setup(&e, HumanRig(), "skeleton-30k-slim.glb"));
+    const long long gen = e.ContentGeneration();
+    Diagnostics d;
+    CHECK(e.QueueContent(ReloadCopy("notrance", DropTrance), &d));
+    CHECK(!e.ContentPending());
+    CHECK(e.ContentGeneration() == gen + 1);
+    CHECK(e.Content().FindStyle("trance.style") < 0);
+    e.Start(Session(13));
+    Music mu;
+    Pose out;
+    for (int f = 0; f < 20 * 60; f++) e.Update(mu.Step(1.f / 60, 124.f, 0.9f, 0.6f), 1.f / 60, &out);
+    CHECK(std::strcmp(e.Status().status, "OK") == 0);
+    CHECK(PoseFinite(out));
+}
+
+TEST(TestEngine_E3_ReloadKeepsLockAndReplacesPending)
+{
+    DanceEngine e;
+    CHECK(Setup(&e, HumanRig(), "skeleton-30k-slim.glb"));
+    e.Start(Session(14, "trance.style"));
+    Music mu;
+    Pose out;
+    CHECK(PlayUntilNormal(&e, &mu, &out));
+    Diagnostics d;
+    CHECK(e.QueueContent(ReloadCopy("notrance", DropTrance), &d));
+    CHECK(e.QueueContent(ReloadCopy("same", nullptr), &d));   // replaces the pending one
+    const long long gen = e.ContentGeneration();
+    for (int f = 0; f < 60 * 60 && e.ContentPending(); f++) e.Update(mu.Step(1.f / 60, 138.f, 0.9f, 0.6f), 1.f / 60, &out);
+    CHECK(e.ContentGeneration() == gen + 1);
+    CHECK(e.Status().styleLocked);
+    CHECK(std::strcmp(e.Status().styleId, "trance.style") == 0);
+    std::string name;
+    CHECK(!e.TakeLockLost(&name));
+}
