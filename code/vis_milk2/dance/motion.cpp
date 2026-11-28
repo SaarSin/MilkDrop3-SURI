@@ -136,7 +136,7 @@ Vec3 Lerp3(const Vec3& a, const Vec3& b, float t)
     return Vec3{ a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t };
 }
 
-Quat KeyQuat(const Key& k) { return FromEulerDeg(k.value.x, k.value.y, k.value.z); }
+Quat EulerQuat(const Key& k) { return FromEulerDeg(k.value.x, k.value.y, k.value.z); }
 
 // segment k (keys k..k+1) and fraction f at local count c; keys are non-empty
 void FindSegment(const std::vector<Key>& keys, double c, int* k, float* f)
@@ -155,6 +155,15 @@ void FindSegment(const std::vector<Key>& keys, double c, int* k, float* f)
 }
 
 }  // namespace
+
+void PrepareTrack(Track* t)
+{
+    if (!t) return;
+    t->kind = t->property == "rotationDeg" ? 0 : t->property == "translationH" ? 1 : 2;
+    t->interp = (unsigned char)ParseInterp(t->interpolation);
+    for (Key& k : t->keyframes) k.q = t->kind == 0 ? EulerQuat(k) : QuatIdentity();
+    t->prepared = true;
+}
 
 void EvaluateTracks(const Motion& m, double countInLayer, float span, bool stretch, MotionDeltas* out)
 {
@@ -175,10 +184,12 @@ void EvaluateTracks(const Motion& m, double countInLayer, float span, bool stret
         const int ji = (int)tr.joint;
         const int n = (int)tr.keyframes.size();
         if (ji < 0 || ji >= (int)Joint::Count || n == 0) continue;
-        const bool rotation = tr.property == "rotationDeg";
-        if (!rotation && tr.property != "translationH") continue;
-        const Interp mode = ParseInterp(tr.interpolation);
+        // M6 (spec 18): a prepared track (every loaded one) needs no string compare and no Euler conversion here
+        const bool rotation = tr.prepared ? tr.kind == 0 : tr.property == "rotationDeg";
+        if (tr.prepared ? tr.kind > 1 : (!rotation && tr.property != "translationH")) continue;
+        const Interp mode = tr.prepared ? (Interp)tr.interp : ParseInterp(tr.interpolation);
         const std::vector<Key>& ks = tr.keyframes;
+        auto KeyQuat = [&tr](const Key& k) { return tr.prepared ? k.q : EulerQuat(k); };
 
         int k; float f;
         FindSegment(ks, c, &k, &f);

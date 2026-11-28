@@ -99,9 +99,18 @@ bool IsValidTag(const std::string& tag); // ^[a-z0-9-]{1,32}$
 
 // ---- motions, phrases, registry (spec 4.4-4.6, 7.2, 13.5) ---------------------------------------
 
-struct Key { float count; Vec3 value; };
+// q: a rotationDeg key's rotation, prepared at load (PrepareTrack, spec 18: no Euler conversion per frame)
+struct Key { float count; Vec3 value; Quat q = QuatIdentity(); };
 struct Track { Joint joint; std::string property;   /* "rotationDeg" | "translationH" */
-               std::string interpolation; std::vector<Key> keyframes; };
+               std::string interpolation; std::vector<Key> keyframes;
+               // M6 (spec 18): filled by PrepareTrack at load, so EvaluateTracks compares no strings per frame. A
+               // track built in memory without it (tests, tools) is evaluated from the strings, with the same result.
+               bool prepared = false;
+               unsigned char kind = 2;     // 0 rotationDeg, 1 translationH, 2 other (ignored)
+               unsigned char interp = 2;   // 0 step, 1 linear, 2 cubic
+};
+// Fills a track's kind, interp and key rotations from its strings and values (motion.cpp). Call after any change.
+void PrepareTrack(Track* t);
 struct Motion { std::string id, kind /* "tracks"|"clip" */, category; std::vector<std::string> tags, fallback;
                 float intensityMin, intensityMax;
                 // tracks

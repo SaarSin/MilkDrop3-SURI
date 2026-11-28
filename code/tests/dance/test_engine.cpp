@@ -13,10 +13,12 @@
 #include "dance/beat_tracker.h"
 #include "dance/engine.h"
 #include "dance/flow.h"
+#include "dance/motion.h"
 #include "dance/planner.h"
 #include "figure/figure_model.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -1892,4 +1894,85 @@ TEST(TestEngine_E3_ReloadKeepsLockAndReplacesPending)
     CHECK(std::strcmp(e.Status().styleId, "trance.style") == 0);
     std::string name;
     CHECK(!e.TakeLockLost(&name));
+}
+
+// ---- M6: curves prepared at load and the Update benchmark (spec 18, B1) ----
+
+// A prepared track (every loaded one) and the same track from its strings give the same deltas.
+TEST(TestEngine_PreparedTracksMatch)
+{
+    Registry reg;
+    Diagnostics d;
+    CHECK(LoadContent(fs::path(ContentRoot()), &reg, &d));
+    int motions = 0, samples = 0;
+    float worst = 0;
+    bool allPrepared = true;
+    for (const Motion& m : reg.motions) {
+        if (m.kind != "tracks") continue;
+        motions++;
+        Motion raw = m;
+        for (Track& t : raw.tracks) { if (!t.prepared) allPrepared = false; t.prepared = false; }
+        for (int i = 0; i <= 64; i++) {
+            const double c = m.durationCounts * i / 64.0 + 0.013;
+            MotionDeltas a, b;
+            EvaluateTracks(m, c, m.durationCounts, false, &a);
+            EvaluateTracks(raw, c, m.durationCounts, false, &b);
+            for (int j = 0; j < (int)Joint::Count; j++) {
+                if (a.joint[j].hasRot != b.joint[j].hasRot || a.joint[j].hasTrans != b.joint[j].hasTrans) worst = 1e9f;
+                const Quat& p = a.joint[j].rot; const Quat& q = b.joint[j].rot;
+                worst = std::max(worst, std::max(std::max(std::fabs(p.x - q.x), std::fabs(p.y - q.y)), std::max(std::fabs(p.z - q.z), std::fabs(p.w - q.w))));
+                const Vec3& u = a.joint[j].transH; const Vec3& v = b.joint[j].transH;
+                worst = std::max(worst, std::max(std::fabs(u.x - v.x), std::max(std::fabs(u.y - v.y), std::fabs(u.z - v.z))));
+            }
+            samples++;
+        }
+    }
+    printf("  prepared tracks: %d motions, %d samples, largest difference %.2g\n", motions, samples, worst);
+    CHECK(allPrepared);
+    CHECK(motions >= 20);
+    CHECK(worst <= 1e-6f);
+}
+
+namespace {
+struct BenchResult { double p50, p95, max; };
+BenchResult BenchUpdate(bool flow)
+{
+    DanceEngine e;
+    BenchResult r = { 0, 0, 0 };
+    if (!Setup(&e, HumanRig(), "skeleton-30k-slim.glb")) return r;
+    SessionConfig s = Session(21);
+    s.flow = flow;
+    e.Start(s);
+    Music mu;
+    Pose out;
+    const float dt = 1.f / 60;
+    std::vector<double> ms;
+    ms.reserve(60 * 60);
+    for (int f = 0; f < 70 * 60; f++) {
+        const float bpm = f < 35 * 60 ? 124.f : 92.f;   // a tempo change half way (a style change)
+        const MusicSnapshot snap = mu.Step(dt, bpm, 0.9f, 0.6f, false, f == 40 * 60);
+        const auto t0 = std::chrono::steady_clock::now();
+        e.Update(snap, dt, &out);
+        const auto t1 = std::chrono::steady_clock::now();
+        if (f >= 10 * 60) ms.push_back(std::chrono::duration<double, std::milli>(t1 - t0).count());   // after 10 s
+    }
+    std::sort(ms.begin(), ms.end());
+    r.p50 = ms[ms.size() / 2];
+    r.p95 = ms[(size_t)(ms.size() * 0.95)];
+    r.max = ms.back();
+    return r;
+}
+}  // namespace
+
+// B1: DanceEngine::Update for 60 s at 60 fps on the shipped model, classic and flow; p95 < 2 ms in Release (spec 18).
+TEST(TestEngine_B1_UpdateBenchmark)
+{
+    for (bool flow : { false, true }) {
+        const BenchResult r = BenchUpdate(flow);
+        printf("  B1 Update (%s): p50 %.3f ms, p95 %.3f ms, max %.3f ms\n", flow ? "flow" : "classic", r.p50, r.p95, r.max);
+        CHECK(r.p50 > 0);
+#ifndef _DEBUG
+        CHECK(r.p95 < 2.0);
+#endif
+    }
 }

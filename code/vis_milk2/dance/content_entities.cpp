@@ -277,7 +277,7 @@ void ParseTracksPart(const json& j, Motion* out, const std::string& file, Diagno
             d->Add("OUT_OF_RANGE", file, "/tracks/" + std::to_string(i), "a second track for the same joint and property");
             valid = false;
         }
-        if (valid) out->tracks.push_back(tr);
+        if (valid) { PrepareTrack(&tr); out->tracks.push_back(tr); }
     }
 }
 

@@ -15,6 +15,8 @@
 #include "figure/figure_model.h"
 #include "figure/figure_session.h"
 
+#include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -776,4 +778,32 @@ TEST(TestFigureSession_ReloadStoppedOrNotLoaded)
     Levels lv;
     for (int f = 0; f < 10 * 60; f++) s.Update(lv.Next());
     CHECK(s.Started());
+}
+
+// M6 (spec 18, B1): the session frame (tracker + engine) and the CPU skinning, measured separately; reported only
+// (the skin runs once per preset step, at most 60 times a second)
+TEST(TestFigureSession_B1_FrameAndSkinTimes)
+{
+    FigureSession s;
+    if (!s.Load(ShippedModels(), ShippedContent()).ok) { CHECK(false); return; }
+    s.Start("", 4, 0.65f);
+    Levels lv;
+    std::vector<double> upd, skin;
+    for (int f = 0; f < 40 * 60; f++) {
+        const FigureFrameInput in = lv.Next();
+        const auto t0 = std::chrono::steady_clock::now();
+        s.Update(in);
+        const auto t1 = std::chrono::steady_clock::now();
+        s.Skin();
+        const auto t2 = std::chrono::steady_clock::now();
+        if (f < 10 * 60) continue;
+        upd.push_back(std::chrono::duration<double, std::milli>(t1 - t0).count());
+        skin.push_back(std::chrono::duration<double, std::milli>(t2 - t1).count());
+    }
+    std::sort(upd.begin(), upd.end());
+    std::sort(skin.begin(), skin.end());
+    printf("  B1 session Update: p50 %.3f ms, p95 %.3f ms; Skin (%d vertices): p50 %.3f ms, p95 %.3f ms\n",
+           upd[upd.size() / 2], upd[(size_t)(upd.size() * 0.95)], (int)(s.Positions().size() / 3),
+           skin[skin.size() / 2], skin[(size_t)(skin.size() * 0.95)]);
+    CHECK(AllFinite(s.Positions()));
 }
