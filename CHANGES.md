@@ -173,7 +173,7 @@ A 3D skeleton figure that dances to the music, drawn on top of the picture. It i
   - **Ctrl+5** sets it for the current preset: follow the global setting, on, or off. The choice is saved in the preset file (`nFigure`).
   - **Ctrl+6** locks the dance style: Auto, then each style in turn. The lock is kept only until you quit.
   - The keys do nothing while a text prompt, the preset list or a menu is open. With no model, they show `Figure: no model`; Ctrl+5 with no preset file loaded shows `Figure: no preset file`. Holding a figure key acts once (no auto-repeat).
-- **Menu:** right-click, View, Figure. It has For this preset (Follow global, On, Off), On for all presets, Style, Activity (Low, Medium, High; saved as `nFigureActivity`, default Medium) and Dance mode (Flow, Classic). Style has Auto and a submenu per style: **All dances** locks the style, and each dance under it locks that one dance (it starts at the next beat). Everything is greyed out when there is no model.
+- **Menu:** right-click, View, Figure. It has For this preset (Follow global, On, Off), On for all presets, Style, Activity (Low, Medium, High; saved as `nFigureActivity`, default Medium), Dance mode (Flow, Classic) and Reload dance content. Style has Auto and a submenu per style: **All dances** locks the style, and each dance under it locks that one dance (it starts at the next beat). Everything is greyed out when there is no model.
 - **Info card (F5):** when the card is shown, it has a line such as `Figure: House · basic-eight · 124 BPM`, with `free` when the dance runs without the beat and `(locked)` when a style is locked. It shows `Figure: Silence`, `Figure: Warm-up` or `Figure: Peak` in those states. It also shows the beat tracker's tempo and confidence, as `[beat X BPM, conf Y]`.
 - **`figure-trace.csv`:** a diagnostics file next to `milk2.ini`, written when the beat is lost. It holds the beat tracker's input and output for the last 2 minutes.
 - **Content and model:**
@@ -183,6 +183,17 @@ A 3D skeleton figure that dances to the music, drawn on top of the picture. It i
 - **Packaging and licence:** both zips contain `dance\` and `models\`. The model's licence is **non-commercial**, so every copy of `models\` also carries `MODELS-LICENSE.md`. Read it before you use the program commercially.
 - **`dance-errors.txt`:** when the dance content has errors, a readable list is written next to `milk2.ini` and the figure stays off with the toast `Figure: dance content has errors (see dance-errors.txt)`. The file is deleted after the next successful load.
 - **Flow dance (the default):** the figure cuts the recorded dances into 4-count pieces and walks a graph of smooth joins between them, matched to the music's tempo and energy. It stays at least 16 counts in one recording before it jumps to another, and never goes back to a piece it played in the last 16 counts while it has another way. **View, Figure, Dance mode** switches between **Flow** and **Classic** (the phrase library); the choice is saved in `milk2.ini` as `bFigureFlow` (default Flow) and takes effect on the next beat. The info card adds `flow` while a flow piece plays. A model that cannot play the pieces dances Classic.
+- **Reload dance content** (View, Figure): loads the dance files again while MilkDrop runs, without a restart and without loading the model again.
+  - If a file has an error, the old dances keep playing, a message points to `dance-errors.txt`, and the file lists each error with its code, file and place in the file.
+  - If the files are good, the new dances start at the end of the current dance, with a smooth fade. While the figure is off, they are ready at once.
+  - If a style you had locked is gone, the figure goes back to Auto and says so.
+  - The timing and state numbers of `tuning.json` apply the next time the figure is turned on.
+- **Hardening:**
+  - The move curves are prepared once when the files load, so each frame does less work.
+  - One dance update takes about 0.06 ms in 95% of the frames on the shipped model; the limit is 2 ms. Shaping the model takes about 1.2 ms.
+  - `timing.freeRunAfterSec` must now be at least 0.5 s.
+  - More tests reject bad values in style and character files.
+  - A guide for people who write dance content: [docs/dance/content-authoring.md](docs/dance/content-authoring.md).
 - **Tools:** `tools/dance-lab/` has the converters that made the recorded content (`rokoko_to_content.py`, `aistpp_to_content.py`, `flow_build.py`) and a capture-from-video tool (`video_to_content.py`). `tools/dance-lab/music/` has 14 test tracks with their tempo expectations; `unit_tests.exe --dance-music` runs the engine on a track the way MilkDrop feeds it. Source recordings (FBX, video, datasets) never go into the repository. `content/dance/local/` is for dance content whose licence forbids redistribution: it is git-ignored, loaded only when present, and removed from the package.
 - **Code:** `code/vis_milk2/dance/` (the pure engine) and `code/vis_milk2/figure/` (session, skinning, placement and the D3D renderer). Design: [docs/dance/architecture.md](docs/dance/architecture.md).
 

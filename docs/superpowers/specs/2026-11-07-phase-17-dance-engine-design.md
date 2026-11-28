@@ -802,6 +802,12 @@ These are covered in 5.3 (rejection and partial joints) and 6.4 (non-uniform sca
 5. After the swap, `RegisterCharacter` binding is recomputed for the new registry. That step allocates, but it runs at the swap point, not inside the per-frame path.
 6. If the locked style no longer exists, the lock returns to Auto with a toast.
 
+**As built (M6, 2026-11-28):**
+- Content that cannot pose the registered character counts as an error, like a content error.
+- At the swap, the new run fades from the frozen visible pose, and the composer keeps its speed-limit and smoothing state.
+- The clock and the state machine run on, so the new `timing` and state tuning apply at the next turn-on.
+- A second reload while one is pending replaces it.
+
 **Limits:**
 - each file at most 1 MB;
 - JSON nesting depth at most 16;
@@ -1039,7 +1045,7 @@ Each milestone gets its own plan and review. A milestone starts only after the p
 | M4 Choreography | Sections 8.3–8.5, 10 and 13.2 | T4–T7, PL1–PL4, E2 |
 | M5 Integration | Figure layer (16), controls (17), CHANGES.md | E4; user's manual test V2, V3 |
 | M3b Library | The remaining 12 motions and 2 styles | C1, V1; user review |
-| M6 Hardening | Reload (13.5), negative tests, benchmark, `docs/dance/content-authoring.md` | E3, B1; acceptance signed off |
+| M6 Hardening | Reload (13.5), negative tests, benchmark, `docs/dance/content-authoring.md` | E3, B1; acceptance signed off. Built 2026-11-28 (E3 and B1 pass); waiting for the user's check of Reload |
 
 ## 22. Relation to phase 16
 

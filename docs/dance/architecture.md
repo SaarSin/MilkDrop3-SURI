@@ -210,6 +210,38 @@ and say so in the commit message.
 - **Turn-on and off:** nothing is loaded at start-up. The first turn-on loads; turning off stops the session and releases the renderer but keeps the model and content in memory. A failure turns the figure off, shows one `Figure: <reason>` toast and latches it until the user toggles again. Content errors also write `dance-errors.txt` next to `milk2.ini` (deleted after a successful load).
 - **Layer blend:** at a layer switch inside a phrase, the outgoing layer keeps a tail and the weights blend over `layerBlendCounts` (spec 7.5; see "Choreography (M4)").
 
+## Hardening (M6)
+
+- **Reload (spec 13.5):**
+  - `DanceEngine::QueueContent(root, diag)` loads, validates and binds new content beside the active one: a new `Registry`, `FlowGraph` and `BoundCharacter` in a `PendingContent`.
+    - A content error, or content that cannot pose the registered character, changes nothing.
+    - Stopped, the content is active at once.
+    - Running, it swaps at the next run end, as a branch of step 4 of `Update`.
+  - **The swap:**
+    - The new registry, graph and binding are moved in.
+    - The run players are bound again.
+    - The composer takes `PoseComposer::Rebind`, which keeps the speed-limit and smoothing state, so there is no snap.
+    - The style lock, the dance lock and the current style are found again by id. A locked style that is gone goes back to Auto (`TakeLockLost`).
+    - The new run fades from the frozen visible pose.
+    - The clock and the state machine run on, so the new timing and state tuning applies at the next `Start`.
+    - The swap allocates. Spec 13.5 step 5 allows that at the swap point; it never happens on an ordinary frame.
+    - At most two registries exist: a second `QueueContent` replaces the pending one.
+  - **`FigureSession::Reload`:**
+    - It is a full `Load` when nothing is loaded yet.
+    - After a swap, `Update` rebuilds the style list in its reserved capacity.
+  - **The plugin** (`FigureCommand`, `FigureAfterSwap`):
+    - It writes or deletes `dance-errors.txt` and shows the toasts.
+    - It finds its menu slots for the locks again by the ids saved when Reload ran.
+- **Prepared curves (spec 18):**
+  - `PrepareTrack`, called by the loader, stores each track's kind, its interpolation and every key's quaternion.
+  - `EvaluateTracks` then compares no strings and converts no Euler angles per frame.
+  - A track built in memory without it (tests, tools) is evaluated from its strings with the same result (`TestEngine_PreparedTracksMatch`).
+- **Benchmark B1:**
+  - `TestEngine_B1_UpdateBenchmark` times `DanceEngine::Update` over 60 s at 60 fps, classic and flow. It fails at p95 ≥ 2 ms in Release.
+  - On the user's PC (2026-11-28): p95 0.059 ms classic, 0.038 ms flow.
+  - `TestFigureSession_B1_FrameAndSkinTimes` reports the session frame (p95 0.26 ms) and the CPU skin of 19,735 vertices (p95 1.24 ms).
+- **Content authors:** [content-authoring.md](content-authoring.md).
+
 ## Include paths
 
 The test project adds `$(RepoRoot)third_party` and `$(RepoRoot)code\vis_milk2`:
@@ -226,7 +258,8 @@ core lives in `namespace dance`.
 
 Tests live in `code/tests/dance/` (fixtures in `code/tests/dance/fixtures/`). They use
 `code/tests/mini_test.h` and are listed in `code/tests/unit_tests.vcxproj`. Run
-`.\build.ps1 -Test`.
+`.\build.ps1 -Test`. To run only some tests, set `MINI_TEST_FILTER` to part of their name, for example
+`MINI_TEST_FILTER=E3_ build\tests\Release\unit_tests.exe`.
 
 ## Build integration
 
