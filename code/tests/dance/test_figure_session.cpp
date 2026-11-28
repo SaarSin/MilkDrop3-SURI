@@ -35,7 +35,28 @@ namespace fs = std::filesystem;
 namespace {
 
 fs::path Repo() { return fs::path(__FILE__).parent_path().parent_path().parent_path().parent_path(); }
-fs::path ShippedModels() { return Repo() / "content" / "models"; }
+fs::path RepoModelFile() { return Repo() / "content" / "models" / "skeleton" / "skeleton-30k-slim.glb"; }
+
+// The models folder the session searches holds only the shipped model, copied once to %TEMP%: an
+// untracked .glb in the working tree's content/models (for example the original Meshy file, which
+// sorts first) would otherwise be picked instead.
+fs::path ShippedModels()
+{
+    struct Copy {
+        fs::path d;
+        Copy()
+        {
+            d = fs::temp_directory_path() / ("md3-figsess-models-" + std::to_string(_getpid()));
+            std::error_code ec;
+            fs::remove_all(d, ec);
+            fs::create_directories(d / "skeleton", ec);
+            fs::copy_file(RepoModelFile(), d / "skeleton" / "skeleton-30k-slim.glb", ec);
+        }
+        ~Copy() { std::error_code ec; fs::remove_all(d, ec); }
+    };
+    static const Copy copy;
+    return copy.d;
+}
 fs::path ShippedContent() { return Repo() / "content" / "dance"; }
 fs::path ShippedModelFile() { return ShippedModels() / "skeleton" / "skeleton-30k-slim.glb"; }
 
