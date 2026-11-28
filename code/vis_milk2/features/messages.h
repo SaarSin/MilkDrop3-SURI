@@ -20,3 +20,12 @@ std::wstring SpritesIniTemplate();
 
 // Writes text as UTF-16LE with a BOM. Returns false when the file already exists or on failure.
 bool WriteUtf16IniIfMissing(const wchar_t* path, const std::wstring& text);
+
+// The numeric input mode a typed digit goes to (0 = custom message, as NUMERIC_INPUT_MODE_CUST_MSG).
+// K / Shift+K set the sprite modes for their prompt only: once the prompt is closed (answered,
+// cancelled or timed out), a new number is a custom message again. A digit that completes a
+// number started inside the prompt keeps the prompt's mode.
+inline int DigitInputMode(int mode, bool promptOpen, int digitsSoFar)
+{
+    return (promptOpen || digitsSoFar > 0) ? mode : 0;
+}

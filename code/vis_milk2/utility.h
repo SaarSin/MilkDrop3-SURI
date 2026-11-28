@@ -49,7 +49,6 @@ bool    WritePrivateProfileIntW(int d, wchar_t *szKeyName, wchar_t *szIniFile, w
 bool    WritePrivateProfileFloatW(float f, wchar_t *szKeyName, wchar_t *szIniFile, wchar_t *szSectionName);
 
 extern  _locale_t g_use_C_locale;
-extern	char keyMappings[8];
 
 void    RemoveExtension(wchar_t *str);
 void    TextToGuid(char *str, GUID *pGUID);

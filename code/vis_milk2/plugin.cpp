@@ -6382,7 +6382,7 @@ LRESULT CPlugin::MyWindowProc(HWND hWnd, unsigned uMsg, WPARAM wParam, LPARAM lP
             }
             break;
 		}
-		if (wParam == keyMappings[2])	// 'Y'
+		if (wParam == 'Y')	// SURI: Ctrl+Y (keyMappings was never filled)
 		{
             if (bCtrlHeldDown)      // stop display of custom message or song title.
             {
@@ -6944,6 +6944,9 @@ int CPlugin::HandleRegularKey(WPARAM wParam)
 	case '9':
 		{
 			int digit = wParam - '0';
+			// SURI: after K the digits went to sprites until a restart; outside the prompt they are messages
+			m_nNumericInputMode = DigitInputMode(m_nNumericInputMode, GetTime() < m_fNumericPromptUntil,
+			                                     m_nNumericInputDigits);
 			m_nNumericInputNum		= (m_nNumericInputNum*10) + digit;
 			m_nNumericInputDigits++;
 

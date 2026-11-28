@@ -40,7 +40,6 @@
 CPlugin g_plugin;
 HINSTANCE api_orig_hinstance = nullptr;
 _locale_t g_use_C_locale;
-char keyMappings[8];
 
 static IDirect3D9* pD3D9 = nullptr;
 static IDirect3DDevice9* pD3DDevice = nullptr;
@@ -875,6 +874,11 @@ unsigned __stdcall CreateWindowAndRun(void* data) {
             TranslateMessage(&msg);
             DispatchMessage(&msg);
         }
+        else if (!desktop.IsActive() && !IsWindowVisible(hwnd)) {
+            // SURI: a hidden window (a /desktop-resume start waiting for the shell) draws
+            // nothing anyone sees: wait for messages instead of rendering at full speed
+            MsgWaitForMultipleObjects(0, NULL, FALSE, 100, QS_ALLINPUT);
+        }
         else {
             GetAudioBuf(pcmLeftIn, pcmRightIn, SAMPLE_SIZE);
             RenderFrame();
@@ -882,6 +886,10 @@ unsigned __stdcall CreateWindowAndRun(void* data) {
     }
 
     LeaveDesktopMode(true);   // SURI: safety net (every exit path above already left it)
+    if (trayIcon) {           // SURI: LoadImageW without LR_SHARED: ours to release
+        DestroyIcon(trayIcon);
+        trayIcon = nullptr;
+    }
     if (instanceWnd) {        // SURI: a second start finds nothing from here on
         DestroyWindow(instanceWnd);
         instanceWnd = NULL;

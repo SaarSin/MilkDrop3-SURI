@@ -17,6 +17,14 @@ TEST(TestMessages_PickRandomSkipsEmpty) {
     CHECK(PickRandomMessage(some, 5, 1) == 3);
     CHECK(PickRandomMessage(some, 5, 2) == 1);
 }
+// The digits go to sprites only inside the K prompt (the old bug: until a restart)
+TEST(TestMessages_DigitModeAfterPrompt) {
+    CHECK(DigitInputMode(1, true, 0) == 1);    // K prompt open: sprite
+    CHECK(DigitInputMode(2, true, 1) == 2);    // Shift+K, second digit
+    CHECK(DigitInputMode(1, false, 0) == 0);   // prompt closed: a new number is a message
+    CHECK(DigitInputMode(1, false, 1) == 1);   // second digit typed just after the time-out
+    CHECK(DigitInputMode(0, false, 0) == 0);
+}
 TEST(TestMessages_TemplatesHaveSections) {
     CHECK(MessagesIniTemplate().find(L"[message00]") != std::wstring::npos);
     CHECK(MessagesIniTemplate().find(L"[font00]") != std::wstring::npos);
