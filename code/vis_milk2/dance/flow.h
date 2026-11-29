@@ -29,6 +29,9 @@ struct FlowPiece {
     // from the motion's Hips tracks (LoadFlowGraph): yaw (deg) at the first and last key, translation x/z (H) at the
     // last key (the piece starts at x = z = 0)
     float startYawDeg = 0, endYawDeg = 0, endX = 0, endZ = 0;
+    // (Finish) the recording's steady turn: the mean (end - start) Hips yaw of its pieces per count (+ = the figure's
+    // left); the re-centre cancels it in advance instead of lagging behind it
+    float turnDegPerCount = 0;
 };
 
 // Flow-mode tuning (spike: constants, not in tuning.json yet)

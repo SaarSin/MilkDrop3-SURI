@@ -57,6 +57,9 @@ struct BoundCharacter {
     Quat facing{ 0.f, 0.f, 0.f, 1.f };
     float facingDeg = 0.f;
     int facingJoint = -1;
+    // user 2026-11-29: the neutral's Hips yaw against the rest pose (deg, + = the figure's left; Idle_02: -23). A
+    // recorded flow piece faces the camera when its Hips delta yaw cancels it (flow re-centre, DanceEngine).
+    float neutralHipsYawDeg = 0.f;
     BoundCharacter();
 };
 

@@ -235,6 +235,7 @@ void DanceEngine::Start(const SessionConfig& s)
     styleProvisional_ = false;
     styleWithoutBeat_ = false;
     rootYaw_ = rootX_ = rootZ_ = 0.f;
+    flowYawRate_ = 0.f;
 
     // the first run: WarmUp (the state machine's start state) at beat 0, faded in from the neutral pose
     for (size_t j = 0; j < visible_.local.size(); j++) visible_.local[j] = bc_.neutral.local[j];
@@ -409,6 +410,14 @@ int DanceEngine::NaturalNext(int piece) const
     return -1;
 }
 
+float DanceEngine::FlowFrontDeg() const
+{
+    // user 2026-11-29 ("in flow she keeps returning to ~20 degrees toward her right"): the root heading at which a
+    // piece faces the camera. Hips yaw 0 in a piece is the neutral's facing (Idle_02: -23), not the camera; the output
+    // turn (facing) then adds its own. So the camera is where the root plus the piece's Hips yaw cancel both.
+    return WrapDeg(-(bc_.neutralHipsYawDeg + bc_.facingDeg));
+}
+
 void DanceEngine::StartFlowRoot(int piece)
 {
     const FlowPiece& q = flow_.pieces[piece];
@@ -419,7 +428,7 @@ void DanceEngine::StartFlowRoot(int piece)
         rootX_ = x;
         rootZ_ = z;
     } else {
-        rootYaw_ = WrapDeg(-q.startYawDeg);   // a walk start faces the camera; the spot is kept
+        rootYaw_ = WrapDeg(FlowFrontDeg() - q.startYawDeg);   // a walk start faces the camera; the spot is kept
     }
     flowPiece_ = piece;
     walker_.Played(piece, (float)flow_.pieceCounts);
@@ -446,13 +455,25 @@ void DanceEngine::UpdateFlowRoot(float dt, float bpmS)
     // the heading: the piece's middle heading pulled toward the camera; past headingMaxDeg back toward it, at most
     // limitTurnDegPerSec (soft) or at once (hard clamp - it snapped when the next piece's heading differed)
     const float mid = 0.5f * (q.startYawDeg + q.endYawDeg);
-    float h = WrapDeg(rootYaw_ + mid) * k;
+    const float front = FlowFrontDeg();
+    const float h0 = WrapDeg(rootYaw_ + mid - front);
+    // user 2026-11-29: the recordings turn slowly one way (Rokoko: +3..+9 deg per piece), and a plain pull lags behind a
+    // steady turn by turn rate x tau (+10..+20 deg). The recording's known turn (FlowPiece::turnDegPerCount) is
+    // cancelled in advance; a slow integral learns what is left (walks that mix recordings) (PI, Ti = 2 tau: damping
+    // 0.7, settles in about 3 tau with ~4 % overshoot); it is kept within kFlowYawRateMax.
+    const float countsPerSec = bpm * PieceRate() / 60.f;
+    const float known = std::isfinite(q.turnDegPerCount) ? q.turnDegPerCount * countsPerSec : 0.f;
+    if (tau > 0.f) {
+        flowYawRate_ += h0 * dt / (2.f * tau * tau);
+        flowYawRate_ = std::max(-kFlowYawRateMax, std::min(kFlowYawRateMax, flowYawRate_));
+    }
+    float h = h0 * k - (known + flowYawRate_) * dt;
     const float lim = flowTune_.headingMaxDeg;
     if (std::fabs(h) > lim) {
         const float sign = h > 0.f ? 1.f : -1.f;
         h = flowTune_.softLimits ? sign * std::max(lim, std::fabs(h) - flowTune_.limitTurnDegPerSec * dt) : sign * lim;
     }
-    rootYaw_ = WrapDeg(h - mid);
+    rootYaw_ = WrapDeg(h - mid + front);
     runs_[in_].SetRoot(rootYaw_, rootX_, rootZ_);
     // the natural successor goes on past the piece's end (the smoothing lead samples ahead), from its own root
     const int nat = flowTune_.seamlessNatural ? NaturalNext(piece) : -1;
@@ -470,6 +491,10 @@ FlowRootInfo DanceEngine::FlowRoot() const
     FlowRootInfo f;
     f.piece = started_ ? runs_[in_].FlowPiece() : -1;
     f.x = rootX_; f.z = rootZ_; f.yawDeg = rootYaw_;
+    if (f.piece >= 0 && f.piece < (int)flow_.pieces.size()) {
+        const FlowPiece& q = flow_.pieces[f.piece];
+        f.headingDeg = WrapDeg(rootYaw_ + 0.5f * (q.startYawDeg + q.endYawDeg) - FlowFrontDeg());
+    }
     return f;
 }
 

@@ -111,6 +111,7 @@ void ComputeFacing(const RigModel& rig, BoundCharacter* bc)
     bc->facing = QuatIdentity();
     bc->facingDeg = 0.f;
     bc->facingJoint = -1;
+    bc->neutralHipsYawDeg = 0.f;
     const int n = (int)rig.joints.size();
     const int hips = bc->modelJoint[(int)Joint::Hips];
     const int chest = bc->modelJoint[(int)Joint::Chest];
@@ -122,6 +123,10 @@ void ComputeFacing(const RigModel& rig, BoundCharacter* bc)
         const Vec3 f = Mat4TransformDir(g, { 0, 0, 1 });
         return std::atan2(f.x, f.z);
     };
+    float dh = yaw(gn[hips]) - yaw(gr[hips]);
+    while (dh > 3.14159265f) dh -= 6.2831853f;
+    while (dh < -3.14159265f) dh += 6.2831853f;
+    bc->neutralHipsYawDeg = std::isfinite(dh) ? dh * 57.29578f : 0.f;
     float d = yaw(gn[chest]) - yaw(gr[chest]);
     while (d > 3.14159265f) d -= 6.2831853f;
     while (d < -3.14159265f) d += 6.2831853f;

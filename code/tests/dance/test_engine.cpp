@@ -1232,6 +1232,65 @@ TEST(TestFlow_StaysOnSpot)
     CHECK(worstJoin <= 1.5f * p99 + 1e-6f);
 }
 
+// user 2026-11-27/29: in flow the figure keeps returning to ~20 degrees toward its right. The re-centre took a piece's
+// Hips yaw 0 as the camera, but the recorded pieces face the camera at about +23 (their deltas are taken over the
+// Idle_02 neutral, which stands at -23) and the output turn (BoundCharacter::facing) adds +12. Over a long walk in each
+// style, the mean output Hips facing (the dancer's front in the recordings) is the camera, within a few degrees.
+namespace {
+float HipsFacingDeg(const RigModel& rig, const std::vector<int>& order, const Pose& p, int hips, float restYaw)
+{
+    std::vector<Mat4> g(rig.joints.size(), Mat4Identity());
+    ComputeGlobals(rig, order, p, &g);
+    const Vec3 f = Mat4TransformDir(g[hips], { 0, 0, 1 });
+    float d = std::atan2(f.x, f.z) * 57.29578f - restYaw;
+    while (d > 180.f) d -= 360.f;
+    while (d < -180.f) d += 360.f;
+    return d;
+}
+}  // namespace
+
+TEST(TestFlow_FacesCamera)
+{
+    const RigModel& rig = HumanRig();
+    const int hips = HipsJoint(rig);
+    CHECK(hips >= 0);
+    if (hips < 0) return;
+    const std::vector<int> order = ParentFirstOrder(rig);
+    const float restYaw = HipsFacingDeg(rig, order, RestPose(rig), hips, 0.f);
+    const char* styles[] = { "house.style", "hiphop.style", "chillout.style", "trance.style", "deephouse.style", "" };
+    const float bpms[] = { 124.f, 95.f, 85.f, 138.f, 120.f, 124.f };
+    for (int si = 0; si < 6; si++) {
+        DanceEngine e;
+        CHECK(Setup(&e, rig, "skeleton-30k-slim.glb"));
+        e.Start(FlowSession(41 + si, styles[si]));
+        Music mu;
+        Pose out;
+        const float dt = 1.0f / 60.0f;
+        double sx = 0, sz = 0, lx = 0, lz = 0, ex = 0, ez = 0;
+        int n = 0;
+        for (int f = 1; f <= 120 * 60; f++) {
+            e.Update(mu.Step(dt, bpms[si], 0.9f, 0.6f), dt, &out);
+            if (e.FlowRoot().piece < 0) continue;
+            const float a = HipsFacingDeg(rig, order, out, hips, restYaw) / 57.29578f;
+            // the first half minute too: a short listen (and the preview's 30 s runs) must face the camera as well
+            if (f >= 5 * 60 && f < 35 * 60) { ex += std::sin(a); ez += std::cos(a); }
+            if (f < 20 * 60) continue;
+            sx += std::sin(a); sz += std::cos(a); n++;
+            if (f > 60 * 60) { lx += std::sin(a); lz += std::cos(a); }
+        }
+        const float mean = n ? (float)(std::atan2(sx, sz) * 57.29578) : 999.f;
+        const float early = (float)(std::atan2(ex, ez) * 57.29578);
+        printf("  flow %-16s mean Hips facing %+6.1f deg over %d frames, %+6.1f in the second minute, %+6.1f in 5-35 s "
+               "(+ = the figure's left)\n", styles[si][0] ? styles[si] : "(auto)", mean, n,
+               (float)(std::atan2(lx, lz) * 57.29578), early);
+        CHECK(n > 60 * 60);
+        CHECK(std::fabs(mean) <= 6.f);
+        // the dancer's own turns swing +-20..30 deg over ~30 s (party), so one 30 s window's mean moves ~+-8 deg with
+        // the phase; the bias this catches was +16 (the re-centre lagging the recording's steady turn)
+        CHECK(std::fabs(early) <= 10.f);
+    }
+}
+
 // FineDance-style moving join: the figure does not slow down at joins. Mean joint speed in the first 2 counts after a
 // join, relative to the rest of the piece: freeze (the outgoing pose held) dips, moving keeps the pace.
 namespace {
@@ -1571,8 +1630,10 @@ TEST(TestFlow_LongRunAcceptance)
             if (style.empty()) style = s.styleId;
             else if (style != s.styleId) { styleChanges++; style = s.styleId; }
             worstR = std::max(worstR, std::sqrt(r.x * r.x + r.z * r.z));
-            headSum += r.yawDeg; headN++;
-            if (headN == (int)(8 * 60.0 / bpm * 30.0)) {   // the mean root heading over 8 counts
+            // 2026-11-29: the heading against the camera (headingDeg), not the root yaw itself - root yaw 0 is not the
+            // camera (TestFlow_FacesCamera)
+            headSum += r.headingDeg; headN++;
+            if (headN == (int)(8 * 60.0 / bpm * 30.0)) {   // the mean heading over 8 counts
                 worstHead = std::max(worstHead, std::fabs(headSum / headN));
                 headSum = 0.0; headN = 0;
             }

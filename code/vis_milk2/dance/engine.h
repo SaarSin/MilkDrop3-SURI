@@ -53,7 +53,9 @@ struct EngineStatus {
 };
 
 // SURI (spike): the flow root base of the playing piece (tests and the preview)
-struct FlowRootInfo { int piece; float x, z, yawDeg; };
+// yawDeg: the root yaw itself; headingDeg: the piece's middle heading against the camera (0 = facing it, the
+// re-centre's measure: root + piece Hips yaw - FlowFrontDeg)
+struct FlowRootInfo { int piece; float x, z, yawDeg; float headingDeg = 0.f; };
 
 // Test and preview view of the playing run (no strings).
 struct EngineRunInfo {
@@ -228,6 +230,9 @@ private:
     int flowPiece_ = -1;          // the last piece started (-1: the walk starts again)
     int flowJoin_ = 1;            // the join counts of the last PlanFlow
     float rootYaw_ = 0.f, rootX_ = 0.f, rootZ_ = 0.f;
+    float FlowFrontDeg() const;   // the root + piece Hips yaw at which a flow piece faces the camera
+    float flowYawRate_ = 0.f;     // deg/s: the re-centre's learned turn of the recordings (UpdateFlowRoot)
+    static constexpr float kFlowYawRateMax = 10.f;
     bool lastJoinMoving_ = false;
     bool styleProvisional_ = false;   // p17-flow-tempo: the style was chosen before the clock locked
     bool styleWithoutBeat_ = false;   // the style was chosen while the clock followed no beat (held or free-run)

@@ -28,6 +28,19 @@ bool FlowGraph::InStyle(int piece, const std::string& styleId) const
 
 void FlowGraph::Finish()
 {
+    // user 2026-11-29: each recording's steady turn per count (the Rokoko dancers turn slowly left, +1..+2 deg/count)
+    std::map<std::string, std::pair<double, int>> turn;
+    for (const FlowPiece& p : pieces) {
+        float t = std::fmod(p.endYawDeg - p.startYawDeg + 540.f, 360.f) - 180.f;
+        if (!std::isfinite(t)) t = 0.f;
+        auto& s = turn[p.recording];
+        s.first += t;
+        s.second++;
+    }
+    for (FlowPiece& p : pieces) {
+        const auto& s = turn[p.recording];
+        p.turnDegPerCount = (s.second > 0 && pieceCounts > 0) ? (float)(s.first / s.second / pieceCounts) : 0.f;
+    }
     std::vector<float> d;
     for (const FlowPiece& p : pieces)
         for (const FlowEdge& e : p.edges) if (e.joinCounts == 1 && e.dist > 0.f) d.push_back(e.dist);
