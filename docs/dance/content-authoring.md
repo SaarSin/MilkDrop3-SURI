@@ -2,7 +2,7 @@
 
 This guide is for people who add moves, dances and styles to the dancing figure, or who make a new character move.
 
-You do not need to change any C++ code. Dance content is plain JSON under `content/dance/`. MilkDrop loads it when the figure is turned on, and **View → Figure → Reload dance content** loads it again while MilkDrop runs.
+You do not need to change any C++ code. Dance content is plain JSON under `content/dance/`. MilkDrop loads it when the figure is turned on, and **Figure → Reload dance content** loads it again while MilkDrop runs.
 
 The full field rules are in the spec, `docs/superpowers/specs/2026-11-07-phase-17-dance-engine-design.md`, section 4. This guide explains how the pieces fit together and the rules that are easy to miss.
 
@@ -135,7 +135,7 @@ A clip plays an animation stored in the model file.
 - **`countRates`:** the counts per beat the style may dance at: 0.5 (half time), 1 or 2. Half time lets a 70-BPM style dance to 140-BPM music.
 - **`energy {target, width}` and `minConfidence`:** these help Auto choose.
 - **`phrasePool`:** 1 to 64 phrases with weights from 0.01 to 100.
-  - `"menuOnly": true` keeps a phrase out of Auto. It still appears in View → Figure → Style.
+  - `"menuOnly": true` keeps a phrase out of Auto. It still appears in Figure → Style.
 - **`role`:**
   - `dance` (the default) is a normal style.
   - `manual` is never chosen by Auto, only from the menu.
@@ -158,7 +158,7 @@ Every field of `tuning.json` is optional: a missing field takes its default (spe
 
 **Fields worth knowing:**
 - **`smoothingSec` and `maxJointSpeedDegPerSec`:** the smoothing and the speed limit applied to every joint.
-- **`activityLevels`:** the Low, Medium and High levels of View → Figure → Activity.
+- **`activityLevels`:** the Low, Medium and High levels of Figure → Activity.
 - **`timing`:** the beat-confidence levels for following, holding and losing the beat.
   - `freeRunAfterSec` must be at least 0.5 s.
 
@@ -188,7 +188,7 @@ To run only some tests, set `MINI_TEST_FILTER` to part of their name: `MINI_TEST
 
 **In MilkDrop:**
 1. Edit the files in `plugins\Milkdrop2\dance\` next to `MilkDrop3.exe`.
-2. Choose **View → Figure → Reload dance content**.
+2. Choose **Figure → Reload dance content**.
 3. When there is an error, the old content keeps dancing, a toast says *dance content has errors*, and `dance-errors.txt` (next to `milk2.ini`) lists each error with its code, file and JSON pointer.
 4. When the reload succeeds, the new content starts at the end of the current dance.
 5. If a style you had locked is gone, the figure goes back to Auto and says so.

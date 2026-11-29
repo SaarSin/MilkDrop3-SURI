@@ -35,9 +35,9 @@ enum class Cmd : unsigned short {
     FigureDanceFirst,
     FigureDanceLast = FigureDanceFirst + 8 * 24 - 1,
     FigureActivityLow, FigureActivityMedium, FigureActivityHigh,
-    FigureModeFlow, FigureModeClassic,   // SURI: View > Figure > Dance mode (flow plan Task 7)
-    FigureReload,                        // SURI: View > Figure > Reload dance content (phase 17 M6, spec 13.5)
-    FigureChar0, FigureChar1, FigureChar2, FigureChar3,   // SURI: View > Figure > Character (a models\ subfolder each)
+    FigureModeFlow, FigureModeClassic,   // SURI: Figure > Dance mode (flow plan Task 7)
+    FigureReload,                        // SURI: Figure > Reload dance content (phase 17 M6, spec 13.5)
+    FigureChar0, FigureChar1, FigureChar2, FigureChar3,   // SURI: Figure > Character (a models\ subfolder each)
     // effects (right-click menu only)
     FxMirrorX, FxMirrorY, FxKaleido, FxRipple, FxZoomIn, FxSwapAxes, FxTunnel,
     FxInvert, FxMono, FxPosterize, FxHueSpin,

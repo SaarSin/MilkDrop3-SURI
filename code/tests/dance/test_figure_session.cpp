@@ -766,7 +766,7 @@ TEST(TestFigureSession_CardPhraseShort)
     CHECK(!badBpm);
 }
 
-// ---- M6: View > Figure > Reload dance content (spec 13.5) ----
+// ---- M6: Figure > Reload dance content (spec 13.5) ----
 
 namespace {
 bool DropTranceStyle(const fs::path& content)

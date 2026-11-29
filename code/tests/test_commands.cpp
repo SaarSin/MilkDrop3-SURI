@@ -362,7 +362,7 @@ TEST(TestCommands_FigureKeysBlockedInPrompts) {
     CHECK(!QueryState(Cmd::FigureActivityHigh, s).enabled);
     CHECK(!QueryState(Cmd::FigurePresetOn, s).enabled);
 }
-// flow plan Task 7: View > Figure > Dance mode > Flow / Classic (radio), greyed with no model or in a prompt
+// flow plan Task 7: Figure > Dance mode > Flow / Classic (radio), greyed with no model or in a prompt
 TEST(TestCommands_FigureDanceMode) {
     AppSnapshot s; s.figureHasModel = true; s.hasPresetFile = true;
     CHECK(s.figureFlow);   // flow is the default
@@ -377,7 +377,7 @@ TEST(TestCommands_FigureDanceMode) {
     CHECK(FigureModeOf(Cmd::FigureModeFlow) == 1 && FigureModeOf(Cmd::FigureModeClassic) == 0);
     CHECK(FigureModeOf(Cmd::FigureActivityLow) == -1);
 }
-// M6: View > Figure > Reload dance content: with a model, the figure on or off; greyed in a prompt or with no model
+// M6: Figure > Reload dance content: with a model, the figure on or off; greyed in a prompt or with no model
 TEST(TestCommands_FigureReload) {
     AppSnapshot s; s.figureHasModel = true;
     CHECK(QueryState(Cmd::FigureReload, s).enabled);
@@ -391,7 +391,7 @@ TEST(TestCommands_FigureReload) {
     s.textEditActive = false; s.figureHasModel = false;
     CHECK(!QueryState(Cmd::FigureReload, s).enabled);
 }
-// SURI (dancer): View > Figure > Character: needs a model, no prompt; the chosen one is checked
+// SURI (dancer): Figure > Character: needs a model, no prompt; the chosen one is checked
 TEST(TestCommands_FigureCharacter) {
     AppSnapshot s; s.figureHasModel = true; s.figureCharCount = 2; s.figureChar = 1;
     CHECK(QueryState(Cmd::FigureChar0, s).enabled && !QueryState(Cmd::FigureChar0, s).checked);

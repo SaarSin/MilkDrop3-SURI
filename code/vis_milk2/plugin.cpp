@@ -3572,7 +3572,7 @@ bool CPlugin::SaveFigureToPreset(int nFigure)
     return WritePrivateProfileStringW(L"preset00", L"nFigure", value, m_szCurrentPresetFile) != FALSE;
 }
 
-// SURI: Ctrl+5 / Ctrl+Shift+5 / Ctrl+6 and the View > Figure menu. Changing the figure setting (not the style or
+// SURI: Ctrl+5 / Ctrl+Shift+5 / Ctrl+6 and the Figure menu. Changing the figure setting (not the style or
 // the activity) clears the failure latch, so toggling is the user's way to try again.
 bool CPlugin::FigureCommand(Cmd c)
 {
@@ -6457,7 +6457,7 @@ LRESULT CPlugin::MyWindowProc(HWND hWnd, unsigned uMsg, WPARAM wParam, LPARAM lP
 // caller can continue with the old key handling (e.g. Space in the Load menu).
 bool CPlugin::DispatchCommand(Cmd c, HWND hWnd)
 {
-	if (FigureDanceOf(c, nullptr, nullptr))   // SURI (spike): one dance of a style (View > Figure > Style > <style>)
+	if (FigureDanceOf(c, nullptr, nullptr))   // SURI (spike): one dance of a style (Figure > Style > <style>)
 		return FigureCommand(c);
 	switch (c)
 	{

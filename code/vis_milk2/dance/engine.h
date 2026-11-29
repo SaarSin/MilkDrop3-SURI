@@ -142,7 +142,7 @@ public:
     const FlowGraph& Flow() const { return flow_; }
     FlowRootInfo FlowRoot() const;
     void SetFlowTuning(const FlowTuning& t) { flowTune_ = t; }   // tests and comparisons
-    // flow dance on or off without a restart (MilkDrop View > Figure > Dance mode): a change starts a new run at the
+    // flow dance on or off without a restart (MilkDrop Figure > Dance mode): a change starts a new run at the
     // next beat in Normal (as SetPhrase); on needs a flow graph in the content (else Classic)
     void SetFlow(bool on);
     bool FlowUsable() const;   // a flow graph whose every piece the bound character can play

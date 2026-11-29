@@ -86,7 +86,7 @@ public:
     // RegisterCharacter; size the skin buffers. A second Load after a success returns the cached result. Never throws.
     FigureLoadResult Load(const std::filesystem::path& modelsDir, const std::filesystem::path& contentDir);
     bool Loaded() const { return loaded_; }
-    // M6, 13.5 (View > Figure > Reload dance content): loads the dance content again; the model stays. Not loaded
+    // M6, 13.5 (Figure > Reload dance content): loads the dance content again; the model stays. Not loaded
     // yet: Load. On an error (content, or content that cannot pose the model) nothing changes: ok false, the toast
     // "dance content has errors (see dance-errors.txt)" and errorsText. On success the toast "dance content reloaded";
     // the new content is active at once when stopped, else at the dance's next run end (Update rebuilds the style
