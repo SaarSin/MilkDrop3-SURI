@@ -844,7 +844,7 @@ BEGIN
     IDS_DESKTOP_NO_WAY_BACK     "Desktop mode needs the tray icon or the Ctrl+Alt+Shift+D hotkey, and neither is available"
     IDS_DESKTOP_ALREADY_RUNNING "MilkDrop is already running (desktop mode). Press Ctrl+Alt+Shift+D to bring it back."
     IDS_DESKTOP_RESUME_FAILED   "Could not return to the desktop background"
-    IDS_MENU_VIEW_NOW_PLAYING   "Show &now playing"
+    IDS_MENU_VIEW_NOW_PLAYING   "Show now playing"
     IDS_NOW_PLAYING_ON          "Now playing: on"
     IDS_NOW_PLAYING_OFF         "Now playing: off"
     IDS_SPRITE_FILE_ERROR       "Sprite image not found or unreadable: %s"

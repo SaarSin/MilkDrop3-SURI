@@ -63,15 +63,56 @@ TEST(TestMenu_Anchor) {   // Review Focus 4
     POINT m = MenuAnchor(MAKELPARAM(250, 300), r);         CHECK(m.x == 250 && m.y == 300);
     POINT neg = MenuAnchor(MAKELPARAM((WORD)-500, 20), r); CHECK(neg.x == -500 && neg.y == 20);
 }
-TEST(TestMenu_MotionSubmenuInView) {   // SURI: calm motion
-    const MenuNode* view = nullptr;
+static const MenuNode* TopSubmenu(UINT labelId) {
     for (const MenuNode& n : MenuLayout())
-        if (n.kind == MenuNodeKind::Submenu && n.labelId == IDS_MENU_VIEW) view = &n;
-    CHECK(view != nullptr);
-    const MenuNode* motion = nullptr;
-    for (const MenuNode& n : view->children)
-        if (n.kind == MenuNodeKind::Submenu && n.labelId == IDS_MENU_MOTION) motion = &n;
+        if (n.kind == MenuNodeKind::Submenu && n.labelId == labelId) return &n;
+    return nullptr;
+}
+
+// 0 = separator, otherwise the item's command
+static void CheckItems(const MenuNode* sub, const Cmd* want, size_t count) {
+    CHECK(sub != nullptr);
+    if (!sub) return;
+    CHECK(sub->children.size() == count);
+    for (size_t i = 0; i < count && i < sub->children.size(); i++) {
+        const MenuNode& n = sub->children[i];
+        if (want[i] == Cmd::None) CHECK(n.kind == MenuNodeKind::Separator);
+        else CHECK(n.kind == MenuNodeKind::Item && n.cmd == want[i]);
+    }
+}
+
+// 2026-11-29: Motion and Figure at the top level (docs/superpowers/specs/2026-11-29-context-menu-order-design.md)
+TEST(TestMenu_TopLevelOrder) {
+    const std::vector<MenuNode>& m = MenuLayout();
+    const UINT subs[] = { IDS_MENU_PRESET, IDS_MENU_VIEW, IDS_MENU_MOTION, IDS_MENU_FIGURE, IDS_MENU_EFFECTS,
+                          IDS_MENU_SPRITES, IDS_MENU_MESSAGES, IDS_MENU_HELP };
+    CHECK(m.size() == 3 + 1 + 8 + 1 + 1);
+    if (m.size() != 14) return;
+    CHECK(m[0].cmd == Cmd::PresetNext && m[1].cmd == Cmd::PresetPrev && m[2].cmd == Cmd::PresetRandom);
+    CHECK(m[3].kind == MenuNodeKind::Separator);
+    for (int i = 0; i < 8; i++)
+        CHECK(m[4 + i].kind == MenuNodeKind::Submenu && m[4 + i].labelId == subs[i]);
+    CHECK(m[12].kind == MenuNodeKind::Separator);
+    CHECK(m[13].kind == MenuNodeKind::Item && m[13].cmd == Cmd::AppQuit);
+}
+
+TEST(TestMenu_PresetAndViewOrder) {
+    const Cmd preset[] = { Cmd::PresetLoadMenu, Cmd::PlaylistScreen, Cmd::None,
+                           Cmd::PresetLockToggle, Cmd::PresetOrderToggle, Cmd::None,
+                           Cmd::PresetSave, Cmd::PresetDelete, Cmd::None,
+                           Cmd::PresetEditMenu, Cmd::PresetRateUp, Cmd::PresetRateDown, Cmd::ShaderLockCycle };
+    CheckItems(TopSubmenu(IDS_MENU_PRESET), preset, sizeof(preset) / sizeof(preset[0]));
+    const Cmd view[] = { Cmd::ViewFullscreen, Cmd::ViewAlwaysOnTop, Cmd::ViewDesktopMode, Cmd::ViewStretch, Cmd::None,
+                         Cmd::ViewPresetInfo, Cmd::ViewSongTitle, Cmd::ViewNowPlaying, Cmd::ViewFps, Cmd::ViewRating,
+                         Cmd::ViewShaderHelp, Cmd::None,
+                         Cmd::FpsLimitCycle, Cmd::AutoChangeCycle };
+    CheckItems(TopSubmenu(IDS_MENU_VIEW), view, sizeof(view) / sizeof(view[0]));
+}
+
+TEST(TestMenu_MotionSubmenuTopLevel) {   // SURI: calm motion
+    const MenuNode* motion = TopSubmenu(IDS_MENU_MOTION);
     CHECK(motion != nullptr);
+    if (!motion) return;
     const Cmd want[] = { Cmd::SpeedUp, Cmd::SpeedDown, Cmd::SensitivityUp, Cmd::SensitivityDown, Cmd::CalmReset,
                          Cmd::None, Cmd::AntiFlickerOff, Cmd::AntiFlickerSoft, Cmd::AntiFlickerStrong,
                          Cmd::None, Cmd::CalmMeterToggle, Cmd::CalmApplySuggestion };   // SURI: calm meter (phase 15)
@@ -82,21 +123,9 @@ TEST(TestMenu_MotionSubmenuInView) {   // SURI: calm motion
         else CHECK(n.kind == MenuNodeKind::Item && n.cmd == want[i]);
     }
 }
-TEST(TestMenu_FigureSubmenuInView) {   // SURI: dancing figure (phase 17)
-    const MenuNode* view = nullptr;
-    for (const MenuNode& n : MenuLayout())
-        if (n.kind == MenuNodeKind::Submenu && n.labelId == IDS_MENU_VIEW) view = &n;
-    CHECK(view != nullptr);
-    if (!view) return;
-    size_t motionAt = 0, figureAt = 0; const MenuNode* fig = nullptr;
-    for (size_t i = 0; i < view->children.size(); i++) {
-        const MenuNode& n = view->children[i];
-        if (n.kind != MenuNodeKind::Submenu) continue;
-        if (n.labelId == IDS_MENU_MOTION) motionAt = i;
-        if (n.labelId == IDS_MENU_FIGURE) { figureAt = i; fig = &n; }
-    }
+TEST(TestMenu_FigureSubmenuTopLevel) {   // SURI: dancing figure (phase 17)
+    const MenuNode* fig = TopSubmenu(IDS_MENU_FIGURE);
     CHECK(fig != nullptr);
-    CHECK(motionAt != 0 && figureAt == motionAt + 1);   // right after Motion
     if (!fig || fig->children.size() != 7) { CHECK(!"Figure submenu shape"); return; }
     const MenuNode& pre = fig->children[0];
     CHECK(pre.kind == MenuNodeKind::Submenu && pre.labelId == IDS_MENU_FIGURE_PRESET && pre.children.size() == 3);
