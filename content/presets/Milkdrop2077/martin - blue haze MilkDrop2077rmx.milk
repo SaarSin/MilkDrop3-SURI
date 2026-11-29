@@ -364,7 +364,7 @@ per_frame_135=bal = min(0.85,max(0.15,bal+ dt*0.1 * atan(treb -bass - (bal-0.5)*
 per_frame_136=q12 = bal;
 per_frame_137=
 per_frame_138=monitor = q12;
-warp_1=`// MilkDrop 3.37
+warp_1=`
 warp_2=`
 warp_3=`static const float2 centre = float2 (q10-0.5,-(q11-0.5))/aspect_sd.xy+0.5;
 warp_4=`
