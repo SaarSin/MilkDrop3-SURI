@@ -27,6 +27,7 @@ Everything below was added or changed on top of that commit. How each part was p
 
 ## Fixes
 
+- **Flow dance faces you (2026-11-29):** in flow mode the figure kept returning to about 20 degrees toward its own right, at every change of move and sometimes while dancing. The pull back toward the camera aimed at the shipped model's turned rest stance instead of the camera, and it lagged behind the dancers' slow turn in the recordings. It now aims at the camera and allows for each recording's turn: averaged over two minutes, every style faces the camera within 4 degrees.
 - **Digits after K (2026-11-28):** after K, the digit keys kept launching sprites until a restart. Now only the two digits typed after K (or Shift+K) go to sprites. Two digits on their own show a custom message again.
 - **Ctrl+Y** (stop the message) compared the key with an array that was never filled, so it did nothing. It works now, and the array is removed.
 - **Tray icon:** the small tray icon is released when MilkDrop exits.

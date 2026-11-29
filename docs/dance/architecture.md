@@ -196,6 +196,13 @@ while the natural successor is there, and not before the walk has stayed 16 coun
 dancing its own continuation; the root is pulled back softly toward the stage centre and the camera. `FlowTuning`
 holds the rest (`halfTime`: each count lasts two beats).
 
+**Flow front (2026-11-29):** a piece's Hips yaw is a delta over the neutral, so a piece faces the camera when the
+root yaw plus its Hips yaw equals `FlowFrontDeg() = -(neutralHipsYawDeg + facingDeg)` (shipped model: +23 − 12 = +11),
+not 0. The walk start and the pull aim there; `FlowRootInfo::headingDeg` is the heading against it. The recordings
+turn slowly one way (Rokoko: +1..+2° per count), and a plain pull lags a steady turn by rate × tau, so each
+recording's turn (`FlowPiece::turnDegPerCount`, from `FlowGraph::Finish`) is cancelled in advance and a slow integral
+(PI, Ti = 2 tau, at most 10°/s) takes what is left. Test `TestFlow_FacesCamera`.
+
 **Determinism (PL2):** `code/tests/dance/fixtures/snapshots/engine-120s.txt` holds one line per second of a scripted
 120 s session with seed 42: `<second> <state> <phrase id> <fnv1a-64 of the output pose bytes, hex>`. It is produced by
 the Release x86 build. Regenerate it with `unit_tests.exe --write-golden` only when a change of output is intended,
