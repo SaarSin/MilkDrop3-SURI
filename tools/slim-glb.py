@@ -7,13 +7,24 @@ The figure is drawn as a neon silhouette, so it needs no textures. This tool wri
   - drops animation channels whose every key equals the joint's rest value (no visible change).
 It does not simplify the mesh and adds no compression (the loader supports neither Draco nor meshopt).
 
-usage: python -I tools/slim-glb.py <in.glb> <out.glb>
+usage: python -I tools/slim-glb.py <in.glb> <out.glb> [--rename-clip OLD=NEW ...]
+  --rename-clip  renames an animation clip, e.g. Idle_03=Idle_02 (the content's idle clip and the neutral pose
+                 use the clip named Idle_02; Meshy may give a new model another idle clip).
 Example (2026-11-07): the 31k-triangle Meshy skeleton went from 5.7 MB to 2.0 MB.
 Standard library only.
 """
 import sys, struct, json
 
-src, dst = sys.argv[1], sys.argv[2]
+args = sys.argv[1:]
+renames = {}
+while '--rename-clip' in args:
+    i = args.index('--rename-clip')
+    old, _, new = args[i + 1].partition('=')
+    if not old or not new: sys.exit('--rename-clip needs OLD=NEW')
+    renames[old] = new
+    del args[i:i + 2]
+if len(args) != 2: sys.exit(__doc__)
+src, dst = args
 b = open(src, 'rb').read()
 jl = struct.unpack_from('<I', b, 12)[0]
 j = json.loads(b[20:20 + jl])
@@ -103,6 +114,16 @@ for an in j.get('animations', []):
             smap[key] = len(samps) - 1
         chans.append({'sampler': smap[key], 'target': c['target']})
     an['channels'], an['samplers'] = chans, samps
+
+# clip names
+names = [an.get('name') for an in j.get('animations', [])]
+for old, new in renames.items():
+    if old not in names: sys.exit('no clip named %s (clips: %s)' % (old, ', '.join(map(str, names))))
+    if new in names and new != old: sys.exit('a clip named %s already exists' % new)
+for an in j.get('animations', []):
+    if an.get('name') in renames:
+        print('clip %s -> %s' % (an['name'], renames[an['name']]))
+        an['name'] = renames[an['name']]
 
 # textures, images, UV-dependent material parts
 for k in ('images', 'textures', 'samplers'):

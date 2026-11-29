@@ -914,6 +914,8 @@ BEGIN
     IDS_MENU_FIGURE_FLOW            "Flow"
     IDS_MENU_FIGURE_CLASSIC         "Classic"
     IDS_MENU_FIGURE_RELOAD          "Reload dance content"
+    IDS_MENU_FIGURE_CHARACTER       "Character"
+    IDS_MENU_FIGURE_CHAR_SLOT       "Character"
 END
 
 #endif    // English (United Kingdom) resources

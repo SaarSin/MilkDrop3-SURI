@@ -2,3 +2,4 @@
 # One path per line; blank lines and lines starting with # are skipped. Read by tools\stage-models.ps1
 # (build.ps1 -Package and the plugin.vcxproj post-build). A new character is a one-line edit here.
 skeleton\skeleton-30k-slim.glb
+dancer\dancer-30k-slim.glb

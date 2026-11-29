@@ -530,6 +530,8 @@
 #define IDS_MENU_FIGURE_FLOW            869
 #define IDS_MENU_FIGURE_CLASSIC         870
 #define IDS_MENU_FIGURE_RELOAD          871
+#define IDS_MENU_FIGURE_CHARACTER       872   // SURI (dancer)
+#define IDS_MENU_FIGURE_CHAR_SLOT       873
 
 // Next default values for new objects
 // 

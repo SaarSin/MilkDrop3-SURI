@@ -5,6 +5,7 @@
 #include "figure/figure_session.h"
 
 #include "dance/bind.h"
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -81,6 +82,62 @@ bool FindFigureModel(const fs::path& modelsDir, fs::path* out)
     } catch (...) {
         return false;
     }
+}
+
+const wchar_t* const kDefaultFigureCharacter = L"skeleton";
+
+std::vector<std::wstring> ListFigureCharacters(const fs::path& modelsDir)
+{
+    std::vector<std::wstring> names;
+    try {
+        std::error_code ec;
+        if (!fs::is_directory(modelsDir, ec)) return names;
+        fs::directory_iterator it(modelsDir, fs::directory_options::skip_permission_denied, ec), end;
+        if (ec) return names;
+        for (; it != end; it.increment(ec)) {
+            if (ec) break;
+            std::error_code de;
+            if (!it->is_directory(de) || de) continue;
+            if (IsGlb(it->path())) continue;   // a directory named *.glb is not a character
+            fs::path found;
+            if (FindFigureModel(it->path(), &found)) names.push_back(it->path().filename().wstring());
+        }
+        std::sort(names.begin(), names.end(), LessNoCase);
+    } catch (...) {
+        names.clear();
+    }
+    return names;
+}
+
+int ChooseFigureCharacter(const std::vector<std::wstring>& names, const std::wstring& chosen)
+{
+    if (names.empty()) return -1;
+    auto find = [&](const std::wstring& want) {
+        for (size_t i = 0; i < names.size(); i++)
+            if (!LessNoCase(names[i], want) && !LessNoCase(want, names[i])) return (int)i;
+        return -1;
+    };
+    int i = chosen.empty() ? -1 : find(chosen);
+    if (i < 0) i = find(kDefaultFigureCharacter);
+    return i < 0 ? 0 : i;
+}
+
+fs::path FigureCharacterDir(const fs::path& modelsDir, const std::wstring& chosen)
+{
+    try {
+        const std::vector<std::wstring> names = ListFigureCharacters(modelsDir);
+        const int i = ChooseFigureCharacter(names, chosen);
+        return i < 0 ? modelsDir : modelsDir / names[i];
+    } catch (...) {
+        return modelsDir;
+    }
+}
+
+std::wstring FigureCharacterLabel(const std::wstring& folder)
+{
+    std::wstring s = folder;
+    if (!s.empty() && s[0] >= L'a' && s[0] <= L'z') s[0] = (wchar_t)(s[0] - L'a' + L'A');
+    return s;
 }
 
 FigureSession::FigureSession()

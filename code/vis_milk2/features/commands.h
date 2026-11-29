@@ -37,6 +37,7 @@ enum class Cmd : unsigned short {
     FigureActivityLow, FigureActivityMedium, FigureActivityHigh,
     FigureModeFlow, FigureModeClassic,   // SURI: View > Figure > Dance mode (flow plan Task 7)
     FigureReload,                        // SURI: View > Figure > Reload dance content (phase 17 M6, spec 13.5)
+    FigureChar0, FigureChar1, FigureChar2, FigureChar3,   // SURI: View > Figure > Character (a models\ subfolder each)
     // effects (right-click menu only)
     FxMirrorX, FxMirrorY, FxKaleido, FxRipple, FxZoomIn, FxSwapAxes, FxTunnel,
     FxInvert, FxMono, FxPosterize, FxHueSpin,
@@ -110,6 +111,9 @@ struct AppSnapshot {
     int  figureDanceLock = -1;        // -1 any dance of the locked style, else the locked dance index
     int  figureActivity = 1;          // nFigureActivity: 0 Low, 1 Medium, 2 High
     bool figureFlow = true;           // bFigureFlow: flow dance (true, the default) or Classic
+    int  figureCharCount = 0;         // SURI: characters found (models\ subfolders with a model; the menu shows at most 4)
+    std::wstring figureCharName[4];   // their menu labels
+    int  figureChar = -1;             // the chosen character's index (-1 none)
 };
 // Effect commands <-> FxId (FxMirrorX.. FxHueSpin are in FxId order).
 Cmd  FxCmd(FxId id);
@@ -120,7 +124,7 @@ int  SpriteBlendOf(Cmd c);
 
 struct CmdState { bool enabled; bool checked; };
 CmdState QueryState(Cmd c, const AppSnapshot& s);
-bool CmdVisible(Cmd c, const AppSnapshot& s);   // SURI: false only for style slots >= figureStyleCount
+bool CmdVisible(Cmd c, const AppSnapshot& s);   // SURI: false only for style / character slots past their count
 
 // SURI: dancing figure (phase 17). Pure helpers; the plugin does the I/O.
 int  FigureNextPresetSetting(int current);            // Ctrl+5: -1 follow -> 1 on -> 0 off -> -1
@@ -137,6 +141,7 @@ Cmd  FigureDanceCmd(int style, int dance);
 std::wstring DanceLockMessage(const std::wstring& styleName, const std::wstring& danceName);   // L"Figure: House - Party (locked)"
 int  FigureActivityOf(Cmd c);                         // Low 0, Medium 1, High 2, else -1
 int  FigureModeOf(Cmd c);                             // FigureModeFlow 1, FigureModeClassic 0, else -1
+int  FigureCharSlotOf(Cmd c);                         // SURI: FigureChar0..3 -> 0..3, else -1
 std::wstring StyleLockMessage(int lock, const std::wstring& styleName);   // L"Figure: style Auto" / L"Figure: style House (locked)"
 
 // The info card line. state: 0 Normal, 1 Silence, 2 Warm-up, 3 Peak. In a state the state's name

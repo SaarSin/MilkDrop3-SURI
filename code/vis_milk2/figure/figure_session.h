@@ -35,6 +35,18 @@ namespace dance {
 // Directories named *.glb are skipped. False when there is none or the folder cannot be listed. Never throws.
 bool FindFigureModel(const std::filesystem::path& modelsDir, std::filesystem::path* out);
 
+// SURI (dancer): the characters are the direct subfolders of modelsDir that hold a model (FindFigureModel), sorted
+// like FindFigureModel sorts. Empty when there are none or the folder cannot be listed. Never throws.
+std::vector<std::wstring> ListFigureCharacters(const std::filesystem::path& modelsDir);
+// The index of `chosen` in names (without case); else of kDefaultFigureCharacter; else 0. -1 when names is empty.
+extern const wchar_t* const kDefaultFigureCharacter;   // L"skeleton": the figure before characters could be chosen
+int ChooseFigureCharacter(const std::vector<std::wstring>& names, const std::wstring& chosen);
+// The folder Load searches for the chosen character: modelsDir \ its subfolder, or modelsDir itself when no
+// subfolder holds a model (a model straight in modelsDir still loads). Never throws.
+std::filesystem::path FigureCharacterDir(const std::filesystem::path& modelsDir, const std::wstring& chosen);
+// The menu label of a character folder: its name with the first letter upper case ("dancer" -> "Dancer").
+std::wstring FigureCharacterLabel(const std::wstring& folder);
+
 struct FigureLoadResult {
     bool ok = false;
     std::string toast;        // the reason after "Figure: " ("no model", "dance content has errors (see dance-errors.txt)",

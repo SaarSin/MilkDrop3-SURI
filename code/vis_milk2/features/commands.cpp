@@ -210,6 +210,9 @@ CmdState QueryState(Cmd c, const AppSnapshot& s)
         st.checked = (s.figureFlow ? 1 : 0) == FigureModeOf(c); break;
     case Cmd::FigureReload:   // M6: loads the dance content again (the figure may be on or off)
         st.enabled = s.figureHasModel && !s.textEditActive && !s.inputModeOpen; break;
+    case Cmd::FigureChar0: case Cmd::FigureChar1: case Cmd::FigureChar2: case Cmd::FigureChar3:
+        st.enabled = s.figureHasModel && !s.textEditActive && !s.inputModeOpen;
+        st.checked = s.figureChar == FigureCharSlotOf(c); break;
     case Cmd::FigureStyleLockCycle:
     case Cmd::FigureStyleAuto:
     case Cmd::FigureStyle0: case Cmd::FigureStyle1: case Cmd::FigureStyle2: case Cmd::FigureStyle3:
@@ -300,6 +303,8 @@ bool CmdVisible(Cmd c, const AppSnapshot& s)
 {
     int ds, di;
     if (FigureDanceOf(c, &ds, &di)) return ds < s.figureStyleCount && di < s.figureDanceCount[ds];
+    const int ch = FigureCharSlotOf(c);
+    if (ch >= 0) return ch < s.figureCharCount;
     int slot = FigureStyleSlotOf(c);
     return slot < 0 || slot < s.figureStyleCount;
 }
@@ -366,6 +371,13 @@ int FigureStyleSlotOf(Cmd c)
     if (c >= Cmd::FigureStyle0 && c <= Cmd::FigureStyle7)
         return (int)((unsigned)c - (unsigned)Cmd::FigureStyle0);
     return -2;
+}
+
+int FigureCharSlotOf(Cmd c)
+{
+    if (c >= Cmd::FigureChar0 && c <= Cmd::FigureChar3)
+        return (int)((unsigned)c - (unsigned)Cmd::FigureChar0);
+    return -1;
 }
 
 int FigureModeOf(Cmd c)

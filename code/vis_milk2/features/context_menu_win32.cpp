@@ -26,6 +26,9 @@ static std::wstring ItemText(Cmd c, UINT labelId, const AppSnapshot& s)
     int ds, di;
     if (FigureDanceOf(c, &ds, &di))   // SURI (spike): a dance shows its own name
         return ds < 8 && di < kFigureDanceSlots ? MenuEscape(s.figureDanceName[ds][di]) : std::wstring();
+    const int ch = FigureCharSlotOf(c);
+    if (ch >= 0)   // SURI (dancer): a character slot shows the character's own name
+        return ch < 4 ? MenuEscape(s.figureCharName[ch]) : std::wstring();
     std::wstring text = LoadResString(labelId);
     int slot = FigureStyleSlotOf(c);
     if (slot >= 0 && slot < 8) {   // SURI: a style slot shows the style's own name ('&' would be a mnemonic)

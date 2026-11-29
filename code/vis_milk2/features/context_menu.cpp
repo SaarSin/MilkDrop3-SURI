@@ -56,6 +56,8 @@ UINT CmdLabelId(Cmd c)
     case Cmd::FigureModeFlow:       return IDS_MENU_FIGURE_FLOW;
     case Cmd::FigureModeClassic:    return IDS_MENU_FIGURE_CLASSIC;
     case Cmd::FigureReload:         return IDS_MENU_FIGURE_RELOAD;
+    case Cmd::FigureChar0: case Cmd::FigureChar1: case Cmd::FigureChar2: case Cmd::FigureChar3:
+        return IDS_MENU_FIGURE_CHAR_SLOT;   // the Win32 builder shows the character's own name
     case Cmd::FpsLimitCycle:      return IDS_MENU_FPS_LIMIT;
     case Cmd::AutoChangeCycle:    return IDS_MENU_AUTO_CHANGE;
     case Cmd::FxMirrorX: return IDS_MENU_FX_MIRROR_X;
@@ -161,6 +163,9 @@ const std::vector<MenuNode>& MenuLayout()
                     Item(Cmd::FigurePresetOff),
                 }),
                 Item(Cmd::FigureGlobalToggle),
+                Submenu(IDS_MENU_FIGURE_CHARACTER, {   // SURI (dancer): one item per models\ subfolder (saved)
+                    Item(Cmd::FigureChar0), Item(Cmd::FigureChar1), Item(Cmd::FigureChar2), Item(Cmd::FigureChar3),
+                }),
                 Submenu(IDS_MENU_FIGURE_STYLE, {
                     Item(Cmd::FigureStyleAuto),
                     Item(Cmd::FigureStyle0), Item(Cmd::FigureStyle1), Item(Cmd::FigureStyle2), Item(Cmd::FigureStyle3),

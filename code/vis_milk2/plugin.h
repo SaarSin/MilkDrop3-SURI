@@ -513,6 +513,8 @@ public:
         int            m_nFigureDanceLock;              // SURI (spike): -1 any dance of the style, else the locked dance
         int            m_nFigureActivity;               // nFigureActivity in milk2.ini: 0 Low, 1 Medium, 2 High
         bool           m_bFigureFlow;                   // bFigureFlow in milk2.ini: flow dance (default) or Classic
+        std::wstring   m_szFigureCharacter;             // SURI (dancer): szFigureCharacter in milk2.ini, a models\ subfolder ("" = the default)
+        std::wstring   FigureModelsDir() const;         // the chosen character's folder (dance::FigureCharacterDir)
         std::string    m_figReloadStyleId;              // M6: the locked style and dance when Reload ran (found again
         std::string    m_figReloadDanceId;              //     by id after the swap: the slots may move)
         long long      m_figContentGen;                 // the session's content generation the slots belong to

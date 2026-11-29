@@ -748,6 +748,11 @@ void CPlugin::MyReadConfig()
 	if (m_nFigureActivity < 0) m_nFigureActivity = 0;
 	if (m_nFigureActivity > 2) m_nFigureActivity = 2;
 	m_bFigureFlow       = GetPrivateProfileBoolW(L"settings",L"bFigureFlow",m_bFigureFlow,pIni);   // flow plan Task 7
+	{   // SURI (dancer): the chosen character (a models\ subfolder); "" or a missing one means the default
+		wchar_t ch[128] = {};
+		GetPrivateProfileStringW(L"settings",L"szFigureCharacter",L"",ch,_countof(ch),pIni);
+		m_szFigureCharacter = ch;
+	}
 	FigureApplyEffective();   // SURI: start-up event (the first preset load repeats it with that preset's own setting)
 
 	int nTemp = GetPrivateProfileBoolW(L"settings",L"bFixPinkBug",-1,pIni);
@@ -3536,6 +3541,12 @@ void CPlugin::FigureApplyEffective()
     m_bFigureOn = FigureEffective(nPreset, m_bFigure) && !m_bFigureFailed;
 }
 
+// SURI (dancer): the folder the figure's model is loaded from - the chosen character's models\ subfolder
+std::wstring CPlugin::FigureModelsDir() const
+{
+    return dance::FigureCharacterDir(std::filesystem::path(std::wstring(m_szMilkdrop2Path) + L"models"), m_szFigureCharacter).wstring();
+}
+
 // SURI: a directory scan of <exe>\plugins\Milkdrop2\models\ (subfolders too); commands and menus only
 bool CPlugin::FigureModelExists() const
 {
@@ -3582,6 +3593,7 @@ bool CPlugin::FigureCommand(Cmd c)
     const int slot = FigureStyleSlotOf(c);
     const int activity = FigureActivityOf(c);
     const int mode = FigureModeOf(c);
+    const int charSlot = FigureCharSlotOf(c);
     if (c == Cmd::FigureToggle || c == Cmd::FigurePresetFollow || c == Cmd::FigurePresetOn || c == Cmd::FigurePresetOff)
     {
         int v = -1;
@@ -3662,7 +3674,7 @@ bool CPlugin::FigureCommand(Cmd c)
         dance::FigureLoadResult r;
         try
         {
-            r = m_figSession->Reload(std::filesystem::path(root + L"models"), std::filesystem::path(root + L"dance"));
+            r = m_figSession->Reload(std::filesystem::path(FigureModelsDir()), std::filesystem::path(root + L"dance"));
         }
         catch (...)
         {
@@ -3678,6 +3690,30 @@ bool CPlugin::FigureCommand(Cmd c)
         msg = L"Figure: " + FigureWide(r.toast);
         AddError(&msg[0], 2.5f, ERR_NOTIFY, false);
         return true;
+    }
+    else if (charSlot >= 0)
+    {
+        // SURI (dancer): another character, saved. The session is made again on the next frame the figure is on,
+        // which loads the new model (and reads the dance content again); the style and activity settings stay.
+        const std::vector<std::wstring> names =
+            dance::ListFigureCharacters(std::filesystem::path(std::wstring(m_szMilkdrop2Path) + L"models"));
+        if (charSlot >= (int)names.size())
+            return true;
+        const int cur = dance::ChooseFigureCharacter(names, m_szFigureCharacter);
+        m_szFigureCharacter = names[charSlot];
+        WritePrivateProfileStringW(L"settings", L"szFigureCharacter", m_szFigureCharacter.c_str(), GetConfigIniFile());
+        if (charSlot != cur && m_figSession)
+        {
+            m_figSession->Stop();
+            m_figRender.Release();
+            SafeDelete(m_figSession);
+            m_bFigureWasOn = false;
+            m_bFigureSkinned = false;
+            m_bFigureReloadPending = false;
+            m_figContentGen = -1;
+        }
+        m_bFigureFailed = false;
+        msg = L"Figure: character " + dance::FigureCharacterLabel(names[charSlot]);
     }
     else if (mode >= 0)
     {
@@ -3801,7 +3837,7 @@ void CPlugin::FigureUpdate(int redraw)
         dance::FigureLoadResult r;
         try
         {
-            r = m_figSession->Load(std::filesystem::path(root + L"models"), std::filesystem::path(root + L"dance"));
+            r = m_figSession->Load(std::filesystem::path(FigureModelsDir()), std::filesystem::path(root + L"dance"));
         }
         catch (...)
         {
@@ -6805,6 +6841,7 @@ bool CPlugin::DispatchCommand(Cmd c, HWND hWnd)
 	case Cmd::FigureStyle3: case Cmd::FigureStyle4: case Cmd::FigureStyle5: case Cmd::FigureStyle6:
 	case Cmd::FigureStyle7: case Cmd::FigureActivityLow: case Cmd::FigureActivityMedium: case Cmd::FigureActivityHigh:
 	case Cmd::FigureModeFlow: case Cmd::FigureModeClassic: case Cmd::FigureReload:
+	case Cmd::FigureChar0: case Cmd::FigureChar1: case Cmd::FigureChar2: case Cmd::FigureChar3:
 		return FigureCommand(c);
 
 	case Cmd::MessageRandom:
@@ -6880,6 +6917,19 @@ AppSnapshot CPlugin::GetAppSnapshot(bool bFigureModel) const
 	s.figureDanceLock    = m_nFigureDanceLock;
 	s.figureActivity     = m_nFigureActivity;
 	s.figureFlow         = m_bFigureFlow;
+	if (bFigureModel)   // SURI (dancer): the Character menu (a directory scan, like figureHasModel)
+	{
+		try
+		{
+			const std::vector<std::wstring> names =
+				dance::ListFigureCharacters(std::filesystem::path(std::wstring(m_szMilkdrop2Path) + L"models"));
+			s.figureCharCount = (int)names.size();
+			for (int i = 0; i < s.figureCharCount && i < (int)_countof(s.figureCharName); i++)
+				s.figureCharName[i] = dance::FigureCharacterLabel(names[i]);
+			s.figureChar = dance::ChooseFigureCharacter(names, m_szFigureCharacter);
+		}
+		catch (...) {}
+	}
 	// SURI: sprites (phase 9)
 	for (int i=0; i<NUM_TEX; i++)
 		if (m_texmgr.m_tex[i].pSurface)

@@ -391,6 +391,20 @@ TEST(TestCommands_FigureReload) {
     s.textEditActive = false; s.figureHasModel = false;
     CHECK(!QueryState(Cmd::FigureReload, s).enabled);
 }
+// SURI (dancer): View > Figure > Character: needs a model, no prompt; the chosen one is checked
+TEST(TestCommands_FigureCharacter) {
+    AppSnapshot s; s.figureHasModel = true; s.figureCharCount = 2; s.figureChar = 1;
+    CHECK(QueryState(Cmd::FigureChar0, s).enabled && !QueryState(Cmd::FigureChar0, s).checked);
+    CHECK(QueryState(Cmd::FigureChar1, s).enabled && QueryState(Cmd::FigureChar1, s).checked);
+    s.inputModeOpen = true;
+    CHECK(!QueryState(Cmd::FigureChar1, s).enabled);
+    s.inputModeOpen = false; s.textEditActive = true;
+    CHECK(!QueryState(Cmd::FigureChar1, s).enabled);
+    s.textEditActive = false; s.figureHasModel = false;
+    CHECK(!QueryState(Cmd::FigureChar0, s).enabled);
+    CHECK(FigureCharSlotOf(Cmd::FigureChar0) == 0 && FigureCharSlotOf(Cmd::FigureChar3) == 3);
+    CHECK(FigureCharSlotOf(Cmd::FigureReload) == -1 && FigureCharSlotOf(Cmd::FigureStyle0) == -1);
+}
 TEST(TestCommands_FigurePresetNeedsPresetFile) {
     AppSnapshot s; s.figureHasModel = true; s.hasPresetFile = false;
     CHECK(!QueryState(Cmd::FigureToggle, s).enabled);

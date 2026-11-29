@@ -387,6 +387,70 @@ TEST(TestFigureSession_BadSidecarReported)
     CHECK(LogHas(r3, "descriptor sidecar"));
 }
 
+// SURI (dancer): the shipped dancer loads with the shipped content, binds as Mixamo with its Idle_02 neutral, and
+// dances (finite, moving vertices).
+TEST(TestFigureSession_LoadDancer)
+{
+    TempDir tmp("dancer");
+    const fs::path models = tmp.path / "models";
+    std::error_code ec;
+    fs::create_directories(models / "dancer", ec);
+    fs::copy_file(Repo() / "content" / "models" / "dancer" / "dancer-30k-slim.glb", models / "dancer" / "dancer-30k-slim.glb", ec);
+    CHECK(!ec);
+    FigureSession s;
+    const FigureLoadResult r = s.Load(models / "dancer", ShippedContent());
+    CHECK(r.ok);
+    if (!r.ok) { printf("  toast: %s\n%s", r.toast.c_str(), r.errorsText.c_str()); return; }
+    CHECK(LogHas(r, "descriptor mixamo"));
+    CHECK(LogHas(r, "dancer-30k-slim.glb"));
+    CHECK(s.DanceStyleCount() == 7);
+    s.Start(std::string(), 7, 0.5f);
+    std::vector<float> first;
+    for (int f = 0; f < 240; f++) {
+        FigureFrameInput in = {};
+        in.bass = (f % 30 < 3) ? 2.f : 0.6f; in.mid = 0.8f; in.treb = 0.7f; in.dtSec = 1.f / 60.f; in.bassRel = 1.f;
+        s.Update(in);
+        if (f == 0) { s.Skin(); first = s.Positions(); }
+    }
+    s.Skin();
+    CHECK(AllFinite(s.Positions()));
+    CHECK(s.Positions().size() == first.size() && !first.empty());
+    float moved = 0.f;
+    for (size_t i = 0; i < first.size() && i < s.Positions().size(); i++) { const float d = std::fabs(first[i] - s.Positions()[i]); if (d > moved) moved = d; }
+    CHECK(moved > 1e-3f);
+}
+
+// SURI (dancer): the characters are the models\ subfolders that hold a model; the saved choice, else skeleton,
+// else the first; a missing choice falls back; with no subfolders the models folder itself is searched.
+TEST(TestFigureSession_Characters)
+{
+    TempDir tmp("chars");
+    const fs::path root = tmp.path / "models";
+    std::error_code ec;
+    CHECK(WriteText(root / "Skeleton" / "s.glb", "x"));
+    CHECK(WriteText(root / "dancer" / "deep" / "d.GLB", "x"));
+    CHECK(WriteText(root / "robot" / "notes.txt", "x"));   // no model: not a character
+    fs::create_directories(root / "box.glb", ec);           // a directory named *.glb: not a character
+    CHECK(WriteText(root / "loose.glb", "x"));              // a model straight in models\ is not a character
+    const std::vector<std::wstring> names = ListFigureCharacters(root);
+    CHECK(names.size() == 2);
+    if (names.size() == 2) CHECK(names[0] == L"dancer" && names[1] == L"Skeleton");
+    CHECK(ChooseFigureCharacter(names, L"") == 1);          // the default: skeleton, without case
+    CHECK(ChooseFigureCharacter(names, L"DANCER") == 0);
+    CHECK(ChooseFigureCharacter(names, L"gone") == 1);
+    CHECK(ChooseFigureCharacter({ L"a", L"b" }, L"") == 0);
+    CHECK(ChooseFigureCharacter({}, L"dancer") == -1);
+    CHECK(FigureCharacterDir(root, L"dancer") == root / "dancer");
+    CHECK(FigureCharacterDir(root, L"") == root / "Skeleton");
+    const fs::path flat = tmp.path / "flat";
+    CHECK(WriteText(flat / "only.glb", "x"));
+    CHECK(ListFigureCharacters(flat).empty());
+    CHECK(FigureCharacterDir(flat, L"dancer") == flat);
+    CHECK(ListFigureCharacters(tmp.path / "missing").empty());
+    CHECK(FigureCharacterLabel(L"dancer") == L"Dancer" && FigureCharacterLabel(L"Skeleton") == L"Skeleton");
+    CHECK(FigureCharacterLabel(L"") == L"");
+}
+
 // Review Focus 4 (ruling 3): odd model folders.
 TEST(TestFigureSession_ModelSearch)
 {
