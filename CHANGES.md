@@ -205,8 +205,11 @@ A 3D skeleton figure that dances to the music, drawn on top of the picture. It i
 
 ## Content
 
-- **`content/presets/`:** 9,795 presets from the "Cream of the Crop" pack by ISOSCELES, as distributed by projectM. Upstream ships no presets.
-- **`content/textures/`:** 67 textures from projectM's Milkdrop Texture Pack.
+- **`content/presets/`:** 10,557 presets. Upstream ships no presets.
+  - 9,795 from the "Cream of the Crop" pack by ISOSCELES, as distributed by projectM (top level).
+  - 762 from the Milkdrop2077 folder that ships with Milkwave (`content/presets/Milkdrop2077/`).
+- **`content/textures/`:** 98 textures: 67 from projectM's Milkdrop Texture Pack and 31 from Milkwave (used by the Milkdrop2077 presets).
+- **`content/dance/` and `content/models/`:** the dancing figure's dance library and its two characters (see [Dancing figure](#dancing-figure-phase-17)).
 - **More details:** the sources and licenses are in [content/PROVENANCE.md](content/PROVENANCE.md).
 
 ## Documentation
@@ -236,6 +239,4 @@ Not built, by decision: webcam input, sending the image to other programs (Spout
 
 ## Known issues
 
-- After pressing K, the digit keys keep triggering sprites until the program restarts (`keyMappings` is not filled).
-- The tray icon handle is not released (`DestroyIcon`).
 - VJ mode (`vj_mode=1` in `[settings]`, inherited from MilkDrop 2) has no menu item and was not tested in this build.
