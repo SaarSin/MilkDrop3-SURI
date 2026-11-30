@@ -7,16 +7,27 @@ The figure is drawn as a neon silhouette, so it needs no textures. This tool wri
   - drops animation channels whose every key equals the joint's rest value (no visible change).
 It does not simplify the mesh and adds no compression (the loader supports neither Draco nor meshopt).
 
-usage: python -I tools/slim-glb.py <in.glb> <out.glb> [--rename-clip OLD=NEW ...]
+usage: python -I tools/slim-glb.py <in.glb> <out.glb> [--rename-clip OLD=NEW ...] [--rest-fingers CLIP ...]
   --rename-clip  renames an animation clip, e.g. Idle_03=Idle_02 (the content's idle clip and the neutral pose
                  use the clip named Idle_02; Meshy may give a new model another idle clip).
+  --rest-fingers drops the finger channels of a clip (its name before or after --rename-clip), so the fingers keep
+                 the model's own hand shape. The neutral pose samples every joint from the idle clip and the dance
+                 never moves fingers, so a clip with clenched fingers freezes the hands into claws (the 2026-11-29
+                 Meshy dancer: 30-60 degrees per knuckle, on a rig with three finger bones for four fingers).
 Example (2026-11-07): the 31k-triangle Meshy skeleton went from 5.7 MB to 2.0 MB.
 Standard library only.
 """
-import sys, struct, json
+import sys, struct, json, re
 
 args = sys.argv[1:]
 renames = {}
+rest_fingers = set()
+while '--rest-fingers' in args:
+    i = args.index('--rest-fingers')
+    if i + 1 >= len(args): sys.exit('--rest-fingers needs a clip name')
+    rest_fingers.add(args[i + 1])
+    del args[i:i + 2]
+FINGER = re.compile(r'Hand(Thumb|Index|Middle|Ring|Pinky)\d', re.I)
 while '--rename-clip' in args:
     i = args.index('--rename-clip')
     old, _, new = args[i + 1].partition('=')
@@ -88,11 +99,18 @@ for s in j['skins']:
         s['inverseBindMatrices'] = put(read(s['inverseBindMatrices']), 5126, 'MAT4')
 
 # animations: drop channels equal to the rest value
-nodes = j['nodes']; dropped = kept = 0
+nodes = j['nodes']; dropped = kept = fingers = 0
+names = [an.get('name') for an in j.get('animations', [])]
+for c in rest_fingers:
+    if c not in names and c not in [renames.get(n) for n in names]:
+        sys.exit('no clip named %s for --rest-fingers (clips: %s)' % (c, ', '.join(map(str, names))))
 REST = {'translation': [0, 0, 0], 'rotation': [0, 0, 0, 1], 'scale': [1, 1, 1]}
 for an in j.get('animations', []):
     chans, samps, smap = [], [], {}
+    open_hand = an.get('name') in rest_fingers or renames.get(an.get('name')) in rest_fingers
     for c in an['channels']:
+        if open_hand and FINGER.search(nodes[c['target']['node']].get('name', '')):
+            fingers += 1; continue
         sm = an['samplers'][c['sampler']]; path = c['target']['path']
         out = read(sm['output']); rest = nodes[c['target']['node']].get(path, REST.get(path))
         if rest is not None and path in REST and sm.get('interpolation', 'LINEAR') != 'CUBICSPLINE':
@@ -148,3 +166,4 @@ with open(dst, 'wb') as f:
 print('in %.2f MB -> out %.2f MB' % (len(b) / 1e6, total / 1e6))
 for nv, nu, nt in stats: print('vertices %d -> %d, triangles %d' % (nv, nu, nt))
 print('animation channels kept %d, dropped %d (equal to rest)' % (kept, dropped))
+if rest_fingers: print('finger channels dropped %d (--rest-fingers)' % fingers)
