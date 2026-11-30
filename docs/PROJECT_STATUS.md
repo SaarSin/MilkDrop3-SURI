@@ -39,7 +39,7 @@ build\Release\
     presets\   10,557 presets (9,795 "Cream of the Crop" + 762 Milkdrop2077 from Milkwave)
     textures\
     dance\    the dance library (phase 17: index.json, styles, phrases, motions)
-    models\   the figure model (skeleton-30k-slim.glb) and MODELS-LICENSE.md
+    models\   the figure models (skeleton\skeleton-30k-slim.glb, dancer\dancer-30k-slim.glb) and MODELS-LICENSE.md
 ```
 The program looks for its files in `<exe folder>\plugins\Milkdrop2\` (see `plugin.cpp`, `SUBDIR` in `defines.h`).
 To move it to another computer, copy the whole `build\Release` folder, or use the zip from `-Package`.
