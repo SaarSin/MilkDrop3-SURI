@@ -18,9 +18,9 @@ Upstream `milkdrop2077/MilkDrop3` has not changed since the commit this build st
 - **Sprites and messages**: PNG, GIF and JPG images over the visualization. Move them with the mouse, resize them with the wheel, and save them with the preset.
 - **Drag & drop and Playlist**: drop presets or folders onto the window, and build playlists with the P key (`.m3u` save and load).
 - **Search in the preset list**: type in the list (L) to show only the matching presets and folders; `*` and `?` work as wildcards.
-- **Calm motion**: per-preset Speed (Ctrl+Shift+ + / -), Sensitivity (Ctrl+ + / -) and Anti-flicker (View > Motion) to tame presets that move too fast or flicker. Presets never run faster than 60 steps per second, even on a 144 Hz display.
+- **Calm motion**: per-preset Speed (Ctrl+Shift+ + / -), Sensitivity (Ctrl+ + / -) and Anti-flicker (right-click, Motion) to tame presets that move too fast or flicker. Presets never run faster than 60 steps per second, even on a 144 Hz display.
 - **Calm meter**: Ctrl+9 measures flashes and motion on screen and suggests calm values; Ctrl+7 applies them. It never changes anything by itself.
-- **Dancing figure**: a neon 3D figure that dances to the beat over the picture (off by default; Ctrl+Shift+5 or View > Figure). 7 dance styles, including dances recorded with motion capture, a tempo tracker, smooth joins between moves, and two characters to choose from: Skeleton and Dancer.
+- **Dancing figure**: a neon 3D figure that dances to the beat over the picture (off by default; Ctrl+Shift+5 or right-click, Figure). 7 dance styles, including dances recorded with motion capture, a tempo tracker, smooth joins between moves, and two characters to choose from: Skeleton and Dancer.
 - **Stable audio**: capture recovers when the audio device changes or is unplugged, and works on multichannel (7.1) devices that made upstream exit silently.
 
 ### Fixes to inherited bugs
