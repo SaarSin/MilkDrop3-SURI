@@ -15,3 +15,8 @@ __pycache__/
 
 # Local-only dance content (licences that forbid redistribution; never commit, build.ps1 never packages it)
 content/dance/local/
+
+# Local-only originals: the Meshy source models (only the slimmed *-slim.glb copies ship)
+# and the old v2 spec document (replaced by docs/superpowers/specs/...-phase-17-dance-engine-design.md)
+content/models/**/Meshy_AI_*.glb
+/Dynamic_Dance_Engine_Plugin_Spec_*.docx
