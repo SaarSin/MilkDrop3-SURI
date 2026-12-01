@@ -1,5 +1,7 @@
 # MilkDrop 3.0.S (SURI build)
 
+[![MilkDrop 3.0.S: live visuals for any music you play, with a 3D skeleton dancing to the beat](docs/images/milkdrop-3.0.S-banner.png)](https://github.com/SaarSin/MilkDrop3-SURI/releases)
+
 A standalone Windows music visualizer. It shows MilkDrop presets reacting to whatever is playing through your speakers (Spotify, YouTube, any player), captured with WASAPI loopback. No Winamp or plugin host is needed.
 
 This build is based on [milkdrop2077/MilkDrop3](https://github.com/milkdrop2077/MilkDrop3) (version 3.0.A, commit `6b39088`), which is itself based on MilkDrop 2 and BeatDrop. Everything that changed since is listed in [CHANGES.md](CHANGES.md).
