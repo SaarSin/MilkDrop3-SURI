@@ -6,6 +6,12 @@ A standalone Windows music visualizer. It shows MilkDrop presets reacting to wha
 
 This build is based on [milkdrop2077/MilkDrop3](https://github.com/milkdrop2077/MilkDrop3) (version 3.0.A, commit `6b39088`), which is itself based on MilkDrop 2 and BeatDrop. Everything that changed since is listed in [CHANGES.md](CHANGES.md).
 
+## Demo
+
+[![Demo video: a skeleton and a dancer dancing to trance in MilkDrop 3.0.S](https://img.youtube.com/vi/5zqaBC60CkI/maxresdefault.jpg)](https://www.youtube.com/watch?v=5zqaBC60CkI)
+
+▶ [Watch the demo on YouTube](https://www.youtube.com/watch?v=5zqaBC60CkI): one minute recorded straight from the program, with the figure dancing to the beat as the presets change.
+
 ## What 3.0.S adds to upstream 3.0.A
 
 Upstream `milkdrop2077/MilkDrop3` has not changed since the commit this build started from, so everything below is on top of the latest upstream version.
