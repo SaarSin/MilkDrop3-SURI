@@ -76,6 +76,7 @@ Everything below was added or changed on top of that commit. How each part was p
   - The top level has Next, Previous and Random, then Preset, View, Motion, Figure, Effects, Sprites, Messages and Help, then Exit. Motion and Figure used to be inside View.
   - Each submenu starts with the everyday items: Preset with Browse and Playlist, View with the window items and then what is shown on screen.
   - Each item shows its key on the right.
+- **Buy me a coffee (2026-12-01):** Help ends with About and **Buy me a coffee**, which opens https://buymeacoffee.com/saarsin in the browser (`kSupportUrl`; in fullscreen MilkDrop leaves fullscreen first). The README and the user guide say that the official download is only on github.com/SaarSin/MilkDrop3-SURI.
 - **Code:** `features/commands.*`, `features/context_menu*`.
 
 ### Real-time effects

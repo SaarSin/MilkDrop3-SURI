@@ -59,6 +59,10 @@ The full list, with every key, setting and limit, is in [CHANGES.md](CHANGES.md)
 
 It needs Windows 10 or 11. Press **F1** for help, **Space** for the next preset, or right-click for the menu. The full user guide is under Help in the menu.
 
+**Official downloads are only on this repository's [Releases](https://github.com/SaarSin/MilkDrop3-SURI/releases) page** (github.com/SaarSin/MilkDrop3-SURI). Copies offered on other sites are not from this project and may have been changed.
+
+If you enjoy it, you can [buy me a coffee](https://buymeacoffee.com/saarsin). The link is also under Help in the menu.
+
 ## Build from source
 
 You need Visual Studio 2022 with "Desktop development with C++".

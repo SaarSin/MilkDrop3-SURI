@@ -805,6 +805,7 @@ BEGIN
     IDS_MENU_HELP_GUIDE     "User guide"
     IDS_MENU_HELP_AUTHORING "Preset authoring guide"
     IDS_MENU_HELP_ABOUT     "About"
+    IDS_MENU_HELP_SUPPORT   "Buy me a coffee"
     IDS_MENU_EXIT           "Exit"
     IDS_MENU_EFFECTS        "Effects"
     IDS_MENU_FX_MIRROR_X        "Mirror left/right"

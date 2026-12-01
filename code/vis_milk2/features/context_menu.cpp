@@ -94,6 +94,7 @@ UINT CmdLabelId(Cmd c)
     case Cmd::HelpUserGuide:      return IDS_MENU_HELP_GUIDE;
     case Cmd::HelpAuthoringGuide: return IDS_MENU_HELP_AUTHORING;
     case Cmd::HelpAbout:          return IDS_MENU_HELP_ABOUT;
+    case Cmd::HelpSupport:        return IDS_MENU_HELP_SUPPORT;
     case Cmd::AppQuit:            return IDS_MENU_EXIT;
     default:                      return 0;
     }
@@ -234,6 +235,7 @@ const std::vector<MenuNode>& MenuLayout()
             Item(Cmd::HelpAuthoringGuide),
             Separator(),
             Item(Cmd::HelpAbout),
+            Item(Cmd::HelpSupport),
         }),
         Separator(),
         Item(Cmd::AppQuit),

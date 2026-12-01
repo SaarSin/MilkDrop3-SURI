@@ -96,6 +96,14 @@ TEST(TestMenu_TopLevelOrder) {
     CHECK(m[13].kind == MenuNodeKind::Item && m[13].cmd == Cmd::AppQuit);
 }
 
+// 2026-12-01: Help ends with About and a support link (Buy me a coffee)
+TEST(TestMenu_HelpOrderAndSupportLink) {
+    const Cmd help[] = { Cmd::HelpOverlay, Cmd::HelpUserGuide, Cmd::HelpAuthoringGuide, Cmd::None,
+                         Cmd::HelpAbout, Cmd::HelpSupport };
+    CheckItems(TopSubmenu(IDS_MENU_HELP), help, sizeof(help) / sizeof(help[0]));
+    CHECK(std::wstring(kSupportUrl) == L"https://buymeacoffee.com/saarsin");
+}
+
 TEST(TestMenu_PresetAndViewOrder) {
     const Cmd preset[] = { Cmd::PresetLoadMenu, Cmd::PlaylistScreen, Cmd::None,
                            Cmd::PresetLockToggle, Cmd::PresetOrderToggle, Cmd::None,

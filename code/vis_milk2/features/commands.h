@@ -48,7 +48,9 @@ enum class Cmd : unsigned short {
     SpriteBlendColorMask, SpriteBlendColorKey, SpriteEditList,
     MessageRandom, MessagePrompt, MessageEditList,
     // help / app
-    HelpOverlay, HelpUserGuide, HelpAuthoringGuide, HelpAbout, AppQuit,
+    HelpOverlay, HelpUserGuide, HelpAuthoringGuide, HelpAbout,
+    HelpSupport,   // SURI: Help > Buy me a coffee (opens kSupportUrl in the browser)
+    AppQuit,
     Count
 };
 
@@ -68,6 +70,9 @@ const KeyBinding* KeyBindings(size_t* count);
 Cmd  LookupKey(KeyScope scope, unsigned key);          // Cmd::None if unbound
 std::wstring KeyLabel(const KeyBinding& b);            // "F7", "Alt+Enter", "Space", "Backspace", "`"
 std::wstring PrimaryKeyLabel(Cmd c);                   // label of c's first binding, L"" if none
+
+// SURI: the project's support page, opened by Help > Buy me a coffee
+const wchar_t* const kSupportUrl = L"https://buymeacoffee.com/saarsin";
 
 const UINT kCmdMenuIdBase = 41000;
 UINT CmdToMenuId(Cmd c);

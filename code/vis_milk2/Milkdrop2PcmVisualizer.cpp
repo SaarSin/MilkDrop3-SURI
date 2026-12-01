@@ -463,6 +463,11 @@ static bool HandleWindowCommand(HWND hwnd, Cmd c) {
             return true;
         case Cmd::HelpUserGuide:      OpenGuide(hwnd, L"user-guide.html");      return true;
         case Cmd::HelpAuthoringGuide: OpenGuide(hwnd, L"preset-authoring.html"); return true;
+        case Cmd::HelpSupport:
+            if (fullscreen)   // a TOPMOST full-screen window would cover the browser
+                ToggleFullScreen(hwnd);
+            ShellExecuteW(hwnd, L"open", kSupportUrl, NULL, NULL, SW_SHOWNORMAL);
+            return true;
         case Cmd::HelpAbout:
             MessageBoxW(hwnd,
                 L"MilkDrop " MILKDROP_VERSION_STRW L"\n\n"

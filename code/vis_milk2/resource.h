@@ -532,6 +532,7 @@
 #define IDS_MENU_FIGURE_RELOAD          871
 #define IDS_MENU_FIGURE_CHARACTER       872   // SURI (dancer)
 #define IDS_MENU_FIGURE_CHAR_SLOT       873
+#define IDS_MENU_HELP_SUPPORT           874   // SURI: Help > Buy me a coffee
 
 // Next default values for new objects
 // 
